@@ -50,7 +50,8 @@ def empty_nvram_proxy():
     ]
 
 
-def make_tree(memory_size, random_seed, ramdisk=False, packed_ramdisk=False, trust_cache=False, root_match_uuid=None):
+def make_tree(memory_size, random_seed, ramdisk=False, packed_ramdisk=False, trust_cache=False, root_match_uuid=None,
+              dram_base=0x80000000, dram_size=0x80000000):
     if len(random_seed) != 64:
         raise ValueError('Random seed must be 64 bytes')
     memory_map_props = []
@@ -77,8 +78,10 @@ def make_tree(memory_size, random_seed, ramdisk=False, packed_ramdisk=False, tru
     chosen_props = [
         ('random-seed', random_seed),
         *empty_nvram_proxy(),
-        ('dram-base', bytes(8)),
-        ('dram-size', bytes(8)),
+        # These used to be eight zero bytes each, so the kernel was told physical memory
+        # starts at 0 with length 0. It mapped nothing, then died somewhere unrelated.
+        ('dram-base', struct.pack('<Q', dram_base)),
+        ('dram-size', struct.pack('<Q', dram_size)),
         ('darwinboot-memory-size', struct.pack('<Q', memory_size)),
         ('crypto-hash-method', b'sha2-384\0'),
         ('boot-args', b'amfi_get_out_of_my_way=1 amfi_allow_any_signature=1 cs_enforcement_disable=1 cs_integrity_skip=1 -v\0'),
@@ -141,8 +144,12 @@ def make_tree(memory_size, random_seed, ramdisk=False, packed_ramdisk=False, tru
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', type=Path, required=True)
-    parser.add_argument('--dram-size', type=lambda s: int(s, 0), default=0x10000000)
-    parser.add_argument('--owned-memory-size', type=lambda s: int(s, 0), default=0x10000000)
+    # dram-base/dram-size describe the window Apple's memory accounting believes it owns;
+    # owned-memory-size is how much of it DarwinBoot hands over. All three come from
+    # /memory in the board's device tree (scripts/check-memory-map.py cross-checks them).
+    parser.add_argument('--dram-base', type=lambda s: int(s, 0), default=0x80000000)
+    parser.add_argument('--dram-size', type=lambda s: int(s, 0), default=0x80000000)
+    parser.add_argument('--owned-memory-size', type=lambda s: int(s, 0), default=0x130000000)
     parser.add_argument('--cpu-regs', default='0')
     parser.add_argument('--ramdisk', action='store_true')
     parser.add_argument('--data-ramdisk', action='store_true', dest='ramdisk')
@@ -162,6 +169,8 @@ def main():
         packed_ramdisk=args.packed_data_ramdisk,
         trust_cache=args.trust_cache,
         root_match_uuid=args.root_match_volume_uuid,
+        dram_base=args.dram_base,
+        dram_size=args.dram_size,
     )
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_bytes(data)

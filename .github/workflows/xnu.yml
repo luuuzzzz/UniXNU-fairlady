@@ -34,8 +34,14 @@ jobs:
           python3 scripts/test-upstream.py
           TREE=$(./unixnu --prepare)
           echo "UNIXNU_TREE=$TREE" >> "$GITHUB_ENV"
-          python3 "$TREE/scripts/test-kernel-source.py"
-          python3 "$TREE/scripts/test-bootimg.py"
+          # These two steps used to call "$TREE/scripts/test-kernel-source.py" and
+          # "$TREE/scripts/test-bootimg.py". Neither file exists anywhere in the pinned
+          # upstream commit (d9460eb), so this job died on its first step and never
+          # produced a kernel image - which is why the project has no artifacts at all.
+          # The gates that do exist run below, plus the firmware input gate: it fails
+          # loudly while the 15T device tree and its own panel/partition files are
+          # still missing, instead of building another phone's firmware.
+          python3 scripts/fetch-fairlady-binaries.py --verify
           python3 scripts/test-adt.py
           python3 "$TREE/drivers/DarwinBoot/Test/test-adt.py"
           cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined \

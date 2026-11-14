@@ -1,0 +1,78 @@
+name: Fairlady SM8850 firmware (SILICIUM_UEFI.fd)
+
+# Builds the UEFI half of the port on a Linux runner. The kernel half cannot be built
+# here: XNU needs macOS, which is why xnu.yml pins macos-15.
+#
+# The fairlady platform package lives in this repository (uefi-overlay/) instead of a
+# fork of Mu-Silicium, so that the board description is versioned together with the port
+# and rebasing onto upstream never loses it.
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "uefi-overlay/**"
+      - "scripts/fetch-fairlady-binaries.py"
+      - ".github/workflows/firmware.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fairlady-firmware-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - name: Check out the port
+        uses: actions/checkout@v4
+        with:
+          path: device
+          persist-credentials: false
+
+      - name: Check out the firmware framework
+        uses: actions/checkout@v4
+        with:
+          repository: Project-Silicium/Mu-Silicium
+          path: uefi
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Drop the fairlady platform package into the tree
+        run: cp -r device/uefi-overlay/Platforms/OnePlus/fairladyPkg uefi/Platforms/OnePlus/
+
+      - name: Stage the SM8850 vendor drivers
+        # Binaries/ is a submodule and carries no fairlady directory: the Qualcomm DXE
+        # drivers are SoC level, so they come from the other SM8850 board (OnePlus 15).
+        run: python3 device/scripts/fetch-fairlady-binaries.py --uefi uefi --seed-from infiniti --proxy ""
+
+      - name: Gate the board inputs
+        # Expected to fail until the 15T device tree and its own panel/partition files
+        # are in the tree. That is the point: without them the build would produce a
+        # firmware image carrying another phone's panel timing, which on a board with no
+        # UART shows up as a lit black screen and nothing else.
+        run: python3 device/scripts/fetch-fairlady-binaries.py --uefi uefi --verify
+
+      - name: Install the EDK2 toolchain
+        run: |
+          cd uefi
+          bash ./setup_env.sh -p apt
+
+      - name: Build
+        run: |
+          cd uefi
+          python3 build_uefi.py -d fairlady -r DEBUG
+
+      - name: Upload the firmware volume
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fairlady-uefi-${{ github.run_number }}
+          path: |
+            uefi/Build/fairladyPkg/**/FV/SILICIUM_UEFI.fd
+            uefi/Build/fairladyPkg/**/*.log
+          if-no-files-found: warn
+          retention-days: 7

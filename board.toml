@@ -1,61 +1,99 @@
-[board]
-name = "fairlady"
-soc = "SM8850"
-description = "OnePlus 15T (fairlady) PLZ110: UniXNU bring-up"
-kit = "fairlady"
+"schema_version" = 2
 
-[kernel]
-defconfig = "fairlady_defconfig"
-source_only = true
-archives = [
-  "build-corecrypto-14.py",
-  "build-corecrypto-14.py --namespace",
-  "build-libpthread-kernel.py",
-  "build-arm-platform.py",
-]
+# OnePlus 15T (fairlady / PLZ110), SM8850 "Kaanapali".
+#
+# Upgraded from the original schema-1 file. Two keys in it did nothing at all: the
+# parser reads no unknown keys and reports nothing, so `kernel.source_only` and
+# `bootimg.embed_payload` were dropped silently and the firmware came up with
+# "no boot entry found" (see the author's own photo of that menu). The schema-2 names
+# below are the ones the parser actually reads.
+#
+# Every value tagged TODO(fairlady) cannot be derived from the public trees; it has to
+# come from a 15T firmware package (vendor_boot / dtbo / super). They are left at the
+# neighbouring board's values so the file parses, and they are wrong until replaced.
 
-[payload]
-volume = "UNIXNU15T"
-size_mib = 180
-loader = "firmware"
-title = "OnePlus 15T (fairlady) UniXNU"
-dram_size = "0x20000000"
-timeout = 10
-kernel_args = ["-v", "serial=0", "debug=0x14e", "cpus=1", "-enable_kprintf_spam", "kt_fixed_zones=240", "rd=md0"]
+["board"]
+"name" = "fairlady"
+"soc" = "SM8850"
+"description" = "OnePlus 15T (fairlady) PLZ110: UniXNU bring-up"
+"kit" = "fairlady"
+"soc_source" = "sm8850"
+# TODO(fairlady): no phone port in this tree runs an iPadOS image yet; the public
+# profiles are ipados-*. Left at the mature tablet profile so the key resolves - swap it
+# for the iOS profile that matches the IPSW actually being installed.
+"os_profile" = "ipados-27.0.1-24A446"
 
-[payload.adt]
-tool = "scripts/make-fairlady-adt.py"
-owned_memory_size = "0x10000000"
-cpu_regs = "0"
+["userdata"]
+# TODO(fairlady): the userdata window comes from the device's partition table
+# (super/userdata entry in SecParti.cfg or `ls -l /dev/block/by-name`). These numbers are
+# sheng's and describe a 256 GiB tablet.
+"first_lba" = 3094592
+"last_lba" = 64007162
+"lba_bytes" = 4096
 
-[bootimg]
-embed_payload = true
+["kernel"]
+"defconfig" = "fairlady_defconfig"
+"archives" = ["build-corecrypto-14.py", "build-corecrypto-14.py --namespace", "build-libpthread-kernel.py", "build-arm-platform.py"]
+"config_fragments" = ["arch:configs/common.config"]
+"patch_series" = ["arch:patches/xnu/series", "soc:patches/xnu/series", "device:patches/xnu/series"]
 
-[firmware]
-config = "fairlady"
-dsc = "Platforms/OnePlus/fairladyPkg/fairlady.dsc"
-fd = "Build/fairladyPkg/{target}_CLANGPDB/FV/SILICIUM_UEFI.fd"
-submodules = [
-  "Binaries",
-  "Common/Mu",
-  "Common/Mu_OEM_Sample",
-  "Silicon/Silicium/OpensslPkg/Library/OpensslLib/openssl",
-]
-packages = [
-  "{uefi}",
-  "{uefi}/Platforms/OnePlus",
-  "{tree}/package",
-  "{tree}/drivers/DarwinBoot",
-  "{edk2}",
-  "{uefi}/Common/Mu",
-  "{uefi}/Common/Mu_OEM_Sample",
-  "{uefi}/Silicon/Qualcomm",
-  "{uefi}/Silicon/Silicium",
-]
+["firmware"]
+"config" = "fairlady"
+"dsc" = "Platforms/OnePlus/fairladyPkg/fairlady.dsc"
+"fd" = "Build/fairladyPkg/{target}_CLANGPDB/FV/SILICIUM_UEFI.fd"
+# Gate before anything is compiled: refuses to build with another board's panel/parti or
+# an unverified memory map. See scripts/fetch-fairlady-binaries.py.
+"preflight" = ["scripts/fetch-fairlady-binaries.py --verify"]
+"submodules" = ["Binaries", "Common/Mu", "Common/Mu_OEM_Sample", "Mu_Basecore", "Silicium-ACPI", "Silicon/Silicium/OpensslPkg/Library/OpensslLib/openssl"]
+"patches" = ["Resources/MuPatches/Gic-Spurious.patch"]
+"packages" = ["{uefi}", "{uefi}/Platforms/OnePlus", "{tree}/package", "{tree}/drivers/DarwinBoot", "{edk2}", "{uefi}/Common/Mu", "{uefi}/Common/Mu_OEM_Sample", "{uefi}/Silicon/Qualcomm", "{uefi}/Silicon/Silicium", "{uefi}/Silicium-ACPI", "{uefi}/Silicium-ACPI/Platforms/OnePlus", "{uefi}/Silicium-ACPI/Silicon/Qualcomm"]
 
-[firmware.defines]
-DEVICE_MODEL = "fairlady"
-ENABLE_SECUREBOOT = "0"
-MEMORY_PROTECTION = "TRUE"
-SHIP_MODE = "FALSE"
-BUILDID_STRING = "fairlady-unixnu-20261022"
+["firmware"."defines"]
+"DEVICE_MODEL" = "fairlady"
+"ENABLE_SECUREBOOT" = "0"
+"MEMORY_PROTECTION" = "TRUE"
+"SHIP_MODE" = "FALSE"
+"BUILDID_STRING" = "fairlady-unixnu"
+
+["payload"]
+"volume" = "UNIXNU15T"
+"size_mib" = 180
+"loader" = "firmware"
+"title" = "OnePlus 15T (fairlady) UniXNU"
+# TODO(fairlady): 0x20000000 (512 MiB) in the original file cannot hold an XNU image plus
+# its ramdisk; every boot failed in VM init before it could print why. 0x80000000 is what
+# sheng hands the kernel. Confirm against /memory in the 15T device tree.
+"dram_size" = "0x80000000"
+"timeout" = 10
+# Bring-up order: one CPU, no serial (there is no UART on this board), verbose kernel.
+# serial=0 means "do not look for a UART"; -v still prints to the framebuffer.
+"kernel_args" = ["-v", "serial=0", "debug=0x14e", "cpus=1", "kt_fixed_zones=240", "rd=md0", "-no_slto_panic"]
+
+["payload"."adt"]
+"tool" = "scripts/make-fairlady-adt.py"
+# TODO(fairlady): 0x10000000 (256 MiB) is too small for the same reason as dram_size;
+# 0x130000000 is sheng's window for a 4.75 GiB owned region.
+"owned_memory_size" = "0x130000000"
+"cpu_regs" = "0"
+
+["payload"."adt"."defaults"."u32"]
+# No Apple PMGR and no SEP on this SoC: report a virtual platform, otherwise AMFI waits
+# forever for an ApplePMGRNub that will never publish.
+"vmm-present" = 1
+
+["payload"."adt"."chosen"."u32"]
+# SM8850 has no CTRR. XNU assumes iBoot already set the kernel text up for it, and
+# crashes while applying text page protections unless it is told otherwise.
+"kernel-ctrr-to-be-enabled" = 0
+
+["bootimg"]
+# Produced by fetch-fairlady-firmware.py from vendor_boot/dtbo. Must be this board's own
+# tree: the panel node drives resolution and init sequence.
+"dtb" = "build/fairlady/fairlady.dtb"
+
+["device_tree"]
+"source" = "device:dts/fairlady.dts"
+"include_dirs" = ["soc:dts"]
+
+["components"]
+"include" = ["ArmDTPlatform", "ArmCpu", "XnuPrelink", "DarwinBoot"]

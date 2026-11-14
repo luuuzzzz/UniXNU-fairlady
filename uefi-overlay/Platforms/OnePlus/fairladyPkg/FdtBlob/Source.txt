@@ -1,0 +1,30 @@
+SOURCE: none yet - this directory must hold a 15T device tree that does not exist publicly.
+
+What the firmware needs
+-----------------------
+fairlady.fdf embeds FdtBlob/kaanapali-oneplus-fairlady.dtb as a RAW section, and the
+Qualcomm DXE drivers (UFS, DALSYS, I2C, TLMM, panel) read /memory, /reserved-memory,
+the UFS node and the panel node from it. Without the file the FDF does not compile and
+the resulting FD has no device tree at all.
+
+Where to get it (in order of preference)
+---------------------------------------
+1. The device itself. The 15T ships its own trees:
+     vendor_boot.img   -> DTB section (dtc -I dtb -O dts)
+     dtbo.img          -> board overlays; the ACTIVE overlay for PLZ110 is the one to use
+   Merge base + matching overlay. This is the only source guaranteed to match the
+   board's reserved-memory layout and panel timing.
+
+2. The SoC baseline, if the device is not at hand. FantomTchi7/kaanapali-mainline-linux
+   carries kaanapali.dtsi, kaanapali-mtp.dts and the OnePlus 15 board file
+   (kaanapali-oneplus-infiniti.dts, commit 32514fcf0d6f24e2c40a8996b459d7c2726162d5 -
+   which is what infinitiPkg uses). There is NO fairlady board file in that tree, so a
+   fairlady dts would have to be written by copying infiniti's and replacing the panel,
+   the reserved-memory carve-outs and the PMIC set. Treat the result as a bring-up aid,
+   never as a correct map.
+
+Not acceptable
+--------------
+Copying kaanapali-oneplus-infiniti.dtb. The panel node alone drives the wrong resolution
+and the wrong init sequence, which shows up as a lit but black screen - the exact failure
+mode this port cannot afford, because there is no UART to explain it.
