@@ -1,15 +1,13 @@
 #include <Library/MemoryMapLib.h>
 
 //
-// UNVERIFIED - these entries are copied from Platforms/OnePlus/infinitiPkg (OnePlus 15,
-// same SM8850 SoC). The SoC-level ranges (HYP, PDP, AOP, SMEM, PIL_Reserved, ...) are
-// probably right; everything from DXE_Heap to the end of the list is board specific and
-// is only right by accident.
-//
-// Do not ship a boot image built on this map. Fill it from the 15T device tree instead:
-// /reserved-memory gives every range with its label, and the firmware's UEFI stack base
-// in fairlady.dsc must agree with the "UEFI_Stack" entry here. A mismatch does not panic
-// and does not print: the allocator hands out memory that something else is using.
+// Memory map for OnePlus 15T (fairlady, SM8850). XBL /soc/memorymap reserves
+// memory@C6800000 (0xC6800000 + 0x00400000, mem-label UEFI_FD), which is split
+// here the same way as infiniti/pma120: FD_Reserved holds the stock UEFI prefix
+// scanned by PlatformPeiLib::GetXblHobAddresses for SchedulerInterface HOB, and
+// UEFI_FD is the 3 MiB BootShim load window at 0xC6900000. UEFI_FD_Reserved and
+// UEFI_Stack match the adjacent XBL reservations and fairlady.dsc stack base.
+// CPU_Vectors (0xC6E00000 + 0x001000) omitted for diagnostic experiment A; see porting.toml.
 //
 STATIC
 EFI_MEMORY_REGION_DESCRIPTOR

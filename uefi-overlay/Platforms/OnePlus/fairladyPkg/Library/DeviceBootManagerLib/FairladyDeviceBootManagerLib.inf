@@ -1,0 +1,50 @@
+##
+# fairlady v11 DeviceBootManagerLib: BDS hook with the fastboot "oem ramdisk"
+# payload route (ported from UniXNU-piano DeviceBootManagerLib) and the loader
+# for \EFI\UniXNU\UniXNU.efi on the published volume.
+#
+# Listed after KaanapaliPkg/QcomPkg in fairlady.dsc so it replaces
+# QcomPkg/Library/PlatformBootManagerLib (same DeviceBootManager* interface).
+##
+[Defines]
+  INF_VERSION                    = 0x00010005
+  BASE_NAME                      = FairladyDeviceBootManagerLib
+  FILE_GUID                      = E80682EE-A4AC-45DE-BCB2-BF590F83E8B4
+  MODULE_TYPE                    = DXE_DRIVER
+  VERSION_STRING                 = 1.0
+  LIBRARY_CLASS                  = DeviceBootManagerLib|DXE_DRIVER
+
+[Sources]
+  FairladyDeviceBootManager.c
+  FairladyFastboot.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+  MdeModulePkg/MdeModulePkg.dec
+  MsCorePkg/MsCorePkg.dec
+  QcomPkg/QcomPkg.dec
+
+[LibraryClasses]
+  DebugLib
+  UefiBootServicesTableLib
+  RfsProtectionLib
+  BaseLib
+  BaseMemoryLib
+  MemoryAllocationLib
+  PrintLib
+  UefiLib
+  UefiRuntimeServicesTableLib
+
+[Guids]
+  gSdCardInitGuid
+  gUsbControllerInitGuid
+  gEfiEventExitBootServicesGuid
+  gEfiFileInfoGuid
+
+[Protocols]
+  gQcomScmProtocolGuid
+  gEfiUsbDeviceProtocolGuid
+  gEfiBlockIoProtocolGuid
+  gEfiDevicePathProtocolGuid
+  gEfiGraphicsOutputProtocolGuid
+  gEfiSimpleFileSystemProtocolGuid

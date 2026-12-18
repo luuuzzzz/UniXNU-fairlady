@@ -9,9 +9,16 @@ name: Fairlady SM8850 firmware (SILICIUM_UEFI.fd)
 
 on:
   workflow_dispatch:
+  pull_request:
+    paths:
+      - "uefi-overlay/**"
+      - "tools/**"
+      - "scripts/fetch-fairlady-binaries.py"
+      - ".github/workflows/firmware.yml"
   push:
     paths:
       - "uefi-overlay/**"
+      - "tools/**"
       - "scripts/fetch-fairlady-binaries.py"
       - ".github/workflows/firmware.yml"
 
@@ -41,8 +48,18 @@ jobs:
           submodules: recursive
           persist-credentials: false
 
-      - name: Drop the fairlady platform package into the tree
-        run: cp -r device/uefi-overlay/Platforms/OnePlus/fairladyPkg uefi/Platforms/OnePlus/
+      - name: Drop the fairlady platform package and device config into the tree
+        run: |
+          cp -r device/uefi-overlay/Platforms/OnePlus/fairladyPkg uefi/Platforms/OnePlus/
+          install -D device/uefi-overlay/Resources/Configs/fairlady.toml uefi/Resources/Configs/fairlady.toml
+          install -D device/uefi-overlay/Platforms/OnePlus/fairladyPkg/FdtBlob/kaanapali-oneplus-fairlady.dtb uefi/Resources/DTBs/fairlady.dtb
+          install -D device/uefi-overlay/Silicon/Qualcomm/QcomPkg/Library/PlatformPeiLib/XblProtocols.c uefi/Silicon/Qualcomm/QcomPkg/Library/PlatformPeiLib/XblProtocols.c
+          # v10: BootShim saves the ABL device tree pointer (x0) into the FD tail so the
+          # DXE payload driver can read /chosen linux,initrd-start/end for the boot.img ramdisk.
+          install -D device/uefi-overlay/BootShim/BootShim.S uefi/BootShim/BootShim.S
+
+      - name: Validate the fairlady device configuration
+        run: python3 device/tools/validate_fairlady_config.py --repo device --uefi-root uefi
 
       - name: Stage the SM8850 vendor drivers
         # Binaries/ is a submodule and carries no fairlady directory: the Qualcomm DXE

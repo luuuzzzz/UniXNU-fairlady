@@ -1,0 +1,88 @@
+# fairlady 同平台公开 `kernel.macho` 调查与过渡诊断评估
+
+> 结论：在 sheng / infiniti / pma120 / piano / lafa 等 SM8850 或同平台公开仓库中，唯一可匿名下载的已构建 UniXNU `kernel.macho` 是 **`ky554640/UniXNU-lafa` 的 rolling release `ci-build`** 里的 `kernel.macho`。它**只能标为“过渡诊断内核，非 fairlady 正式构建”**，仅用于无 Mac / 无 GitHub 账号时提前联调 boot → stage → oem ramdisk 的首次 XNU 观察；**未实机前不推断 XNU 能启动**，也不能替代 fairlady 的正式构建（`docs/fairlady-xnu-macos-build.md` 的 Mac 脚本）。
+
+## 1. 找到的公开内核（唯一可下载项）
+
+| 字段 | 值 |
+| --- | --- |
+| 仓库 | `https://github.com/ky554640/UniXNU-lafa`（realme GT8 Pro / lafa，SM8850） |
+| 发布页 | `https://github.com/ky554640/UniXNU-lafa/releases/tag/ci-build`（rolling） |
+| 资产 URL | `https://github.com/ky554640/UniXNU-lafa/releases/download/ci-build/kernel.macho` |
+| 大小 | **21,535,120 B**（页面显示 ~20.5 MB） |
+| SHA-256 | **`8676d59b8bf1c3ab98e672dc5891c372506c167457bf5a0d7334d21dc3bda598`** |
+| 构建 commit | **`f7ec5c6d2885fc552f29073e5d4d202c9f9cb925`**（lafa main HEAD，2026-11-10 21:46:13 +0800，“CI: mirror payload.img.gz to an artifacts branch for SSH fetch”；内嵌版本串编译时间 `Tue Nov 10 13:53:15 UTC 2026` 与该提交后 7 分钟的 CI 触发吻合）。`ci-build` tag 自身指向 `aa413f1548ea57bd368c492517eb666b67fbe00e`（2026-11-01），但资产在 2026-11-10T13:56Z 被新构建 cover 覆盖。 |
+| 构建日志 | 同 release 的 `actions-build.log`（5,187 B，sha256 `1fb2d6145292b28e50099a0d49d381883090aed5907e54cb2dea8ec62e4eaf96`）：`upstream-d9460ebbbf43-a37d6b2af5d5`，bootstrap 首轮因 `_corecrypto_kext_start` 未定义失败 → prepare storage headers + 4 个 archive builder（corecrypto-14 ×2、libpthread-kernel、arm-platform）→ 重编成功 → 输出 `out/lafa/kernel/kernel.macho (source only; no prelinked Apple drivers or root filesystem)` → payload/ADT。 |
+| 同 release 其他资产 | `payload.img.gz` 6,842,879 B sha256 `22bc35fa84f675979a38d722a5922eb8d56ebb8ccf12589ecea60448e54128ff`；`payload.img` 188,743,680 B sha256 `5c945e844d23dc55103acb4a4b90f443fef15aaa1d3cf005121f6bea3b3905c5`（其中 `EFI/UniXNU/Payloads/kernel.macho` 与 release asset sha256 完全一致）。 |
+| 二进制核对（VM） | Mach-O 64-bit arm64 `MH_EXECUTE`：magic `0xfeedfacf`、cputype `0x100000c`、filetype 2、flags `0x200001` (NOUNDEFS\|PIE)、ncmds 25、LC_UUID `754c0c4a-67ab-376a-a3ea-a9455f255a73`；LC_BUILD_VERSION platform 2 (iOS)、minos 0x110000 (17.0)、sdk 0x110000；`__TEXT` vmaddr `0xfffffff007004000`（与 fairlady ARM64_LINK_ADDR 相同）；`__PRELINK_*` vmsize 0（source-only 无预链接）；内嵌版本串 `Darwin Kernel Version 23.6.0: Tue Nov 10 13:53:15 UTC 2026; runner:ios-obj/DEVELOPMENT_ARM64_BCM2837`；字符串包含 `lafa`/`UniXNU`，`fairlady` 出现 0 次。 |
+| lafa payload 的配置/ADT | unixnu.toml：`title="realme GT8 Pro (lafa) UniXNU"`, `args="-v serial=0 debug=0x14e cpus=1 kt_fixed_zones=240 native-ufs-probe=10"`；embedded ADT 11,176 B（旧版，无 fairlady 的 vmm-present / kernel-ctrr-to-be-enabled）。**不用 lafa 的 payload/ADT/unixnu.toml**，只取它的 `kernel.macho`。 |
+
+## 2. 与 fairlady 的构建条件对比（为什么可当过渡诊断、为何不是正式构建）
+
+| 项 | fairlady | lafa（release 内核） | 判断 |
+| --- | --- | --- | --- |
+| SoC / 平台 | SM8850 (Kaanapali) | SM8850 (Kaanapali) | 同平台 |
+| UniXNU upstream rev | `d9460ebbbf43dd7f21b0ef3f62e9437c35b2315c` | 日志 `upstream-d9460ebbbf43-a37d6b2af5d5`（同 rev） | 同 |
+| `patches/unixnu-source-kernel.patch` sha256 | `a37d6b2af5d575ecec9ef69f5627183dfc28d91751b0ab1365476cfd75aafa80`（205,777 B） | 同一 sha | 同 |
+| defconfig | `configs/fairlady_defconfig` 14 条 `CONFIG_XNU_*` | `lafa_defconfig` 与 fairlady 仅首行注释不同 | 同 |
+| `[kernel] archives` | 4 项（corecrypto-14 ×2、libpthread-kernel、arm-platform） | 同 4 项 | 同 |
+| `source_only` | 本轮已在 `board.toml` 补 `true` | `true` | 同 |
+| 板级补丁（关键差异） | 当前仓库**没有** SM8850 NativeUfs 的 3 个板级补丁 | lafa xnu.yml 在 build 前对 `drivers/NativeUfs/NativeUfs.cpp` 应用 `wsl_install/patch-native-ufs-poweron.py`、`patch-native-ufs-smmu-window.py`、`patch-native-ufs-hibern8-exit.py`（UFS 控制器上电、SMMU 窗口 0xd0000→1 MiB、退出 UniPro HIBERN8） | **不等价点**：lafa 内核含这 3 个 SM8850 UFS 修复，fairlady 将来按本仓脚本自编的内核不含；首次联调不排除 UFS 驱动行为差异带来 panic/挂起，但也可能正好帮忙避开 UFS 早期问题。 |
+| ADT | fairlady `make-fairlady-adt.py` 从 board.toml 生成（含 `/defaults vmm-present=1`、`/chosen kernel-ctrr-to-be-enabled=0`、dram 0x80000000、owned 0x130000000） | lafa 的 ADT 仅 11,176 B、无这两个属性、dram 0x20000000 | 仅取 lafa 内核文件；ADT 用 **fairlady 自己的** 生成物 |
+| DTB | fairlady 合并 DTB（v11 已实机被 UniXNU/DarwinBoot 读取） | lafa DTB | 用 fairlady 自己的 DTB |
+| 启动参数 | `-v serial=0 debug=0x14e cpus=1 kt_fixed_zones=240 -no_slto_panic` | 含 `native-ufs-probe=10`（lafa 自己的 root 探测参数） | 用 fairlady 自己的 args；不照搬 lafa 的 `native-ufs-probe=10` |
+| 内核来源标记 | 正式构建：本仓 Mac 脚本产物 | 仅 **“过渡诊断内核，非 fairlady 正式构建”** | 任何正式结论/验收不得引用 lafa 内核 |
+
+## 3. 其他候选仓库调查结果（均无公开可下载二进制）
+
+| 仓库 / 项目 | 平台 | 状态 / 是否有公开 kernel.macho |
+| --- | --- | --- |
+| `UniXNU/UniXNU-sheng` | SM8550 | 无 release；官方参考，无公开 kernel 二进制 |
+| `Sunshineix/UniXNU-pma120` | SM8850 (OPPO Find X9 Ultra) | README 称 skeleton 未 build 未 boot；无 release |
+| `daisukiKaffuChino/UniXNU-pudding` | SM8850 (Xiaomi 17) | 已跑通 iPadOS 17.7.11，但 UEFI fork 与 sm8850-common 未发布；无 release |
+| `mzakamin-hub/UniXNU-iceland` | SM8850 (OnePlus Pad 4) | 已是 macOS 27.3 / HakiOS xnu-12377 体系，非 UniXNU kernel.macho；无 release |
+| `K1ym/UniXNU-wuji` | SM8850 (Legion Y700) | 仓库只有 `records/*.sha256` 与日志，无二进制、无 release |
+| `aogg2023/songyuan-device` | SM8850 (Redmi K90 Pro Max / myron) | 未见二进制或 release |
+| `peiyuesheng666/UniXNU-PHY120` | SM8650 | 无 kernel.macho |
+| `code002-2/UniXNU-piano` | SM8750 | 仓库网页被合规拦截无法读取；UniXNU 文档记其 CI prelink 产物 51,806,208 B，但未发现公开下载链接 |
+| `waliur29/infiniti-darwin` | SM8850 (OnePlus 15) | HackiOS ramboot 实验，非 UniXNU；仓库只有脚本/文档/状态，无 UniXNU kernel.macho |
+| `waliur29/UniXNU-infiniti` | SM8850 (OnePlus 15，`Osilvfe/UniXNU-fairlady` 的 fork) | README 称已到 Hello 设置界面；docs 引用 `artifacts/current/run227/...boot.img`（预链接 128,131,072 B），但 Releases 为空、仓库树中无二进制（`artifacts/` 不在 git 中） |
+| `ky554640/UniXNU-lafa` | SM8850 (realme GT8 Pro) | **有公开 rolling release `ci-build`，含可下载 kernel.macho（上表）** |
+
+（GitHub REST API 匿名被限流，以上用 GitHub 网页 + blobless clone + raw 文件 + `git ls-remote` 核对；`Osilvfe/UniXNU-fairlady` 自身 Releases 为空、仅 1 个 fork。）
+
+## 4. 用 fairlady ADT/DTB 配 lafa 内核跑 boot → stage → oem ramdisk 的可行性与风险
+
+**可行性：具备基本条件，可做一次受控的过渡诊断测试。**
+- v11 已实机验证：UniXNU 0.1.0 从 volume 2 [oem] 读到 `unixnu.toml` 与 `UniXNU.efi`，DarwinBoot.efi 加载并 installed EL1，无 Synchronous external abort；仅因 payload 缺 `Payloads/kernel.macho` 返回 `Not Found; firmware retained`。把 lafa `kernel.macho` 放进 `payload-root/EFI/UniXNU/Payloads/kernel.macho` 即可越过这个 Not Found 缺口。
+- lafa 内核与 fairlady 的 UniXNU 源码/补丁基线逐项同源（同 SM8850、同 upstream d9460eb、同 patch sha、同 defconfig/archives、同为 source-only，且 `__TEXT` link addr `0xfffffff007004000` 相同），由 `tools/build-fairlady-payload.py` 用 fairlady 的 `board.toml` 重新生成 ADT（含 vmm-present=1 / kernel-ctrr-to-be-enabled=0）、检查 `unixnu.toml` 无 `rd=md0`、更新 SHA256SUMS 并打 diag payload 即可沿用 v11 的 boot → stage → oem ramdisk 流程。
+- 本轮的明确标注：镜像/文件/manifest 名带 `diag`，来源写明 `lafa ci-build f7ec5c6 (非 fairlady 正式构建)`；禁止把结果算作 fairlady 正式内核验收。
+
+**风险（必须在实机前知晓）：**
+1. **NativeUfs 补丁差异**：lafa 内核是在 lafa CI 打了 3 个 SM8850 UFS 补丁（power-on / SMMU window / HIBERN8 exit）之后编出的，fairlady 当前源码树没有这三个补丁；若 XNU 早期初始化走到 NativeUfs，行为可能与本仓自编内核不同（可能更易通过 UFS 阶段，也可能因板级假设差异 panic）。
+2. **板级配置差异**：lafa 的 board.toml/ADT/DTB/cmdline 与 15T 不同（例如 lafa 的 `native-ufs-probe=10`、dram 0x20000000）。本方案只复用它的 `kernel.macho`，ADT/DTB/args 全部用 fairlady 自己的；但 lafa 内核里写死的板级默认值/字符串仍是 lafa。
+3. **source-only 边界**：没有预链接 Apple 驱动与 rootfs，即使进入 XNU 也只能到早期启动阶段，后续 root mount/用户态不可达属预期。
+4. **不是 fairlady 正式产物**：无法排除 lafa 提交与资产构建环境的未知差异；结果只用于观察第一阶段分流（X0–X7：pmap / ADT / DTB / IOKit / 显示黑屏）。
+5. **未实机前不推断**：目前只完成静态核对与哈希/头校验，未写入任何 payload，未实机运行；不得声称“XNU 能启动”。
+
+**若用户确认采用过渡诊断内核，执行方式（仅命令示例，本轮不预先打包）：**
+
+```bash
+# Windows/Linux 均可（纯 Python FAT16 打包器，不需要 mtools）
+python3 tools/build-fairlady-payload.py \
+  --kernel diagnostic-kernels/lafa-ci-build/kernel.macho \
+  --output Mu-fairlady-payload-v12-diag.img \
+  --manifest v12-diag-manifest.json
+```
+
+随后严格沿用 v11 的 `fastboot boot Mu-fairlady.img` → `stage Mu-fairlady-payload-v12-diag.img` → `oem ramdisk` 流程，并填写 `porting.toml` 里的 v12 实机记录模板（DARWINBOOT 加载结果、是否进入 XNU、最后一行内核输出、是否 panic、oem log/屏幕照片文件）。
+
+## 5. v13 根挂载循环的 FS 驱动结论（2026-12-19）
+
+- v13 已实机证明 `rd=md0` + ADT 16 字节全零 `RAMDisk` 占位 + DarwinBoot 写入 + XNU `root device selected md0` 契约闭环；随后在 `bsd_init: vfs_mountroot → calling setconf → IOFindBSDRoot` 循环，无 panic、无异常寄存器。
+- 原因不是 RAMDisk/ADT/`rd=md0` 配置错误，而是 lafa `ci-build` source-only 内核没有可用的 `vfc_mountroot` 文件系统驱动：
+  - lafa 二进制未定义 `_mockfs_vfsops`/`_hfs_vfsops`/`_apfs_vfsops`，`__PRELINK_*` vmsize=0；
+  - `source_only=true` 按上游 `scripts/unixnu/kernel.py:107-127` 不链接 Apple prelinked kext/根文件系统；
+  - fairlady/lafa 原 defconfig 均未开启 `CONFIG_XNU_SOURCE_MOCKFS`。
+- `scratch-data.img` 实测为标准 HFS+（4 MiB、`H+`、block_size 4096、1024 blocks、fsck OK、空根目录），但 source-only 无 HFS+ 驱动；`rd=md0` 路径下 `IOFindBSDRoot` 直接选 `md0`，不依赖 IOMedia `Content=Apple_HFS`，因此调 `Content`/root 参数无济于事。
+- fairlady 正式构建配置已补 `CONFIG_XNU_SOURCE_MOCKFS=y` 与 `board.toml [kernel].archives += "build-mockfs-fixture.py"`，详见 `docs/fairlady-rootfs-driver.md`。但**现有 lafa 二进制无法运行时启用 mockfs**，Linux VM 也无法用 Xcode/xcrun/lipo/codesign/iPhoneOS SDK 构建 XNU；因此本轮没有可用的 `Mu-fairlady-payload-v14-diag` 产物（不伪造）。待任意完整 Xcode 的 Mac 或他人代跑 Actions 构建带 mockfs 的 fairlady `kernel.macho` 后，再按该文档制作 mockfs fixture（own signed `launchd.macho` 或 N4KROOT `root.img`）与 v14-diag payload 实机验证。

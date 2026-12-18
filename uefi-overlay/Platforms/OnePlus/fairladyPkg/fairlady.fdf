@@ -105,6 +105,13 @@ READ_LOCK_STATUS   = TRUE
     SECTION UI = "DeviceTreeBlob"
   }
 
+  # v11 oem ramdisk route: no payload is embedded in FVMAIN_COMPACT any more.
+  # The UniXNU payload tree (EFI\UniXNU\...) is staged over fastboot
+  # ("fastboot stage payload.img; fastboot oem ramdisk") and published as a
+  # read-only BlockIo volume by FairladyFastboot.c. The old FILE FREEFORM
+  # UnixnuPayload.fat (FILE GUID 2B1C6A54-9F3D-4C8E-8A11-7D3F2E6B9042) and
+  # PayloadRamDiskDxe are gone: no driver reads fixed physical addresses.
+
   !include QcomPkg/Extra.fdf.inc
 
 [FV.FVMAIN_COMPACT]

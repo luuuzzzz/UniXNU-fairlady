@@ -1,5 +1,11 @@
   INF MdeModulePkg/Core/Dxe/DxeMain.inf
   INF MdeModulePkg/Universal/PCD/Dxe/Pcd.inf
+  # Diagnostic only: minimal gEfiKernelProtocolGuid stub before EnvDxeEnhanced.
+  INF fairladyPkg/Drivers/KernelCompat/KernelCompatDxe.inf
+
+  # v11: UniXNU-piano's UniXNURamDiskDxe (FDT /chosen initrd -> read-only BlockIo).
+  # The fastboot staged payload volume is published by FairladyFastboot.c ("oem ramdisk").
+  INF fairladyPkg/Drivers/UniXNURamDiskDxe/UniXNURamDiskDxe.inf
 
   INF Binaries/fairlady/QcomPkg/Drivers/EnvDxe/EnvDxeEnhanced.inf
 

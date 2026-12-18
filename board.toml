@@ -33,7 +33,16 @@
 
 ["kernel"]
 "defconfig" = "fairlady_defconfig"
-"archives" = ["build-corecrypto-14.py", "build-corecrypto-14.py --namespace", "build-libpthread-kernel.py", "build-arm-platform.py"]
+# Early bring-up publishes the source XNU executable as kernel/kernel.macho and skips
+# the kernelcache prelink (fairlady has no [kernel.prelink]). source_only builds no
+# prelinked Apple drivers/root filesystem, so HFS+/APFS are absent; fairlady_defconfig
+# enables CONFIG_XNU_SOURCE_MOCKFS=y and the in-tree mockfs archive builder below as the
+# minimal diagnostic root filesystem (signed own Mach-O or N4KROOT fixture on md0).
+# Production iOS root still requires a prelinked APFS kernelcache + userdata later.
+# Without this key `./unixnu build kernel payload` calls kernel.prelink() at the end
+# and stops with "board.toml has no [kernel.prelink]".
+"source_only" = true
+"archives" = ["build-corecrypto-14.py", "build-corecrypto-14.py --namespace", "build-libpthread-kernel.py", "build-arm-platform.py", "build-mockfs-fixture.py"]
 "config_fragments" = ["arch:configs/common.config"]
 "patch_series" = ["arch:patches/xnu/series", "soc:patches/xnu/series", "device:patches/xnu/series"]
 
@@ -67,7 +76,8 @@
 "timeout" = 10
 # Bring-up order: one CPU, no serial (there is no UART on this board), verbose kernel.
 # serial=0 means "do not look for a UART"; -v still prints to the framebuffer.
-"kernel_args" = ["-v", "serial=0", "debug=0x14e", "cpus=1", "kt_fixed_zones=240", "rd=md0", "-no_slto_panic"]
+# v11: no initrd-backed root any more (oem ramdisk payload publishes its own volume), so rd=md0 is gone.
+"kernel_args" = ["-v", "serial=0", "debug=0x14e", "cpus=1", "kt_fixed_zones=240", "-no_slto_panic"]
 
 ["payload"."adt"]
 "tool" = "scripts/make-fairlady-adt.py"

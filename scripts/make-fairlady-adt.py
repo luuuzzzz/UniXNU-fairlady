@@ -2,10 +2,20 @@
 """Apple Device Tree (ADT) generator for OnePlus 15T (fairlady, SM8850).
 
 Generates the Apple Device Tree binary format required by DarwinBoot and XNU.
+
+The [payload.adt.defaults.u32] and [payload.adt.chosen.u32] tables of board.toml are
+merged into /defaults and /chosen: vmm-present=1 reports a virtual platform so AMFI
+does not wait for an ApplePMGRNub this SoC does not have, and
+kernel-ctrr-to-be-enabled=0 stops XNU from applying text page protections that assume
+an iBoot CTRR setup SM8850 never did. board.toml is located through $UNIXNU_DEVICE
+(set by ./unixnu), the repository above scripts/, or the current directory; --board
+overrides the search.
 """
 import argparse
 import os
 import struct
+import sys
+import tomllib
 import zlib
 from pathlib import Path
 
@@ -50,8 +60,36 @@ def empty_nvram_proxy():
     ]
 
 
+def board_adt_tables(board_file):
+    """Return ([payload.adt.defaults.u32], [payload.adt.chosen.u32]) from board.toml."""
+    board = tomllib.loads(Path(board_file).read_text(encoding='utf-8'))
+    adt = board.get('payload', {}).get('adt', {})
+    return dict(adt.get('defaults', {}).get('u32', {})), dict(adt.get('chosen', {}).get('u32', {}))
+
+
+def find_board():
+    """board.toml lives in the device repository: $UNIXNU_DEVICE, the repo above scripts/, or cwd."""
+    candidates = []
+    if os.environ.get('UNIXNU_DEVICE'):
+        candidates.append(Path(os.environ['UNIXNU_DEVICE']) / 'board.toml')
+    candidates.append(Path(__file__).resolve().parents[1] / 'board.toml')
+    candidates.append(Path.cwd() / 'board.toml')
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def u32_property(name, value):
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError(f'{name}: expected an unsigned 32-bit integer, got {value!r}')
+    if not 0 <= value <= 0xFFFFFFFF:
+        raise ValueError(f'{name}: {value} does not fit in u32')
+    return struct.pack('<I', value)
+
+
 def make_tree(memory_size, random_seed, ramdisk=False, packed_ramdisk=False, trust_cache=False, root_match_uuid=None,
-              dram_base=0x80000000, dram_size=0x80000000):
+              dram_base=0x80000000, dram_size=0x80000000, defaults_u32=None, chosen_u32=None):
     if len(random_seed) != 64:
         raise ValueError('Random seed must be 64 bytes')
     memory_map_props = []
@@ -88,8 +126,21 @@ def make_tree(memory_size, random_seed, ramdisk=False, packed_ramdisk=False, tru
         ('amfi-only-platform-code', struct.pack('<I', 1)),
         ('amfi-allows-trust-cache-load', struct.pack('<I', 1)),
     ]
+    chosen_names = {name for name, _ in chosen_props}
+    for name in sorted(chosen_u32 or {}):
+        if name in chosen_names:
+            raise ValueError(f'chosen.u32 {name!r} collides with a property the template already emits')
+        chosen_props.append((name, u32_property(f'chosen.{name}', chosen_u32[name])))
     if root_match_uuid:
         chosen_props.append(('root-matching', root_match_uuid.encode() + b'\0'))
+
+    defaults_props = [('sleep-disabled', struct.pack('<I', 1))]
+    for name in sorted(defaults_u32 or {}):
+        value = u32_property(f'defaults.{name}', defaults_u32[name])
+        if name == 'sleep-disabled':
+            defaults_props[0] = (name, value)
+        else:
+            defaults_props.append((name, value))
 
     return node('device-tree', [
         ('model', b'OnePlus 15T\0'),
@@ -129,9 +180,7 @@ def make_tree(memory_size, random_seed, ramdisk=False, packed_ramdisk=False, tru
                 ('timebase-frequency', struct.pack('<I', TIMEBASE)),
             ]),
         ]),
-        node('defaults', [
-            ('sleep-disabled', struct.pack('<I', 1)),
-        ]),
+        node('defaults', defaults_props),
         node('options'),
         node('product', [
             ('product-name', b'OnePlus 15T\0'),
@@ -160,7 +209,18 @@ def main():
     parser.add_argument('--unique-chip-id', default=None)
     parser.add_argument('--ipad-identity', action='store_true')
     parser.add_argument('--psci-method', default=None)
+    parser.add_argument('--board', type=Path, default=None,
+                        help='board.toml whose [payload.adt.defaults.u32] and [payload.adt.chosen.u32] tables are merged '
+                             '(default: $UNIXNU_DEVICE/board.toml, ../board.toml, ./board.toml)')
     args = parser.parse_args()
+
+    board_file = args.board if args.board is not None else find_board()
+    if board_file is not None and not board_file.is_file():
+        sys.exit(f'error: board file not found: {board_file}')
+    if board_file is None:
+        print('warning: no board.toml found ($UNIXNU_DEVICE, ../board.toml, ./board.toml); '
+              '[payload.adt.defaults.u32] and [payload.adt.chosen.u32] are not merged', file=sys.stderr)
+    defaults_u32, chosen_u32 = board_adt_tables(board_file) if board_file is not None else ({}, {})
 
     data = make_tree(
         args.owned_memory_size,
@@ -171,11 +231,18 @@ def main():
         root_match_uuid=args.root_match_volume_uuid,
         dram_base=args.dram_base,
         dram_size=args.dram_size,
+        defaults_u32=defaults_u32,
+        chosen_u32=chosen_u32,
     )
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_bytes(data)
     ramdisk_desc = " [RAMDisk]" if args.ramdisk else (" [PackedRAMDisk]" if args.packed_data_ramdisk else "")
-    print(f'fairlady ADT: {len(data)} bytes, cpu0, GICv3 (0x{GIC_BASE:08x}), {TIMEBASE} Hz{ramdisk_desc}')
+    board_desc = ""
+    if board_file is not None:
+        merged = ', '.join([f'defaults.{k}={v}' for k, v in sorted(defaults_u32.items())] +
+                           [f'chosen.{k}={v}' for k, v in sorted(chosen_u32.items())])
+        board_desc = f" [board {board_file}: {merged or 'no u32 tables'}]"
+    print(f'fairlady ADT: {len(data)} bytes, cpu0, GICv3 (0x{GIC_BASE:08x}), {TIMEBASE} Hz{ramdisk_desc}{board_desc}')
 
 
 if __name__ == '__main__':

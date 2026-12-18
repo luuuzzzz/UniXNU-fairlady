@@ -112,11 +112,32 @@
   MemoryMapLib|fairladyPkg/Library/MemoryMapLib/MemoryMapLib.inf
 
   #
+  # BDS hook (v11, oem ramdisk route): replaces QcomPkg/Library/PlatformBootManagerLib.
+  # Starts fastboot-over-USB, waits up to 180 s for "oem ramdisk", then loads
+  # \EFI\UniXNU\UniXNU.efi from the staged payload volume.
+  #
+  DeviceBootManagerLib|fairladyPkg/Library/DeviceBootManagerLib/FairladyDeviceBootManagerLib.inf
+
+  #
   # QCOM Libraries
   #
   ConfigurationMapLib|fairladyPkg/Library/ConfigurationMapLib/ConfigurationMapLib.inf
 
 [Components]
+  #
+  # Diagnostic only: minimal gEfiKernelProtocolGuid provider before EnvDxeEnhanced.
+  #
+  fairladyPkg/Drivers/KernelCompat/KernelCompatDxe.inf
+
+  #
+  # v11 oem ramdisk route: UniXNU-piano's UniXNURamDiskDxe (upstream source,
+  # unchanged). Publishes the FDT /chosen initrd as a read-only BlockIo volume
+  # once Mu-Silicium SEC hands the device tree over in the DAEE82E6 HOB; on
+  # fairlady the fastboot staged payload is published by FairladyFastboot.c
+  # ("oem ramdisk") instead. Both are read-only BlockIo volumes for Fat/UniXNU.
+  #
+  fairladyPkg/Drivers/UniXNURamDiskDxe/UniXNURamDiskDxe.inf
+
   #
   # ACPI Tables
   #

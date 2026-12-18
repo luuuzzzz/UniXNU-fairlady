@@ -1,0 +1,83 @@
+# fairlady source-only 根文件系统缺口与 mockfs 诊断配置
+
+> 结论：v13-diag 的 `rd=md0`、`RAMDisk property probe=1`、`root device selected md0` 已正确；停在 `bsd_init: vfs_mountroot → IOFindBSDRoot` 循环不是 RAMDisk/ADT/参数问题，而是 **source-only XNU 没有任何具备 `vfc_mountroot` 的文件系统驱动**。
+>
+> fairlady 当前仍是 `[kernel] source_only = true`（无 `[kernel.prelink]`）：XNU 源码会编译，但不会带 Apple 预链接 kext，因此没有 `com.apple.filesystems.apfs`（APFS）也没有 HFS+。本仓已在 `configs/fairlady_defconfig` 开启 `CONFIG_XNU_SOURCE_MOCKFS=y`，并在 `board.toml` 的 `[kernel].archives` 加入 `build-mockfs-fixture.py`，作为后续 Mac/CI 构建 source-only 诊断内核时的**最小可挂载根文件系统**。
+>
+> v14-diag 目前**无法用现有 lafa `ci-build` 二进制直接打出来**：该二进制没有编译 mockfs（无 `_mockfs_vfsops` 符号），任何 `unixnu.toml`/ADT/`rd=md0`/ramdisk 格式调整都不能在运行时补上文件系统驱动；必须先用完整 Xcode 的 Mac（或他人代跑 Actions）重新构建带 mockfs 的 fairlady `kernel.macho`。未实机前不推断 XNU 能越过 `vfs_mountroot` 或进入 launchd。
+
+## 1. `source_only=true` 到底跳过了什么
+
+依据 pinned upstream `UniXNU/UniXNU` @ `d9460ebbbf43dd7f21b0ef3f62e9437c35b2315c`（上游检出）：
+
+- `scripts/unixnu/kernel.py:107` `export_source()` 输出源 XNU 可执行文件；第 110 行明确拒绝 `source_only` 与 `[kernel.prelink]` 同时使用；第 127 行日志文案为：
+  `kernel: <output> (source only; no prelinked Apple drivers or root filesystem)`。
+- `docs/building.md:71`：`source_only` publishes the source XNU executable and skips the kernelcache prelink ... **This builds no root filesystem or Apple device drivers.**
+- `scripts/unixnu/kernel.py` 仍会读取 defconfig、编译 XNU 源码树并链接 `XNU_SOURCE_*`/archive 项；所以 `CONFIG_XNU_SOURCE_MOCKFS=y` 这种**源码内**文件系统不会被 `source_only` 排除。被跳过的是 `kernel.prelink()` 及其 Apple kernelcache kext（APFS、HFS+、AppleMobileFileIntegrity 等）。
+- lafa release 内核（21,535,120 B，sha256 `8676d59b…a598`，commit `f7ec5c6d…`）的 Mach-O 符号表核对：
+  - 无 `_mockfs_vfsops`、无 `_hfs_vfsops`、无 `_apfs_vfsops`；
+  - 只有 XNU 源码里的 `_native_apfs_load_*`/`_native_apfs_*` 离线探测全局符号和字符串 `com.apple.filesystems.apfs`（这是 `offline-component-load-probes.patch` 的探针引用，不是 APFS 驱动）；
+  - `__PRELINK_*` 段 vmsize 为 0（source-only，无预链接 kext）。
+- 对照 fairlady 与 lafa 原 defconfig：两边此前 14 条 `CONFIG_XNU_*` 完全同构（仅首行注释不同），都**没有** `CONFIG_XNU_SOURCE_MOCKFS=y`。
+
+## 2. `scratch-data.img` 与 md0 的真实契约
+
+- v13 `scratch-data.img`（4,194,304 B，sha256 `caca1049a821402439becd54f5ff0ee47e50807dd569d35d64bef679abcdc101`）实际是标准 **HFS+**：
+  - 1024 字节处签名 `H+`；`block_size=4096`、`total_blocks=1024`、非日志卷名 `FairladyRoot`；`fsck.hfsplus -n` OK；卷内只有空根目录；
+  - 空 HFS+ 卷本身没有 `sbin/launchd` 或其它 userland，即使有 HFS+ mountroot 也只能挂空根，无法进入 launchd。
+- DarwinBoot 侧（`drivers/DarwinBoot/DarwinBootPkg/Driver/DarwinBoot.c`）：
+  - 解析 `unixnu.toml` 的 `initrd` 得到 `Request->Ramdisk`；ADT 必须有 16 字节全零 `/chosen/memory-map/RAMDisk` 占位；
+  - `RamdiskLayout()` 只拒绝 packed `DBRDISK1` 或 >256 MiB；dense 输入拷贝到 owned memory 后把实际 `(address, size)` 写入 ADT `RAMDisk` 槽；本仓 `tools/build-fairlady-payload.py` 当前按 4 KiB 对齐校验 dense HFS+/APFS/raw，并对 mockfs Mach-O 放宽为提示。
+- XNU 侧（Apple XNU `iokit/bsddev/IOKitBSDInit.cpp` `IOFindBSDRoot`）：
+  - `args` 含 `rd=md0`（v13 `unixnu.toml` 为 `rd=md0 -v serial=0 debug=0x14e cpus=1 kt_fixed_zones=240 -no_slto_panic`）时，`di_root_ramfile` 直接取 `/chosen/memory-map/RAMDisk`，`mdevadd()` 创建内存块设备 `md0` 并 `bdevvp("md0")`；这就是 v13 的 `root device selected md0`；
+  - 该路径不依赖 IOMedia `Content=Apple_HFS` 匹配（`Content` 匹配只用于没有 boot-arg 时按 IOMedia 找候选根设备）。所以 `rd=md0`/`rootdev=md0` 均已正确，没有任何额外的 `unixnu.toml`/ADT 根参数能在运行时补上缺失的驱动。
+- 失败点在 `bsd/vfs/vfs_subr.c` `vfs_mountroot()`：
+  - 它遍历 `vfsconf`（`bsd/vfs/vfs_conf.c`），对每个文件系统检查 `vfc_mountroot`（如 `mockfs_mountroot`）或 `VFC_VFSCANMOUNTROOT`；
+  - source-only lafa 中 `vfsconf` 没有任何启用 `vfc_mountroot` 的文件系统：HFS+/APFS 驱动不存在；mockfs 因 `MOCKFS=0` 未编入 `vfs_conf.o`；
+  - 因此 `vfs_mountroot()` 返回 `ENODEV`，`bsd_init` 反复 `calling setconf → vfs_mountroot → IOFindBSDRoot`，与实测循环完全吻合。
+
+## 3. 上游 UniXNU 的标准根挂载方案（不猜）
+
+### 3.1 生产 iOS/iPadOS 根：预链接 APFS + 原始 volume/Data seed
+
+- `kernel.prelink` 会把原始 kernelcache 的 Apple kext（如 `com.apple.filesystems.apfs`、`com.apple.iokit.IOStorageFamily` 等）与 source XNU 预链接；`source_only=false` 时才会走 `kernel.prelink()`。
+- `payload.py` 的 `--data-ramdisk` / `--packed-data-ramdisk` 分别生成 ADT `RAMDisk` / `PackedRAMDisk`，配套 `root_match_volume_uuid`、原始 OS/SystemOS 卷/用户数据、trust cache。`docs/devices/sheng.md` 的 payload 样例即 `[kernel.prelink].roots` 含 `com.apple.filesystems.apfs`，ADT 设 `root_match_volume_uuid`，并带 `PackedRAMDisk` Data seed。
+- fairlady 目前没有 `kernel.prelink`、没有配套 iPadOS/iOS kernelcache/原始卷、`board.toml` `[kernel]` 无 `prelink`，且 `source_only=true`；因此**不能**按生产 APFS 路线启动，正式 fairlady 内核前置条件仍包括：完整 Xcode 的 Mac（或他人代跑 Actions）产出 `kernel.macho`，以及后续补齐 prelink/APFS/原始根卷配置。
+
+### 3.2 source-only 早期诊断最小根：in-tree mockfs
+
+- 上游 `patches/xnu/mockfs-*.patch` 已打进 XNU 源码；构建开关在 `scripts/build-xnu-4k-baseline.sh:222-238`：
+  - `MOCKFS_MODE=${XNU_SOURCE_MOCKFS:-0}`；
+  - 开启时强制要求 `XNU_ARMCPU=1` 且 `XNU_SOURCE_PTHREAD=1`（否则报错）；
+  - 对 `vfs_conf.o` 追加 `-DMOCKFS=1`，链接时 `-Wl,-force_load,$ROOT/build/mockfs-fixture/libmockfs_fixture.a`；
+  - `CONFIG_XNU_SOURCE_MOCKFS=y` 由 `unixnu` 生成器映射到 `XNU_SOURCE_MOCKFS=1`；archive 由 `build-mockfs-fixture.py` 编译 `bsd/miscfs/mockfs` 源码（需要 xcrun/clang/arm64 SDK，必须在 Mac/CI）。
+- Apple XNU `bsd/vfs/vfs_conf.c` 在 `MOCKFS` 下把 `mockfs` 放在 `vfstbl` 末尾，`vfc_mountroot = mockfs_mountroot`；`bsd/miscfs/mockfs/mockfs_vfsops.c` 的 `mockfs_mountroot()` 用 `buf_meta_bread(rvp, 0, 4096)` 读取根块设备，**不解析 HFS+/APFS**，只要根设备是 `md0` 就创建 `mockfs` 根并返回成功。
+- UniXNU `patches/xnu/mockfs-test-file.patch` 给 `mockfs` 增加两种根内容：
+  1. **legacy 单 Mach-O**：整个 `md0` 就是 `/sbin/launchd` 可执行文件（`file_fsnode->size` 取自 `mp->mnt_devvp->v_specinfo->si_devsize`，即整个 `md0` 设备大小；不含 `N4KROOT` 魔数时走此 legacy 分支）；上游 `scripts/build-native-user-fixture.py` 默认生成 `launchd.macho`（ARM64 静态 Darwin EL0/SVC fixture，`codesign --sign -` 签名，并生成 `trustcache.bundle`/`trustcache.json`）。
+  2. **`N4KROOT` 两文件容器**（`build-native-user-fixture.py --probe-file ...` 生成 `root.img`）：4 KiB 块内 `<8sII4Q` 头 `N4KROOT\0`、version=1、count=2、launchd_offset=4096、launchd_size、test_offset（4K 对齐）、test_size；容器内含 `/sbin/launchd`（own fixture）与 `/probe.bin`，总量 ≤32 MiB。mockfs 检查 `N4KROOT` 头后为 `/sbin/launchd` 建 file fsnode，并按 offset/size 建 `/probe.bin`；否则走 legacy 单 Mach-O。
+- 上游启动契约（`scripts/probe-darwinboot-xnu.py --native-user`）：
+  - payload `Payloads/launchd.macho`（或 `root.img`）；
+  - `unixnu.toml` entry 加 `initrd = "Payloads/launchd.macho"`，`args` 加 `rd=md0`；
+  - ADT 由 `make-dt.py --ramdisk` 生成 16 字节全零 `RAMDisk` 槽；如提供 trust cache，则同时有 `TrustCache` 槽并把 `kernel.macho.trustcache` 放在 `Payloads/`（`make-fairlady-adt.py --trust-cache` 已有该槽生成能力；`amfi-only-platform-code=1`/`amfi-allows-trust-cache-load=1` 已在 fairlady ADT 模板中）；
+  - 这套 `mockfs` 是**诊断用最小可执行根，不是生产根**，不替代 APFS。
+
+### 3.3 HFS+ ramdisk
+
+- Apple 开源 XNU 源码树不含 HFS+ 文件系统驱动（iOS 也不使用 HFS+ 作为根）；上游 UniXNU 没有 HFS+ mountroot 方案。`scratch-data.img` 的 HFS+ 格式本身没有错，但在 source-only + 无 Apple kext 条件下不可挂载；不建议 fairlady 走 HFS+ 根路线。
+
+## 4. fairlady 已采用的配置（本轮）
+
+- `configs/fairlady_defconfig`：新增
+  `CONFIG_XNU_SOURCE_MOCKFS=y`（前置 `CONFIG_XNU_ARMCPU=y`、`CONFIG_XNU_SOURCE_PTHREAD=y` 已存在）。
+- `board.toml` `[kernel]`：`archives` 追加 `"build-mockfs-fixture.py"`；保留 `source_only = true` 与无 `[kernel.prelink]`（正式 APFS 的前置条件不变）。
+- `scripts/test-upstream.py`：断言 `CONFIG_XNU_SOURCE_MOCKFS=y`、`CONFIG_XNU_ARMCPU=y`、`CONFIG_XNU_SOURCE_PTHREAD=y` 与 `build-mockfs-fixture.py` 均在位。
+- `.github/workflows/xnu.yml` 与 `tools/build-fairlady-xnu-macos.sh`：在 `test-upstream.py` 后同步加入上述根文件系统配置断言；保留 `fetch-fairlady-binaries.py --verify` 门禁、Mu-Silicium 检出/overlay/seed 与既有构建命令顺序。
+- `tools/build-fairlady-payload.py`：`check_ramdisk` 新增 `N4KROOT` 与 legacy mockfs Mach-O 识别（Mach-O 不强制输入文件 4 KiB 对齐，DarwinBoot 仍会把 `md0` 分配向上对齐到页）。
+
+## 5. 后续 v14 正式/诊断构建步骤（需完整 Xcode 的 Mac 或他人代跑 Actions）
+
+1. 在 Mac 上按 `tools/build-fairlady-xnu-macos.sh` / `docs/fairlady-xnu-macos-build.md` 执行 `./unixnu fetch ...` 与 `./unixnu build kernel payload`；本轮修改后 fairlady `kernel.macho` 将包含 `mockfs`（验证日志 `kernel: ... (source only; no prelinked Apple drivers or root filesystem)` 仍出现，并检查符号含 `_mockfs_vfsops` / `_mockfs_mountroot`）。
+2. 在 Mac 上运行 upstream `scripts/build-native-user-fixture.py --output <dir>`（需要 `xcrun clang/ld/vtool/nm` 与 `codesign`；`--probe-file` 可额外生成 N4KROOT `root.img`），得到 own `launchd.macho`（及 `trustcache.bundle`）。
+3. 准备隔离 payload-root（不要污染正式无 ramdisk 的 `payload-root`），在 `unixnu.toml` 写入 `initrd = "Payloads/<ramdisk-name>"` 与 `args = "rd=md0 ..."`；用 `tools/build-fairlady-payload.py --kernel out/fairlady/kernel/kernel.macho --payload-root <隔离目录> --ramdisk <launchd.macho|root.img> --ramdisk-name <name> --output Mu-fairlady-payload-v14-diag.img --manifest ...` 打包；若使用 trustcache，还需同步把 `kernel.macho.trustcache` 放入 `Payloads/` 并在 ADT 中加 `TrustCache` 槽（当前 `build-fairlady-payload.py` 尚未接 `--trust-cache` 参数，打包时要单独校验，待实机确认 AMFI 是否需要）。
+4. 实机流程仍为 v11 `Mu-fairlady.img` 的 `boot → stage → oem ramdisk`；记录是否越过 `vfs_mountroot`/`IOFindBSDRoot`、是否进入 launchd/early userland、新 panic/最后一行；未实机前不推断结果。
+5. `dram_size=0x80000000` / `owned_memory_size=0x130000000` 仍未核对（真机 adb 读 `/proc/device-tree/memory/reg` Permission denied）；不写 UFS、不改厂商 PE32、不用假文件/Android 内核。

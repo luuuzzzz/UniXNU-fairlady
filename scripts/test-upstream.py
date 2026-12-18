@@ -44,7 +44,14 @@ class UpstreamTest(unittest.TestCase):
             self.assertEqual((source / 'input').read_text(), 'upstream\n')
 
     def test_board_enables_upstream_archive_builders(self):
-        self.assertIn('CONFIG_XNU_BUILD_ARCHIVES=y', (DEVICE / 'configs/fairlady_defconfig').read_text())
+        defconfig = (DEVICE / 'configs/fairlady_defconfig').read_text()
+        board = (DEVICE / 'board.toml').read_text()
+        self.assertIn('CONFIG_XNU_BUILD_ARCHIVES=y', defconfig)
+        # Source-only fairlady has no prelinked Apple HFS+/APFS kexts; mockfs is the
+        # in-tree vfs_mountroot-capable diagnostic filesystem and needs its archive builder.
+        for option in ('CONFIG_XNU_SOURCE_MOCKFS=y', 'CONFIG_XNU_ARMCPU=y', 'CONFIG_XNU_SOURCE_PTHREAD=y'):
+            self.assertIn(option, defconfig)
+        self.assertIn('"build-mockfs-fixture.py"', board)
 
 
 if __name__ == '__main__':

@@ -25,13 +25,56 @@ jobs:
           path: device
           persist-credentials: false
 
+      - name: Check out the firmware framework
+        # The board gate (fetch-fairlady-binaries.py --verify) checks the fairlady platform
+        # package inside a Mu-Silicium tree. Stage that tree the same way firmware.yml does:
+        # check Mu-Silicium out to uefi/, copy uefi-overlay/ over it and seed the SM8850
+        # vendor drivers from the other SM8850 board (infiniti). Without these steps the
+        # gate can only fail with "does not look like the firmware tree".
+        uses: actions/checkout@v4
+        with:
+          repository: Project-Silicium/Mu-Silicium
+          path: uefi
+          submodules: recursive
+          persist-credentials: false
+
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
+      - name: Drop the fairlady platform package into the firmware tree
+        # Run steps start in device/ (working-directory below), so the checkout at
+        # $GITHUB_WORKSPACE/uefi is ../uefi here. Same files as firmware.yml's overlay step;
+        # mkdir/cp instead of GNU-only "install -D" because this job runs on macOS.
+        run: |
+          mkdir -p ../uefi/Platforms/OnePlus ../uefi/Resources/Configs ../uefi/Resources/DTBs \
+            ../uefi/Silicon/Qualcomm/QcomPkg/Library/PlatformPeiLib ../uefi/BootShim
+          cp -r uefi-overlay/Platforms/OnePlus/fairladyPkg ../uefi/Platforms/OnePlus/
+          cp uefi-overlay/Resources/Configs/fairlady.toml ../uefi/Resources/Configs/fairlady.toml
+          cp uefi-overlay/Platforms/OnePlus/fairladyPkg/FdtBlob/kaanapali-oneplus-fairlady.dtb ../uefi/Resources/DTBs/fairlady.dtb
+          cp uefi-overlay/Silicon/Qualcomm/QcomPkg/Library/PlatformPeiLib/XblProtocols.c ../uefi/Silicon/Qualcomm/QcomPkg/Library/PlatformPeiLib/XblProtocols.c
+          cp uefi-overlay/BootShim/BootShim.S ../uefi/BootShim/BootShim.S
+
+      - name: Stage the SM8850 vendor drivers
+        # Binaries/ is a submodule and carries no fairlady directory: the Qualcomm DXE
+        # drivers are SoC level, so Binaries/fairlady is seeded from infiniti.
+        run: python3 scripts/fetch-fairlady-binaries.py --uefi ../uefi --seed-from infiniti --proxy ""
+
       - name: Prepare the isolated UniXNU source and check the board
         run: |
           python3 scripts/test-upstream.py
+          python3 - <<'PY'
+          from pathlib import Path
+          import tomllib
+          defconfig = Path('configs/fairlady_defconfig').read_text(encoding='utf-8')
+          board = tomllib.loads(Path('board.toml').read_text(encoding='utf-8'))
+          archives = board['kernel'].get('archives', [])
+          assert 'CONFIG_XNU_SOURCE_MOCKFS=y' in defconfig.splitlines(), \
+              'source-only root filesystem requires CONFIG_XNU_SOURCE_MOCKFS=y'
+          assert 'build-mockfs-fixture.py' in archives, \
+              'board.toml [kernel].archives lacks build-mockfs-fixture.py'
+          print('rootfs: source-only mockfs config and archive builder present')
+          PY
           TREE=$(./unixnu --prepare)
           echo "UNIXNU_TREE=$TREE" >> "$GITHUB_ENV"
           # These two steps used to call "$TREE/scripts/test-kernel-source.py" and
@@ -40,8 +83,9 @@ jobs:
           # produced a kernel image - which is why the project has no artifacts at all.
           # The gates that do exist run below, plus the firmware input gate: it fails
           # loudly while the 15T device tree and its own panel/partition files are
-          # still missing, instead of building another phone's firmware.
-          python3 scripts/fetch-fairlady-binaries.py --verify
+          # still missing, instead of building another phone's firmware. The gate reads
+          # the ../uefi tree staged above (same --uefi value as the seed step).
+          python3 scripts/fetch-fairlady-binaries.py --verify --uefi ../uefi
           python3 scripts/test-adt.py
           python3 "$TREE/drivers/DarwinBoot/Test/test-adt.py"
           cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined \

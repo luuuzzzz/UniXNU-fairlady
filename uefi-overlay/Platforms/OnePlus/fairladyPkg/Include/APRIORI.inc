@@ -3,6 +3,9 @@ APRIORI DXE {
   INF MdeModulePkg/Universal/PCD/Dxe/Pcd.inf
   INF QcomPkg/Drivers/IortDtDxe/IortDtDxe.inf
 
+  # Diagnostic only: minimal gEfiKernelProtocolGuid stub before EnvDxeEnhanced.
+  INF fairladyPkg/Drivers/KernelCompat/KernelCompatDxe.inf
+
   INF Binaries/fairlady/QcomPkg/Drivers/EnvDxe/EnvDxeEnhanced.inf
 
   INF MdeModulePkg/Universal/ReportStatusCodeRouter/RuntimeDxe/ReportStatusCodeRouterRuntimeDxe.inf

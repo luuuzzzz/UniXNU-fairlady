@@ -36,7 +36,9 @@ def decode(data):
 
 class AdtTest(unittest.TestCase):
     def test_tree_contract(self):
-        nodes = decode(adt.make_tree(0x10000000, bytes(range(64))))
+        nodes = decode(adt.make_tree(0x10000000, bytes(range(64)),
+                                     defaults_u32={'vmm-present': 1},
+                                     chosen_u32={'kernel-ctrr-to-be-enabled': 0}))
         root = '/device-tree'
         self.assertTrue({root + '/' + n for n in ('chosen', 'cpus', 'arm-io', 'defaults', 'options')} <= nodes.keys())
         self.assertEqual(nodes[root + '/chosen']['random-seed'], bytes(range(64)))
@@ -48,6 +50,18 @@ class AdtTest(unittest.TestCase):
         self.assertEqual(list(nodes[root + '/chosen/memory-map']), ['name'])
         self.assertEqual(nodes[root + '/cpus/cpu0']['reg'], bytes(4))
         self.assertFalse(any('/cpu1' in p or '/psci' in p or '/ufshc' in p for p in nodes))
+        # board.toml [payload.adt.defaults.u32] / [payload.adt.chosen.u32] reach the ADT:
+        # vmm-present=1 keeps AMFI from waiting for a nonexistent ApplePMGRNub, and
+        # kernel-ctrr-to-be-enabled=0 stops the text page protections SM8850 cannot do.
+        self.assertEqual(struct.unpack('<I', nodes[root + '/defaults']['sleep-disabled']), (1,))
+        self.assertEqual(struct.unpack('<I', nodes[root + '/defaults']['vmm-present']), (1,))
+        self.assertEqual(struct.unpack('<I', nodes[root + '/chosen']['kernel-ctrr-to-be-enabled']), (0,))
+        board = adt.find_board()
+        self.assertIsNotNone(board)
+        defaults, chosen = adt.board_adt_tables(board)
+        self.assertEqual((defaults.get('vmm-present'), chosen.get('kernel-ctrr-to-be-enabled')), (1, 0))
+        with self.assertRaises(ValueError):
+            adt.make_tree(0x10000000, bytes(64), chosen_u32={'dram-size': 1})
         bank = nodes[root + '/chosen']['nvram-proxy-data']
         self.assertEqual(struct.unpack_from('<I', bank, 16)[0], zlib.adler32(bank[20:]))
         for at in (0, 32, 2096):

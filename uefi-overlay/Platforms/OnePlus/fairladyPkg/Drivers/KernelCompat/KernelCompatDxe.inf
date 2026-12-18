@@ -1,0 +1,34 @@
+##
+# Diagnostic experiment only (v2): full no-op gEfiKernelProtocolGuid provider.
+# All sub-interface tables are populated with non-NULL no-op stubs; this does
+# NOT replace the vendor scheduler or provide real threading/locking/timers.
+# It supplies the protocol object expected by EnvDxeEnhanced/SmemDxe and later
+# DXE drivers until the stock SchedulerInterface HOB can be recovered.
+##
+[Defines]
+  INF_VERSION                    = 0x00010005
+  BASE_NAME                      = KernelCompatDxe
+  FILE_GUID                      = 7A3F0E62-8D6B-4F1D-9F3A-F1C2A7D4B901
+  MODULE_TYPE                    = DXE_DRIVER
+  VERSION_STRING                 = 2.0
+  ENTRY_POINT                    = KernelCompatDxeEntry
+
+[Sources]
+  KernelCompatDxe.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+  QcomPkg/QcomPkg.dec
+
+[LibraryClasses]
+  UefiDriverEntryPoint
+  UefiBootServicesTableLib
+  DebugLib
+  BaseLib
+
+[Protocols]
+  gEfiKernelProtocolGuid
+  gEfiSMEMProtocolGuid
+
+[Depex]
+  TRUE
