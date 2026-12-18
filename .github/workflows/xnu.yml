@@ -125,7 +125,7 @@ jobs:
         run: |
           python3 "$UNIXNU_TREE/scripts/build-native-user-fixture.py" \
             --output "$PWD/out/fairlady/mockfs-fixture"
-          find out/fairlady/mockfs-fixture -maxdepth 1 -type f -printf '%f %s bytes\n' | sort
+          ls -l out/fairlady/mockfs-fixture
 
       - name: Upload the kernel, payload and logs
         if: always()
