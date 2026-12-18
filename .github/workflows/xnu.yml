@@ -121,6 +121,12 @@ jobs:
           python3 drivers/BootProgress/Test/panic-entry.py out/fairlady/tree/.cache/xnu-work \
             --font "$UNIXNU_TREE/drivers/DarwinBoot/DarwinBootPkg/Driver"
 
+      - name: Build the signed mockfs diagnostic root fixture
+        run: |
+          python3 "$UNIXNU_TREE/scripts/build-native-user-fixture.py" \
+            --output "$PWD/out/fairlady/mockfs-fixture"
+          find out/fairlady/mockfs-fixture -maxdepth 1 -type f -printf '%f %s bytes\n' | sort
+
       - name: Upload the kernel, payload and logs
         if: always()
         uses: actions/upload-artifact@v4
@@ -130,6 +136,7 @@ jobs:
             device/out/fairlady/kernel/**
             device/out/fairlady/payload/**
             device/out/fairlady/logs/**
+            device/out/fairlady/mockfs-fixture/**
             device/out/fairlady/unixnu.lock
           if-no-files-found: warn
           retention-days: 7
