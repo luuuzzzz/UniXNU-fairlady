@@ -4,7 +4,7 @@
 >
 > fairlady 当前仍是 `[kernel] source_only = true`（无 `[kernel.prelink]`）：XNU 源码会编译，但不会带 Apple 预链接 kext，因此没有 `com.apple.filesystems.apfs`（APFS）也没有 HFS+。本仓已在 `configs/fairlady_defconfig` 开启 `CONFIG_XNU_SOURCE_MOCKFS=y`，并在 `board.toml` 的 `[kernel].archives` 加入 `build-mockfs-fixture.py`，作为后续 Mac/CI 构建 source-only 诊断内核时的**最小可挂载根文件系统**。
 >
-> v14-diag 目前**无法用现有 lafa `ci-build` 二进制直接打出来**：该二进制没有编译 mockfs（无 `_mockfs_vfsops` 符号），任何 `unixnu.toml`/ADT/`rd=md0`/ramdisk 格式调整都不能在运行时补上文件系统驱动；必须先用完整 Xcode 的 Mac（或他人代跑 Actions）重新构建带 mockfs 的 fairlady `kernel.macho`。未实机前不推断 XNU 能越过 `vfs_mountroot` 或进入 launchd。
+> v14 已由 GitHub Actions `xnu.yml` run 7（50357371284，commit d7f67c7）产出的**正式 fairlady source-only + mockfs 内核**（`kernel.macho` 21,553,400 B，sha256 `86064b5a…ad0b`，含 `_mockfs_vfsops`/`_mockfs_mountroot`/`_mockfs_vnodeop_opv_desc`）配合同次 artifact 的 `mockfs-fixture/launchd.macho`（51,504 B，sha256 `8e6cb803…79a0`）打包为 `v14/Mu-fairlady-payload-v14.img`（33,554,432 B，sha256 `e04038c9…dc05`，manifest `v14/v14-manifest.json`）。现有 lafa `ci-build` 二进制仍只有诊断用途（无 mockfs 符号）；v14 尚未实机，未实机前不推断 XNU 能越过 `vfs_mountroot` 或进入 launchd。
 
 ## 1. `source_only=true` 到底跳过了什么
 
@@ -74,10 +74,16 @@
 - `.github/workflows/xnu.yml` 与 `tools/build-fairlady-xnu-macos.sh`：在 `test-upstream.py` 后同步加入上述根文件系统配置断言；保留 `fetch-fairlady-binaries.py --verify` 门禁、Mu-Silicium 检出/overlay/seed 与既有构建命令顺序。
 - `tools/build-fairlady-payload.py`：`check_ramdisk` 新增 `N4KROOT` 与 legacy mockfs Mach-O 识别（Mach-O 不强制输入文件 4 KiB 对齐，DarwinBoot 仍会把 `md0` 分配向上对齐到页）。
 
-## 5. 后续 v14 正式/诊断构建步骤（需完整 Xcode 的 Mac 或他人代跑 Actions）
+## 5. v14 正式 source-only + mockfs 构建结果（Actions run 7）与后续实机
 
-1. 在 Mac 上按 `tools/build-fairlady-xnu-macos.sh` / `docs/fairlady-xnu-macos-build.md` 执行 `./unixnu fetch ...` 与 `./unixnu build kernel payload`；本轮修改后 fairlady `kernel.macho` 将包含 `mockfs`（验证日志 `kernel: ... (source only; no prelinked Apple drivers or root filesystem)` 仍出现，并检查符号含 `_mockfs_vfsops` / `_mockfs_mountroot`）。
-2. 在 Mac 上运行 upstream `scripts/build-native-user-fixture.py --output <dir>`（需要 `xcrun clang/ld/vtool/nm` 与 `codesign`；`--probe-file` 可额外生成 N4KROOT `root.img`），得到 own `launchd.macho`（及 `trustcache.bundle`）。
-3. 准备隔离 payload-root（不要污染正式无 ramdisk 的 `payload-root`），在 `unixnu.toml` 写入 `initrd = "Payloads/<ramdisk-name>"` 与 `args = "rd=md0 ..."`；用 `tools/build-fairlady-payload.py --kernel out/fairlady/kernel/kernel.macho --payload-root <隔离目录> --ramdisk <launchd.macho|root.img> --ramdisk-name <name> --output Mu-fairlady-payload-v14-diag.img --manifest ...` 打包；若使用 trustcache，还需同步把 `kernel.macho.trustcache` 放入 `Payloads/` 并在 ADT 中加 `TrustCache` 槽（当前 `build-fairlady-payload.py` 尚未接 `--trust-cache` 参数，打包时要单独校验，待实机确认 AMFI 是否需要）。
-4. 实机流程仍为 v11 `Mu-fairlady.img` 的 `boot → stage → oem ramdisk`；记录是否越过 `vfs_mountroot`/`IOFindBSDRoot`、是否进入 launchd/early userland、新 panic/最后一行；未实机前不推断结果。
+1. **已完成（Actions，非本机 Mac）**：`luuuzzzz/UniXNU-fairlady` 的 `.github/workflows/xnu.yml` run_number 7 / run ID 50357371284（head `d7f67c79fd08f804c427d10f30e0dee3645cd61d`）在 `macos-15-intel` 上全步骤成功，verify 门禁未被绕过。artifact `fairlady-xnu-7` 含：
+   - `kernel/kernel.macho` 21,553,400 B，sha256 `86064b5a9fca0d3232c843c697f6075445dce44b07f0665ec50f5e514beaad0b`，Mach-O arm64，280,171 symbols，含 `_mockfs_vfsops`/`_mockfs_mountroot`/`_mockfs_vnodeop_opv_desc`（85 个 mockfs 符号），无 `_hfs_vfsops`/`_apfs_vfsops`（source_only 预期），日志确认 `(source only; no prelinked Apple drivers or root filesystem)`；`unixnu.lock` 锁定 xnu `d8b80295118ef25ac3a784134bcf95cd8e88109f`。
+   - `mockfs-fixture/launchd.macho` 51,504 B，sha256 `8e6cb80348e018c780e3a8b71bed6015e80e932b23be378bfcdd67846277b9a0`（legacy single-file mockfs Mach-O）；同目录含 `launchd-static.macho`、`trustcache.bundle`、`trustcache.json`、`addresses.json`、`user.o`；未生成 `root.img`（未传 `--probe-file`）。
+   - 构建期 Workflow 修复记录：run 4 prepare 因上游 `drivers/NativeMetal` pin `6dcd4cbb…` 不在 `UniXNU/NativeMetal` 当前历史而失败（该 commit 实际位于 `UniXNU/AdrenoMetal`；`unixnu` 仅在临时树把该 submodule URL 重定向到 AdrenoMetal 并精确检出原 pin，commit `6cbd24d`）；run 6 因缺 `llvm-objdump` 失败（commit `d7f67c7` 启用 runner 预装 keg-only `llvm@18`）；Intel 无 Homebrew bottles 导致 run 5 取消（commit `6cc0478` 跳过预装 cmake/ninja，仅补编 unifdef/mtools）。失败原文见 porting.toml。
+2. **已完成（v14 打包）**：隔离 `v14/payload-root`，`unixnu.toml` 写入 `initrd = "Payloads/launchd.macho"`、`args = "rd=md0 -v serial=0 debug=0x14e cpus=1 kt_fixed_zones=240 -no_slto_panic"`，用 `tools/build-fairlady-payload.py --ramdisk gh-run-7/mockfs-fixture/launchd.macho --ramdisk-name launchd.macho` 生成：
+   - `v14/Mu-fairlady-payload-v14.img` 33,554,432 B，sha256 `e04038c930857d0f9e1a85d26216b6e70db94af3049b06ec9a284cc199a5dc05`；manifest `v14/v14-manifest.json` sha256 `9333886e1a542fb13477ca2288c84766030634c228acac1c5dd3a2c4cd4983ed`。
+   - ADT 11,308 B sha256 `32b7ca93babaf0e898b4bed793032329d713700d582d6d811a8e7e890d65453a`，`RAMDisk=16 zero bytes`、`vmm-present=1`、`kernel-ctrr-to-be-enabled=0`；`unixnu.toml` sha256 `7ca83630…0d0f`；`SHA256SUMS.txt` 6/6 PASS；容量 32 MiB ≤ fastboot 256 MiB / board 180 MiB。
+   - 本 payload 未安装可选 `kernel.macho.trustcache` sidecar；如实机出现 AMFI 拒绝，再补 sidecar 与 ADT `TrustCache` 槽（当前 `build-fairlady-payload.py` 尚未接 `--trust-cache`）。
+3. **待实机（未执行前不推断）**：仍用 v11 `Mu-fairlady.img`（sha256 `91974f65…c494`）走 `boot → stage → oem ramdisk`，先确认 `fastboot devices` 出现 `fairlady-uefi`；记录 payload 大小/SHA-256、oem log 全文、OEM screenshot、是否越过 `vfs_mountroot`/`IOFindBSDRoot`、是否进入 launchd/early userland、新 panic/最后一行与 X0–X7 分流；模板见 `v14/REAL_DEVICE_RECORD_TEMPLATE.txt`。
+4. **正式根仍未完成**：`[kernel] source_only = true` 保留（无 `[kernel.prelink]`），APFS/HFS+ Apple kext 均未预链接；生产 iOS 根仍需 `[kernel.prelink]` + 原始 kernelcache/OS/SystemOS/Data/APFS Data seed + trustcache + `root_match_volume_uuid`。macOS 正式构建脚本与文档继续保留，可在任意完整 Xcode 的 Mac 上作为 Actions 等价物复跑。
 5. `dram_size=0x80000000` / `owned_memory_size=0x130000000` 仍未核对（真机 adb 读 `/proc/device-tree/memory/reg` Permission denied）；不写 UFS、不改厂商 PE32、不用假文件/Android 内核。

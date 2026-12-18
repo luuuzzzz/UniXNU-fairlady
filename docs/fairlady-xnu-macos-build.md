@@ -47,11 +47,11 @@ bash tools/build-fairlady-xnu-macos.sh
 
 | 项 | 要求 / 说明 |
 | --- | --- |
-| 操作系统 | macOS。xnu.yml 固定 `runs-on: macos-15`（Sequoia）；脚本按 `uname -s == Darwin` 检查，Linux 直接拒绝。Apple Silicon 推荐；Intel 的 `/usr/local` Homebrew 路径在 `kernel.py` 的 `toolchain_path()` 与脚本里都有兼容分支，但未实测。 |
+| 操作系统 | macOS。xnu.yml 使用 `runs-on: macos-15-intel`（Sequoia Intel，已验证 run 7 成功）；脚本按 `uname -s == Darwin` 检查，Linux 直接拒绝。Apple Silicon 推荐；Intel 的 `/usr/local` Homebrew 路径在 `kernel.py` 的 `toolchain_path()` 与脚本里都有兼容分支。注意 2026-12 起 Homebrew 不再为 Intel macOS 提供 llvm/cmake/ninja/mtools bottles：workflow 改用 runner 预装 cmake/ninja/llvm@18，并仅源码编译 unifdef/mtools。 |
 | Xcode | **完整 Xcode.app，不只是 CommandLineTools**。`xcode-select -p` 不能指向 `CommandLineTools`；`xcodebuild -version` 必须成功；`xcrun --sdk iphoneos --show-sdk-path` 与 `xcrun --sdk macosx --show-sdk-path` 必须返回 SDK 路径。 |
 | Xcode / SDK 版本 | workflow 未 pin Xcode 版本，用 `macos-15` runner 自带 Xcode（当前为 Xcode 16.x 系 + iPhoneOS 18.x SDK）。源码硬性要求：iOS 17.0 deployment target（`-miphoneos-version-min=17.0`、`arm64-apple-ios17.0`）和 `SDKROOT=iphoneos` / `SDKROOT=macosx` 两套 SDK；因此下限是带 iOS 17 SDK 的完整 Xcode（Xcode 15+），推荐与 runner 一致的 Xcode 16.x。具体可用版本未在真 Mac 上实测。首次启动 Xcode 需先同意 license / 安装附加组件。 |
 | Python | ≥ 3.11（`unixnu` 需要 `tomllib`）；workflow 用 `setup-python` 3.12。macOS 自带/CLT 的 `python3` 可能过旧——`brew install python@3.12` 即可，脚本会自动挑 ≥3.11 的解释器并用 shim 让 `./unixnu` 的 `#!/usr/bin/env python3` 也走它。 |
-| Homebrew 工具 | `cmake ninja unifdef llvm mtools`（与 xnu.yml 的 `brew install` 相同）；`git make clang`（Xcode CLT 提供）；`cc` 用于 ASAN 版 `console.c` 自检。脚本把 `$(brew --prefix llvm)/bin`、`$(brew --prefix lld)/bin`、`$(brew --prefix)/bin` 前置到 PATH。 |
+| Homebrew 工具 | `cmake ninja unifdef llvm mtools`（apt/brew 可用时）；`git make clang`（Xcode CLT 提供）；`cc` 用于 ASAN 版 `console.c` 自检。脚本把 `$(brew --prefix llvm)/bin`、`$(brew --prefix lld)/bin`、`$(brew --prefix)/bin` 前置到 PATH。macOS 15 runner 已预装 cmake/ninja/llvm@18，workflow 只补缺的 unifdef/mtools 并把 `llvm@18/bin` 加入 GITHUB_PATH。 |
 | 网络 | 公开 GitHub 即可（**无需 GitHub 账号**）：`Project-Silicium/Mu-Silicium`（含 6 个 submodule）、`Project-Silicium/Device-Binaries`（仅 sparse 拉 `infiniti`）、`UniXNU/UniXNU`（`--prepare` 固定 `upstream.rev` d9460eb…）、`apple-oss-distributions/{xnu,AvailabilityVersions,libplatform,libdispatch}` 等被 `unixnu fetch` 锁定的源码、`api.github.com`（`prepare-xnu-source.py` 3 次调用，匿名 60 次/时够用；可选 `GITHUB_TOKEN`）。 |
 | 磁盘 | **预计需 15–25 GiB 空闲**（估算）。已实测：VM 中 Mu-Silicium 含 submodules ≈ 2.2 GB（Binaries 654 MB、Mu_Basecore 503 MB、Resources 195 MB、Silicon 172 MB、Silicium-ACPI 47 MB、Common 22 MB、Platforms 11 MB、Build 162 MB）；UniXNU 49 MB；fairlady 仓库 12 MB。XNU/libplatform/libdispatch/IOStorageFamily 等 Apple 源码与 `out/fairlady/tree/build` 未实测，按 workflow 360 分钟上限估算。脚本默认 <12 GiB 硬失败，<25 GiB 告警。 |
 | 时间 | 首次全量估算 **1–3 小时**（xnu.yml `timeout-minutes: 360` 是上限）；有 `.cache` 后增量大致 10–30 分钟量级。均为估算，未在真 Mac 计时。 |
@@ -62,8 +62,8 @@ bash tools/build-fairlady-xnu-macos.sh
 - `[kernel] source_only = true` 只发布源 XNU 可执行文件，不链接 Apple prelinked kext，因此没有 APFS/HFS+ 根文件系统驱动；详见 `docs/fairlady-rootfs-driver.md`。
 - 本轮起 `configs/fairlady_defconfig` 开启 `CONFIG_XNU_SOURCE_MOCKFS=y`，`board.toml [kernel].archives` 加入 `build-mockfs-fixture.py`；`scripts/test-upstream.py`、`.github/workflows/xnu.yml` 与 `tools/build-fairlady-xnu-macos.sh` 都会在构建前断言这两项，缺任一即失败。
 - 该配置让正式 source-only 构建的 `kernel.macho` 具备 `mockfs`（`vfc_mountroot`），用于后续最小诊断根（own signed `launchd.macho` 或 N4KROOT `root.img`，见上游 `scripts/build-native-user-fixture.py` 与 `probe-darwinboot-xnu.py --native-user`）。它是早期诊断文件系统，不是生产根。
-- 真正 iOS/iPadOS 生产根仍需后续配置 `[kernel.prelink]`（含 `com.apple.filesystems.apfs` 等原始 kernelcache kext）+ OS/SystemOS/Data 原始卷/APFS Data seed + trust cache + `root_match_volume_uuid`。当前 step 10 仍打包无 ramdisk 的 `Mu-fairlady-payload-v12.img`；v14 mockfs 诊断需在隔离 payload-root 中加 `initrd`/`rd=md0` 并用 `tools/build-fairlady-payload.py --ramdisk ...` 打包。
-- 正式构建仍必须使用**任意一台完整 Xcode 的 Mac**（需 `xcodebuild`、`xcrun --sdk iphoneos/macosx`、`lipo`、`codesign`、`ditto`、iPhoneOS SDK，且 iOS 17+ deployment target）；或请有 GitHub 账号的人代跑 `.github/workflows/xnu.yml` Actions。Linux VM + osxcross 不能替代，配置确认前不把 lafa `ci-build` 诊断内核当正式内核。
+- 真正 iOS/iPadOS 生产根仍需后续配置 `[kernel.prelink]`（含 `com.apple.filesystems.apfs` 等原始 kernelcache kext）+ OS/SystemOS/Data 原始卷/APFS Data seed + trust cache + `root_match_volume_uuid`。Actions run 7（50357371284）已产出带 mockfs 的正式 source-only `kernel.macho`（21,553,400 B sha256 `86064b5a…ad0b`），并由 `v14/payload-root` 打包出 `v14/Mu-fairlady-payload-v14.img`（33,554,432 B sha256 `e04038c9…dc05`，`initrd=Payloads/launchd.macho`、`rd=md0`，ADT `RAMDisk=16 zero bytes`）；仍待实机验证，未实机前不推断。
+- 正式构建仍必须使用**任意一台完整 Xcode 的 Mac**（需 `xcodebuild`、`xcrun --sdk iphoneos/macosx`、`lipo`、`codesign`、`ditto`、iPhoneOS SDK，且 iOS 17+ deployment target），或通过 GitHub Actions `.github/workflows/xnu.yml`（本轮已由 `luuuzzzz/UniXNU-fairlady` run 7 成功产出正式 source-only+mockfs 内核）。Linux VM + osxcross 不能替代；lafa `ci-build` 诊断内核仍仅作诊断，不计入正式验收。
 
 ## 与 xnu.yml 的对应关系与差异
 
