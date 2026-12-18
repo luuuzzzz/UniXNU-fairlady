@@ -108,6 +108,21 @@ jobs:
           if [ ${#missing[@]} -gt 0 ]; then
             HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install "${missing[@]}"
           fi
+          # The image ships keg-only llvm@18; build-boot-progress.py needs llvm-objdump.
+          llvm_prefix=""
+          for candidate in llvm@18 llvm; do
+            prefix=$(brew --prefix "$candidate" 2>/dev/null || true)
+            if [ -n "$prefix" ] && [ -x "$prefix/bin/llvm-objdump" ]; then
+              llvm_prefix="$prefix"
+              break
+            fi
+          done
+          if [ -z "$llvm_prefix" ]; then
+            HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install llvm
+            llvm_prefix=$(brew --prefix llvm)
+          fi
+          echo "$llvm_prefix/bin" >> "$GITHUB_PATH"
+          "$llvm_prefix/bin/llvm-objdump" --version | head -1
           command -v cmake ninja unifdef mformat mcopy
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-path
