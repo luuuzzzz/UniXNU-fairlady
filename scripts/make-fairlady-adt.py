@@ -89,9 +89,20 @@ def u32_property(name, value):
 
 
 def make_tree(memory_size, random_seed, ramdisk=False, packed_ramdisk=False, trust_cache=False, root_match_uuid=None,
-              dram_base=0x80000000, dram_size=0x80000000, defaults_u32=None, chosen_u32=None):
+              dram_base=0, dram_size=0, defaults_u32=None, chosen_u32=None):
     if len(random_seed) != 64:
         raise ValueError('Random seed must be 64 bytes')
+    # v22: DarwinBoot only rewrites /chosen dram-base/dram-size with the real
+    # owned window (Address / WindowSize) when BOTH properties are zero.  A
+    # nonzero placeholder makes XNU arm_init read a stale window that is not
+    # the boot_args physBase/memSize window.  Nonzero explicit values remain
+    # supported for a future read-only-confirmed real DRAM window, but the pair
+    # must be both zero or both nonzero (otherwise DarwinBoot rejects the ADT).
+    if (dram_base == 0) != (dram_size == 0):
+        raise ValueError('dram-base and dram-size must both be zero (DarwinBoot rewrite sentinel) or both nonzero')
+    for value, name in ((dram_base, 'dram_base'), (dram_size, 'dram_size')):
+        if not isinstance(value, int) or isinstance(value, bool) or not 0 <= value <= 0xFFFFFFFFFFFFFFFF:
+            raise ValueError(f'{name}: expected an unsigned 64-bit integer, got {value!r}')
     memory_map_props = []
     if ramdisk:
         memory_map_props.append(('RAMDisk', bytes(16)))
@@ -116,8 +127,10 @@ def make_tree(memory_size, random_seed, ramdisk=False, packed_ramdisk=False, tru
     chosen_props = [
         ('random-seed', random_seed),
         *empty_nvram_proxy(),
-        # These used to be eight zero bytes each, so the kernel was told physical memory
-        # starts at 0 with length 0. It mapped nothing, then died somewhere unrelated.
+        # v22: both zero by default.  DarwinBoot's Boot() rewrites these two
+        # properties with Address (the actual kernel window PA) and WindowSize
+        # only for the all-zero sentinel.  The old 0x80000000/0x80000000 values
+        # were stale placeholders and blocked that rewrite.
         ('dram-base', struct.pack('<Q', dram_base)),
         ('dram-size', struct.pack('<Q', dram_size)),
         ('darwinboot-memory-size', struct.pack('<Q', memory_size)),
@@ -193,11 +206,13 @@ def make_tree(memory_size, random_seed, ramdisk=False, packed_ramdisk=False, tru
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', type=Path, required=True)
-    # dram-base/dram-size describe the window Apple's memory accounting believes it owns;
-    # owned-memory-size is how much of it DarwinBoot hands over. All three come from
-    # /memory in the board's device tree (scripts/check-memory-map.py cross-checks them).
-    parser.add_argument('--dram-base', type=lambda s: int(s, 0), default=0x80000000)
-    parser.add_argument('--dram-size', type=lambda s: int(s, 0), default=0x80000000)
+    # dram-base/dram-size default to the all-zero sentinel: DarwinBoot rewrites
+    # both with the runtime kernel window Address/WindowSize.  Pass both nonzero
+    # only for a real DRAM window confirmed read-only on hardware; the pair must
+    # be both zero or both nonzero.  owned-memory-size/darwinboot-memory-size is
+    # unchanged (0x130000000 placeholder); /memory/reg is still unverified.
+    parser.add_argument('--dram-base', type=lambda s: int(s, 0), default=0)
+    parser.add_argument('--dram-size', type=lambda s: int(s, 0), default=0)
     parser.add_argument('--owned-memory-size', type=lambda s: int(s, 0), default=0x130000000)
     parser.add_argument('--cpu-regs', default='0')
     parser.add_argument('--ramdisk', action='store_true')

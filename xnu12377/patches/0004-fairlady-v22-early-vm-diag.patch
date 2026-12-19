@@ -1,0 +1,161 @@
+diff --git a/osfmk/arm/arm_init.c b/osfmk/arm/arm_init.c
+--- a/osfmk/arm/arm_init.c
++++ b/osfmk/arm/arm_init.c
+@@ -353,6 +353,8 @@
+ /* fairlady v20 ultra-early framebuffer stage markers (no console dependency). */
+ extern void fairlady_early_screen_stage(unsigned int stage, const char *label);
+ extern void fairlady_early_screen_stage_alias(unsigned int stage, const char *label);
++/* fairlady v22: expose /chosen dram-base/dram-size on the diagnostic band. */
++extern void fairlady_early_set_dram(uint64_t base, uint64_t size);
+ 
+ void
+ 
+@@ -599,6 +601,7 @@
+ 	gDramSize = *dram_size;
+ 	pmap_first_pnum = (ppnum_t)atop(gDramBase);
+ 
++	fairlady_early_set_dram(gDramBase, gDramSize);
+ 	fairlady_early_screen_stage(4, "S4 PRE_VM_INIT");
+ 	arm_vm_init(xmaxmem, args);
+ 	fairlady_early_screen_stage_alias(410, "S4.10 ARM_VM_RET");
+diff --git a/osfmk/arm64/arm_vm_init.c b/osfmk/arm64/arm_vm_init.c
+--- a/osfmk/arm64/arm_vm_init.c
++++ b/osfmk/arm64/arm_vm_init.c
+@@ -994,6 +994,10 @@
+  * considered an ARM "guarded" page. This enables BTI enforcement for a region.
+  */
+ 
++/* fairlady v22: finer stage and repeated-call substage markers in VM init. */
++extern void fairlady_early_screen_stage(unsigned int stage, const char *label);
++extern void fairlady_early_screen_substage(unsigned int stage, const char *label);
++
+ static void
+ arm_vm_page_granular_helper(vm_offset_t start, vm_offset_t _end, vm_offset_t va, pmap_paddr_t pa_offset,
+     int pte_prot_APX, int pte_prot_XN, unsigned granule, __unused unsigned int guarded,
+@@ -1014,10 +1018,12 @@
+ 			return;
+ 		}
+ 
++		fairlady_early_screen_substage(451, "S4.51 PHELP_ENTER");
+ 		tte2 = arm_kva_to_tte(va);
+ 
+ 		assert(_end >= va);
+ 		tmplate = *tte2;
++		fairlady_early_screen_substage(452, "S4.52 PHELP_TTE");
+ 
+ 		if (ARM_TTE_TYPE_TABLE == (tmplate & ARM_TTE_TYPE_MASK)) {
+ 			/* pick up the existing page table. */
+@@ -1046,6 +1052,7 @@
+ 		 * PAGE_SIZE may be a multiple of ARM_PGBYTES, and we don't want to leave
+ 		 * a ragged non-PAGE_SIZE-aligned edge. */
+ 		vm_offset_t rounded_end = round_page(_end);
++		fairlady_early_screen_substage(453, "S4.53 PHELP_PTES");
+ 		/* Apply the desired protections to the specified page range */
+ 		for (i = 0; i <= (ARM_TT_L3_INDEX_MASK >> ARM_TT_L3_SHIFT); i++) {
+ 			if ((start <= va) && (va < rounded_end)) {
+@@ -1099,6 +1106,7 @@
+ 			va += ARM_PGBYTES;
+ 			pa += ARM_PGBYTES;
+ 		}
++		fairlady_early_screen_substage(454, "S4.54 PHELP_DONE");
+ 	}
+ }
+ 
+@@ -1118,6 +1126,7 @@
+ 	vm_offset_t _end = start + size;
+ 	vm_offset_t align_start = (start + ARM_TT_L2_OFFMASK) & ~ARM_TT_L2_OFFMASK;
+ 
++	fairlady_early_screen_stage(444, "S4.44 PGRAN_ENTER");
+ 	if (size == 0x0UL) {
+ 		return;
+ 	}
+@@ -1126,8 +1135,10 @@
+ 		align_start = _end;
+ 	}
+ 
++	fairlady_early_screen_substage(445, "S4.45 PGRAN_HEAD");
+ 	arm_vm_page_granular_helper(start, align_start, start, pa_offset, pte_prot_APX, pte_prot_XN, granule, guarded, deferred_ttep_pair, deferred_tte_pair);
+ 
++	fairlady_early_screen_substage(446, "S4.46 PGRAN_LOOP");
+ 	while ((_end - align_start) >= ARM_TT_L2_SIZE) {
+ 		if (!(granule & ARM64_GRANULE_ALLOW_BLOCK)) {
+ 			arm_vm_page_granular_helper(align_start, align_start + ARM_TT_L2_SIZE, align_start + 1, pa_offset,
+@@ -1161,6 +1172,7 @@
+ 	}
+ 
+ 	if (align_start < _end) {
++		fairlady_early_screen_substage(447, "S4.47 PGRAN_TAIL");
+ 		arm_vm_page_granular_helper(align_start, _end, _end, pa_offset, pte_prot_APX, pte_prot_XN, granule, guarded, deferred_ttep_pair, deferred_tte_pair);
+ 	}
+ 
+@@ -1182,6 +1194,7 @@
+ 		}
+ 		os_atomic_store(deferred_ttep_pair[0], deferred_tte_pair[0], release);
+ 	}
++	fairlady_early_screen_stage(448, "S4.48 PGRAN_DONE");
+ }
+ 
+ static inline void
+@@ -1518,6 +1531,7 @@
+ {
+ 	pmap_paddr_t pa_offset;
+ 
++	fairlady_early_screen_stage(461, "S4.61 SLIDE_ENTER");
+ 	if (__improbable(ptov_index >= PTOV_TABLE_SIZE)) {
+ 		panic("%s: PTOV table limit exceeded; segment va = 0x%llx, size = 0x%llx", __func__,
+ 		    (unsigned long long)orig_va, (unsigned long long)len);
+@@ -1541,8 +1555,10 @@
+ 	assert((temp_ptov_table[ptov_index].va & ARM_PGMASK) == 0);
+ 	temp_ptov_table[ptov_index].len = round_page(len);
+ 	pa_offset = temp_ptov_table[ptov_index].va - orig_va;
++	fairlady_early_screen_stage(462, "S4.62 SLIDE_PROT");
+ 	arm_vm_page_granular_prot(temp_ptov_table[ptov_index].va, temp_ptov_table[ptov_index].len, pa_offset, 1, pte_prot_APX, 1, granule, ARM64_PAGE_UNGUARDED);
+ 	++ptov_index;
++	fairlady_early_screen_stage(463, "S4.63 SLIDE_DONE");
+ }
+ 
+ #if XNU_MONITOR
+@@ -1628,24 +1644,32 @@
+ {
+ 	ptov_table_entry temp_ptov_table[PTOV_TABLE_SIZE];
+ 	bzero(temp_ptov_table, sizeof(temp_ptov_table));
++	fairlady_early_screen_stage(431, "S4.31 PHYSMAP_ENTER");
+ 
+ 	// Will be handed back to VM layer through ml_static_mfree() in arm_vm_prot_finalize()
++	fairlady_early_screen_stage(432, "S4.32 SLIDE_LOW");
+ 	arm_vm_physmap_slide(temp_ptov_table, gVirtBase, segLOWEST - gVirtBase, AP_RWNA,
+ 	    ARM64_GRANULE_ALLOW_BLOCK | ARM64_GRANULE_ALLOW_HINT);
+ 
++	fairlady_early_screen_stage(433, "S4.33 GRAN_RWNX");
+ 	arm_vm_page_granular_RWNX(end_kern, phystokv(args->topOfKernelData) - end_kern,
+ 	    ARM64_GRANULE_ALLOW_BLOCK | ARM64_GRANULE_ALLOW_HINT); /* Device Tree (if not locked down), RAM Disk (if present), bootArgs */
+ 
++	fairlady_early_screen_stage(434, "S4.34 SLIDE_HIGH");
+ 	arm_vm_physmap_slide(temp_ptov_table, (args->topOfKernelData - gPhysBase + gVirtBase),
+ 	    real_avail_end - args->topOfKernelData, AP_RWNA, ARM64_GRANULE_ALLOW_BLOCK | ARM64_GRANULE_ALLOW_HINT); // rest of physmem
+ 
++	fairlady_early_screen_stage(435, "S4.35 PTOV_RANGE");
+ 	assert((temp_ptov_table[ptov_index - 1].va + temp_ptov_table[ptov_index - 1].len) <= physmap_end);
+ 
+ 	// Sort in descending order of segment length.  LUT traversal is linear, so largest (most likely used)
+ 	// segments should be placed earliest in the table to optimize lookup performance.
++	fairlady_early_screen_stage(436, "S4.36 PTOV_SORT");
+ 	qsort(temp_ptov_table, PTOV_TABLE_SIZE, sizeof(temp_ptov_table[0]), cmp_ptov_entries);
+ 
++	fairlady_early_screen_stage(437, "S4.37 PTOV_COPY");
+ 	memcpy(ptov_table, temp_ptov_table, sizeof(ptov_table));
++	fairlady_early_screen_stage(438, "S4.38 PHYSMAP_DONE");
+ }
+ 
+ #endif // XNU_MONITOR
+@@ -2172,8 +2196,10 @@
+ 
+ 	fairlady_early_screen_stage(43, "S4.3 PT_INIT_OK");
+ 	arm_vm_physmap_init(args);
++	fairlady_early_screen_stage(440, "S4.40 PHYSMAP_RET");
+ 	fairlady_fb_kva = (uint64_t)phystokv((pmap_paddr_t)fairlady_early_fb_pa());
+ 	fairlady_early_set_vm_alias(fairlady_fb_kva);
++	fairlady_early_screen_stage(441, "S4.41 ALIAS_SET");
+ 	fairlady_early_screen_stage(44, "S4.4 PHYSMAP_OK");
+ 	set_mmu_ttb_alternate(cpu_ttep & TTBR_BADDR_MASK);
+ 

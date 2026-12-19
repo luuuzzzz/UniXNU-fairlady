@@ -128,15 +128,15 @@
 "loader" = "firmware"
 "title" = "OnePlus 15T (fairlady) UniXNU"
 # TODO(fairlady): 0x20000000 (512 MiB) in the original file cannot hold an XNU image plus
-# its ramdisk; every boot failed in VM init before it could print why. 0x80000000 is what
-# sheng hands the kernel. Confirm against /memory in the 15T device tree.
-# v21 static audit (2026-12-19): scripts/make-fairlady-adt.py emits chosen/dram-base and
-# chosen/dram-size = 0x80000000 (nonzero). DarwinBoot only overwrites those ADT properties
-# when their value is 0, so XNU arm_init currently sees gDramBase/gDramSize=0x80000000 while
-# boot_args gives physBase=0x0C0004000 / memSize=0x130000000 ([0x0C0004000,0x1F0004000)).
-# This mismatch is a strong static candidate for the v20 S4 stop, NOT a proven root cause.
-# Value intentionally left unchanged in v21; do not treat as live-verified.
-"dram_size" = "0x80000000"
+# its ramdisk; every boot failed in VM init before it could print why.
+# v22 (2026-12-19): emit the all-zero DarwinBoot rewrite sentinel instead of the stale
+# 0x80000000/0x80000000 placeholder. DarwinBoot Boot() only writes the real owned window
+# (Address = runtime kernel window PA, WindowSize = owned size) into /chosen dram-base and
+# dram-size when BOTH properties are zero; with the old nonzero values XNU arm_init saw
+# gDramBase/gDramSize=0x80000000 while boot_args carried physBase=0x0C0004000 /
+# memSize=0x130000000. Zero is a sentinel, NOT a live DRAM value: /memory/reg is still
+# unverified on hardware. Keep owned_memory_size unchanged until a read-only capture exists.
+"dram_size" = "0x0"
 "timeout" = 10
 # Bring-up order: one CPU, no serial (there is no UART on this board), verbose kernel.
 # serial=0 means "do not look for a UART"; -v still prints to the framebuffer.
@@ -147,11 +147,13 @@
 "tool" = "scripts/make-fairlady-adt.py"
 # TODO(fairlady): 0x10000000 (256 MiB) is too small for the same reason as dram_size;
 # 0x130000000 is sheng's window for a 4.75 GiB owned region.
-# v21 static audit: ADT has no /memory node; /memory/reg and real DRAM window remain
-# unverified on hardware (Android reads are SELinux-denied, uid 2000 no su). The claimed
-# window [0x0C0004000,0x1F0004000) includes the framebuffer PA 0xFC300000; this is an
-# unverified placeholder, not real device memory geometry. Do not use for UFS/GPT or
-# set_active; left unchanged for v21 marker diagnosis.
+# v22: owned_memory_size stays 0x130000000 (not blindly changed). /memory/reg and the real
+# DRAM window remain unverified on hardware (Android reads are SELinux-denied, uid 2000 no su).
+# The 4.75 GiB owned-window request includes the GOP framebuffer; v21 display geometry points
+# near 0xFC7C0000 but the actual GOP base is not yet read back from boot_args on hardware.
+# dram_base and dram_size are both "0x0": DarwinBoot rewrites them with Address/WindowSize.
+# Do not use for UFS/GPT or set_active; /memory/reg remains pending a real-device read-only check.
+"dram_base" = "0x0"
 "owned_memory_size" = "0x130000000"
 "cpu_regs" = "0"
 # v21 static audit: generated ADT /cpus/cpu0 only has timebase-frequency=19200000 and lacks

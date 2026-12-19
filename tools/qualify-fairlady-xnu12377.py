@@ -149,6 +149,20 @@ def main():
         b'S4.10 ARM_VM_RET',
     )
     v21_missing = [m.decode('ascii') for m in v21_markers if m not in data]
+    v22_markers = (
+        b'FAIRLADY XNU V22', b'ULTRA-EARLY VM DIAG',
+        b'BA=0X', b'RAW FB=0X', b'PRB=0X', b'USE=0X',
+        b'S4.31 PHYSMAP_ENTER', b'S4.32 SLIDE_LOW', b'S4.33 GRAN_RWNX',
+        b'S4.34 SLIDE_HIGH', b'S4.35 PTOV_RANGE', b'S4.36 PTOV_SORT',
+        b'S4.37 PTOV_COPY', b'S4.38 PHYSMAP_DONE', b'S4.40 PHYSMAP_RET',
+        b'S4.41 ALIAS_SET', b'S4.44 PGRAN_ENTER', b'S4.45 PGRAN_HEAD',
+        b'S4.46 PGRAN_LOOP', b'S4.47 PGRAN_TAIL', b'S4.48 PGRAN_DONE',
+        b'S4.51 PHELP_ENTER', b'S4.52 PHELP_TTE', b'S4.53 PHELP_PTES',
+        b'S4.54 PHELP_DONE', b'S4.61 SLIDE_ENTER', b'S4.62 SLIDE_PROT',
+        b'S4.63 SLIDE_DONE',
+        b'fairlady_early_set_dram', b'fairlady_early_screen_substage',
+    )
+    v22_missing = [m.decode('ascii') for m in v22_markers if m not in data]
 
     loadable_checks = {
         'thin_arm64_mh_execute': info['header']['cputype'] == CPU_TYPE_ARM64 and info['header']['filetype'] == MH_EXECUTE,
@@ -169,6 +183,7 @@ def main():
         'fairlady_gop_logo_marker': marker_ok,
         'nativeufs_board_patch_markers': nativeufs_markers,
         'fairlady_v21_early_vm_markers': not v21_missing,
+        'fairlady_v22_early_vm_diag': not v22_missing,
     }
     report = {
         'schema': 'fairlady-xnu12377-source-qualification/v1',
@@ -203,7 +218,9 @@ def main():
                    'version_strings': version_strings, 'fairlady_marker': marker_ok,
                    'nativeufs_markers': nativeufs_markers,
                    'fairlady_v21_early_vm_markers': not v21_missing,
-                   'v21_missing_markers': v21_missing},
+                   'v21_missing_markers': v21_missing,
+                   'fairlady_v22_early_vm_diag': not v22_missing,
+                   'v22_missing_markers': v22_missing},
         'loadable': all(loadable_checks.values()),
         'instruction_relocation_complete': all(reloc_checks.values()),
         'runtime_qualified': all(runtime_checks.values()),

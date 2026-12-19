@@ -3,6 +3,7 @@
 import importlib.util
 import struct
 import subprocess
+import tomllib
 import unittest
 import zlib
 from pathlib import Path
@@ -43,10 +44,11 @@ class AdtTest(unittest.TestCase):
         self.assertTrue({root + '/' + n for n in ('chosen', 'cpus', 'arm-io', 'defaults', 'options')} <= nodes.keys())
         self.assertEqual(nodes[root + '/chosen']['random-seed'], bytes(range(64)))
         self.assertEqual(struct.unpack('<Q', nodes[root + '/chosen']['darwinboot-memory-size']), (0x10000000,))
-        # dram-base/dram-size used to be eight zero bytes here, which told the kernel that
-        # physical memory starts at 0. This test asserted that, so it certified the bug.
-        self.assertEqual(struct.unpack('<Q', nodes[root + '/chosen']['dram-base']), (0x80000000,))
-        self.assertEqual(struct.unpack('<Q', nodes[root + '/chosen']['dram-size']), (0x80000000,))
+        # v22: the default is the all-zero DarwinBoot rewrite sentinel. DarwinBoot Boot()
+        # overwrites both properties with the real owned window Address/WindowSize only when
+        # both are zero; the old 0x80000000/0x80000000 placeholder blocked that rewrite.
+        self.assertEqual(struct.unpack('<Q', nodes[root + '/chosen']['dram-base']), (0,))
+        self.assertEqual(struct.unpack('<Q', nodes[root + '/chosen']['dram-size']), (0,))
         self.assertEqual(list(nodes[root + '/chosen/memory-map']), ['name'])
         self.assertEqual(nodes[root + '/cpus/cpu0']['reg'], bytes(4))
         self.assertFalse(any('/cpu1' in p or '/psci' in p or '/ufshc' in p for p in nodes))
@@ -60,6 +62,16 @@ class AdtTest(unittest.TestCase):
         self.assertIsNotNone(board)
         defaults, chosen = adt.board_adt_tables(board)
         self.assertEqual((defaults.get('vmm-present'), chosen.get('kernel-ctrr-to-be-enabled')), (1, 0))
+        board_data = tomllib.loads(Path(board).read_text(encoding='utf-8'))
+        self.assertEqual(int(str(board_data['payload']['dram_size']), 0), 0)
+        self.assertEqual(int(str(board_data['payload']['adt']['dram_base']), 0), 0)
+        self.assertEqual(int(str(board_data['payload']['adt']['owned_memory_size']), 0), 0x130000000)
+        # DarwinBoot rejects a half-zero pair as EFI_COMPROMISED_DATA; keep the
+        # generator fail-closed against that mistake (v22).
+        with self.assertRaises(ValueError):
+            adt.make_tree(0x10000000, bytes(64), dram_base=0, dram_size=0x1000)
+        with self.assertRaises(ValueError):
+            adt.make_tree(0x10000000, bytes(64), dram_base=0x1000, dram_size=0)
         with self.assertRaises(ValueError):
             adt.make_tree(0x10000000, bytes(64), chosen_u32={'dram-size': 1})
         bank = nodes[root + '/chosen']['nvram-proxy-data']

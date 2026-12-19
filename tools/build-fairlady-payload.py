@@ -288,6 +288,27 @@ def regenerate_adt(board_path, adt_path, ramdisk=False, trust_cache=False):
             if properties.get(name) != struct.pack("<I", value):
                 fail(f"ADT /{table} property {name} is missing or not {value}")
             expected.append(f"{table}.{name}={value}")
+    chosen_props = nodes.get("/device-tree/chosen")
+    if chosen_props is None:
+        fail("ADT is missing /device-tree/chosen")
+    for prop in ("dram-base", "dram-size"):
+        if not isinstance(chosen_props.get(prop), bytes) or len(chosen_props[prop]) != 8:
+            fail(f"ADT /chosen {prop} must be an 8-byte integer property")
+    dram_base_value, dram_size_value = struct.unpack("<QQ", chosen_props["dram-base"] + chosen_props["dram-size"])
+    want_dram_base = int(str(adt.get("dram_base", "0")), 0)
+    want_dram_size = int(str(payload["dram_size"]), 0)
+    if (dram_base_value == 0) != (dram_size_value == 0):
+        fail(f"ADT /chosen dram-base={dram_base_value:#x} dram-size={dram_size_value:#x}: must both be zero "
+             "(DarwinBoot rewrite sentinel) or both nonzero")
+    if dram_base_value != want_dram_base or dram_size_value != want_dram_size:
+        fail(f"ADT /chosen dram-base={dram_base_value:#x} dram-size={dram_size_value:#x} does not match "
+             f"board.toml expected {want_dram_base:#x}/{want_dram_size:#x}")
+    if dram_base_value == 0 and dram_size_value == 0:
+        print("ADT dram window: 0x0/0x0 DarwinBoot rewrite sentinel (runtime Address/WindowSize); "
+              "/memory/reg still pending real-device read-only verification")
+    else:
+        print(f"ADT dram window: explicit dram-base={dram_base_value:#x} dram-size={dram_size_value:#x} "
+              "(must be read-only-confirmed on hardware)")
     memory_map = nodes.get("/device-tree/chosen/memory-map")
     if memory_map is None:
         fail("ADT is missing /device-tree/chosen/memory-map")

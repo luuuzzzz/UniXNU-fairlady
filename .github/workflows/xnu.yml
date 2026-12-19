@@ -239,10 +239,17 @@ jobs:
           for marker in ('arm_vm_physmap_init', 'fairlady_early_screen_stage_vm', 'S4.1 VM_INIT_ENTRY', 'S4.2 ARGS_OK', 'S4.3 PT_INIT_OK', 'S4.4 PHYSMAP_OK', 'S4.5 MMU_SWITCHED', 'S4.6 PRE_PMAP_BOOT', 'S4.7 PMAP_BOOT_DONE', 'S4.8 DYN_L3_DONE', 'S4.9 VM_INIT_DONE', 'S4.10 ARM_VM_RET'):
               if marker not in p3:
                   raise SystemExit(f'BLOCKED: v21 early-VM patch missing {marker}')
+          patch4 = (repo / 'xnu12377/patches/0004-fairlady-v22-early-vm-diag.patch')
+          if not patch4.is_file():
+              raise SystemExit('BLOCKED: v22 early-VM diagnostic patch missing')
+          p4 = patch4.read_text(encoding='utf-8')
+          for marker in ('fairlady_early_set_dram', 'fairlady_early_screen_substage', 'S4.31 PHYSMAP_ENTER', 'S4.32 SLIDE_LOW', 'S4.33 GRAN_RWNX', 'S4.34 SLIDE_HIGH', 'S4.35 PTOV_RANGE', 'S4.36 PTOV_SORT', 'S4.37 PTOV_COPY', 'S4.38 PHYSMAP_DONE', 'S4.40 PHYSMAP_RET', 'S4.41 ALIAS_SET', 'S4.44 PGRAN_ENTER', 'S4.45 PGRAN_HEAD', 'S4.46 PGRAN_LOOP', 'S4.47 PGRAN_TAIL', 'S4.48 PGRAN_DONE', 'S4.51 PHELP_ENTER', 'S4.52 PHELP_TTE', 'S4.53 PHELP_PTES', 'S4.54 PHELP_DONE', 'S4.61 SLIDE_ENTER', 'S4.62 SLIDE_PROT', 'S4.63 SLIDE_DONE'):
+              if marker not in p4:
+                  raise SystemExit(f'BLOCKED: v22 early-VM diagnostic patch missing {marker}')
           early_c = (repo / 'xnu12377/files/osfmk/console/fairlady_early_screen.c').read_text(encoding='utf-8')
-          for marker in ('FAIRLADY XNU V20', 'ULTRA-EARLY SCREEN MARKER', 'S1 START_ENTRY', 'FAIRLADY XNU V21', 'ULTRA-EARLY VM MARKER', 'fairlady_early_screen_stage_vm', 'fairlady_early_fb_pa', 'BAH=', 'dc cvac'):
+          for marker in ('FAIRLADY XNU V20', 'ULTRA-EARLY SCREEN MARKER', 'S1 START_ENTRY', 'FAIRLADY XNU V21', 'ULTRA-EARLY VM MARKER', 'fairlady_early_screen_stage_vm', 'fairlady_early_fb_pa', 'BAH=', 'dc cvac', 'FAIRLADY XNU V22', 'ULTRA-EARLY VM DIAG', 'BA=0X', 'RAW FB=0X', 'PRB=0X', 'USE=0X', 'fairlady_early_set_dram', 'fairlady_early_screen_substage', 'fairlady_probe_fb_base', 'fairlady_recover_args_pa'):
               if marker not in early_c:
-                  raise SystemExit(f'BLOCKED: v21 early screen C missing {marker}')
+                  raise SystemExit(f'BLOCKED: v22 early screen C missing {marker}')
           print('XNU 12377.121.6 source lock satisfied: Apple tag pinned, annibale kernel/userland pinned, IOStorageFamily pinned, fairlady overlay present')
           print('0 Apple prelinked kexts, 11 iOS 26.6.2 resources and existing verify gates retained')
           PY
@@ -281,6 +288,8 @@ jobs:
               if item['status'] == 'verified-on-vm-aea-zip-crc':
                   assert item['raw_sha384'] != item['manifest_digest_sha384'] and item['zip_crc32_matches'] is True
           assert 'sha256' not in board['ipsw'] or all(len(v) == 64 for v in board['ipsw']['sha256'].values())
+          assert int(str(board['payload']['dram_size']), 0) == 0 and int(str(board['payload']['adt']['dram_base']), 0) == 0, 'v22 ADT dram-base/dram-size must be the all-zero DarwinBoot rewrite sentinel'
+          assert int(str(board['payload']['adt']['owned_memory_size']), 0) == 0x130000000, 'owned_memory_size changed without a live read-only /memory/reg capture'
           kernel_path = Path('out/fairlady/kernel/kernel.macho')
           kernel = kernel_path.read_bytes()
           assert kernel[:4] == b'\xcf\xfa\xed\xfe', 'kernel is not a thin 64-bit Mach-O'
@@ -294,11 +303,14 @@ jobs:
               assert marker in kernel, f'fairlady v20 early-screen marker missing from kernel: {marker!r}'
           for marker in (b'FAIRLADY XNU V21', b'ULTRA-EARLY VM MARKER', b'S4.1 VM_INIT_ENTRY', b'S4.2 ARGS_OK', b'S4.3 PT_INIT_OK', b'S4.4 PHYSMAP_OK', b'S4.5 MMU_SWITCHED', b'S4.6 PRE_PMAP_BOOT', b'S4.7 PMAP_BOOT_DONE', b'S4.8 DYN_L3_DONE', b'S4.9 VM_INIT_DONE', b'S4.10 ARM_VM_RET'):
               assert marker in kernel, f'fairlady v21 early-VM marker missing from kernel: {marker!r}'
+          for marker in (b'FAIRLADY XNU V22', b'ULTRA-EARLY VM DIAG', b'BA=0X', b'RAW FB=0X', b'PRB=0X', b'USE=0X', b'S4.31 PHYSMAP_ENTER', b'S4.32 SLIDE_LOW', b'S4.33 GRAN_RWNX', b'S4.34 SLIDE_HIGH', b'S4.35 PTOV_RANGE', b'S4.36 PTOV_SORT', b'S4.37 PTOV_COPY', b'S4.38 PHYSMAP_DONE', b'S4.40 PHYSMAP_RET', b'S4.41 ALIAS_SET', b'S4.44 PGRAN_ENTER', b'S4.45 PGRAN_HEAD', b'S4.46 PGRAN_LOOP', b'S4.47 PGRAN_TAIL', b'S4.48 PGRAN_DONE', b'S4.51 PHELP_ENTER', b'S4.52 PHELP_TTE', b'S4.53 PHELP_PTES', b'S4.54 PHELP_DONE', b'S4.61 SLIDE_ENTER', b'S4.62 SLIDE_PROT', b'S4.63 SLIDE_DONE'):
+              assert marker in kernel, f'fairlady v22 early-VM diagnostic marker missing from kernel: {marker!r}'
           assert b'hibernate exit' in kernel and b'controller map' in kernel, 'NativeUfs source markers missing from kernel'
           q = json.loads(Path('out/fairlady/kernel/kernel.json').read_text(encoding='utf-8'))
           assert q['loadable'] is True and q['runtime_qualified'] is True and q['instruction_relocation_complete'] is True, q['checks']
           assert q['device_runtime_tested'] is False and q['provenance']['apple_prelinked_kexts'] == 0 and q['provenance']['prelink_used'] is False
           assert q['kernel_sha256'] == hashlib.sha256(kernel).hexdigest()
+          assert q['checks']['fairlady_v22_early_vm_diag'] is True and q['checks']['v22_missing_markers'] == [], q['checks']
           assert q['provenance']['xnu_tag'] == 'xnu-12377.121.6'
           assert q['provenance']['xnu_commit'] == json.loads(Path('resources/fairlady-xnu12377-source.json').read_text())['pins']['apple_xnu']['commit']
           payload = Path('out/fairlady/payload/payload.img')
@@ -306,7 +318,7 @@ jobs:
           report = json.loads(Path('out/fairlady/payload/payload.json').read_text(encoding='utf-8'))
           assert report['payload_bytes'] == payload.stat().st_size
           assert report.get('hardware_tested') is False
-          print(f'iOS26 target verify: xnu=12377.121.6 Darwin=25.6.0 kernel={len(kernel)} bytes, payload={payload.stat().st_size} bytes, loadable/runtime_qualified/instruction_relocation_complete true, NativeUfs and v21 VM markers present')
+          print(f'iOS26 target verify: xnu=12377.121.6 Darwin=25.6.0 kernel={len(kernel)} bytes, payload={payload.stat().st_size} bytes, loadable/runtime_qualified/instruction_relocation_complete true, NativeUfs and v21/v22 VM markers present, ADT dram-base/dram-size zero sentinel')
           PY
 
       - name: Check the native panic argument path
