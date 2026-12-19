@@ -1,0 +1,116 @@
+diff --git a/osfmk/arm64/arm_vm_init.c b/osfmk/arm64/arm_vm_init.c
+--- a/osfmk/arm64/arm_vm_init.c
++++ b/osfmk/arm64/arm_vm_init.c
+@@ -1126,7 +1126,7 @@
+ 	vm_offset_t _end = start + size;
+ 	vm_offset_t align_start = (start + ARM_TT_L2_OFFMASK) & ~ARM_TT_L2_OFFMASK;
+ 
+-	fairlady_early_screen_stage(444, "S4.44 PGRAN_ENTER");
++	fairlady_early_screen_substage(444, "S4.44 PGRAN_ENTER");
+ 	if (size == 0x0UL) {
+ 		return;
+ 	}
+@@ -1194,7 +1194,7 @@
+ 		}
+ 		os_atomic_store(deferred_ttep_pair[0], deferred_tte_pair[0], release);
+ 	}
+-	fairlady_early_screen_stage(448, "S4.48 PGRAN_DONE");
++	fairlady_early_screen_substage(448, "S4.48 PGRAN_DONE");
+ }
+ 
+ static inline void
+@@ -1835,7 +1835,73 @@
+ extern void fairlady_early_screen_stage(unsigned int stage, const char *label);
+ extern void fairlady_early_screen_stage_vm(unsigned int stage, const char *label, uint64_t fb_kva);
+ extern void fairlady_early_set_vm_alias(uint64_t fb_kva);
++extern void fairlady_early_screen_stage_alias(unsigned int stage, const char *label);
+ extern uint64_t fairlady_early_fb_pa(void);
++extern uint64_t fairlady_early_fb_bytes(void);
++
++/*
++ * fairlady v23: map a kernel high-VA alias of the GOP framebuffer into the new
++ * cpu_tte page table before the TTBR0 identity map is replaced by
++ * invalid_ttep.  This build uses 4 KiB granules: ARM_TT_L1_SIZE = 1 GiB,
++ * ARM_TT_L2_SIZE = 2 MiB, L1 index = (va & 39-bit T1 mask) >> 30, L2 index =
++ * (va & 0x3fe00000) >> 21.  cpu_tte has already been allocated and populated
++ * by init_ptpages() for gVirtBase..dynamic_memory_begin at this point.
++ * VM_MIN_KERNEL_ADDRESS + 2 MiB (0xFFFFFFE000200000) is in the empty 64 GiB
++ * gap below gVirtBase.  Every 2 MiB block covering the full framebuffer
++ * (1216x2640x4 = 12,840,960 bytes needs 7 blocks = 14 MiB) is mapped
++ * Normal-NC/WRITECOMB, outer-shareable, EL1 RW, PXN/UXN.
++ */
++vm_map_address_t
++fairlady_early_map_fb_final(void)
++{
++	pmap_paddr_t fb_pa = (pmap_paddr_t)fairlady_early_fb_pa();
++	vm_size_t fb_bytes = (vm_size_t)fairlady_early_fb_bytes();
++	pmap_paddr_t block_start, block_end, pa;
++	vm_map_address_t va_start, va;
++	tt_entry_t l1, *l2;
++	uint64_t attrs;
++
++	if (fb_pa == 0 || fb_bytes == 0) {
++		return 0;
++	}
++	if (fb_bytes > 64ULL * 1024ULL * 1024ULL) {
++		fb_bytes = 64ULL * 1024ULL * 1024ULL;
++	}
++	block_start = fb_pa & ~(pmap_paddr_t)ARM_TT_L2_OFFMASK;
++	block_end = (fb_pa + fb_bytes + ARM_TT_L2_OFFMASK) & ~(pmap_paddr_t)ARM_TT_L2_OFFMASK;
++	if (block_end <= block_start) {
++		return 0;
++	}
++	if ((block_end - block_start) < (7ULL * ARM_TT_L2_SIZE)) {
++		block_end = block_start + (7ULL * ARM_TT_L2_SIZE);
++	}
++	va_start = (vm_map_address_t)(VM_MIN_KERNEL_ADDRESS + ARM_TT_L2_SIZE);
++	if (va_start + (block_end - block_start) >= (vm_map_address_t)gVirtBase) {
++		return 0;
++	}
++	init_ptpages(cpu_tte, va_start, va_start + (block_end - block_start), TRUE,
++	    ARM_DYNAMIC_TABLE_XN | ARM_TTE_TABLE_AP(ARM_TTE_TABLE_AP_USER_NA));
++	l1 = cpu_tte[L1_TABLE_T1_INDEX(va_start, TCR_EL1_BOOT)];
++	if ((l1 & ARM_TTE_TYPE_MASK) != ARM_TTE_TYPE_TABLE) {
++		return 0;
++	}
++	l2 = (tt_entry_t *)phystokv(l1 & ARM_TTE_TABLE_MASK);
++	attrs = ARM_TTE_TYPE_BLOCK | ARM_TTE_VALID |
++	    ARM_TTE_BLOCK_SH(SH_OUTER_MEMORY) |
++	    ARM_TTE_BLOCK_ATTRINDX(CACHE_ATTRINDX_WRITECOMB) |
++	    ARM_TTE_BLOCK_AF | ARM_TTE_BLOCK_PNX | ARM_TTE_BLOCK_NX;
++	for (pa = block_start, va = va_start; pa < block_end; pa += ARM_TT_L2_SIZE, va += ARM_TT_L2_SIZE) {
++		if (l2[L2_TABLE_INDEX(va)] != ARM_TTE_EMPTY) {
++			return 0;
++		}
++	}
++	for (pa = block_start, va = va_start; pa < block_end; pa += ARM_TT_L2_SIZE, va += ARM_TT_L2_SIZE) {
++		l2[L2_TABLE_INDEX(va)] = (tt_entry_t)pa | attrs;
++	}
++	__builtin_arm_dsb(DSB_SY);
++	__builtin_arm_isb(ISB_SY);
++	return va_start + (vm_map_address_t)(fb_pa - block_start);
++}
+ 
+ void
+ arm_vm_init(uint64_t memory_size, boot_args * args)
+@@ -2195,15 +2261,17 @@
+ #endif /* KASAN */
+ 
+ 	fairlady_early_screen_stage(43, "S4.3 PT_INIT_OK");
++	fairlady_fb_kva = (uint64_t)fairlady_early_map_fb_final();
++	fairlady_early_screen_stage(439, "S4.39 FB_ALIAS_MAP");
+ 	arm_vm_physmap_init(args);
+ 	fairlady_early_screen_stage(440, "S4.40 PHYSMAP_RET");
+-	fairlady_fb_kva = (uint64_t)phystokv((pmap_paddr_t)fairlady_early_fb_pa());
+-	fairlady_early_set_vm_alias(fairlady_fb_kva);
+-	fairlady_early_screen_stage(441, "S4.41 ALIAS_SET");
+ 	fairlady_early_screen_stage(44, "S4.4 PHYSMAP_OK");
+ 	set_mmu_ttb_alternate(cpu_ttep & TTBR_BADDR_MASK);
++	flush_mmu_tlb();
+ 
+ 	ml_enable_monitor();
++	fairlady_early_set_vm_alias(fairlady_fb_kva);
++	fairlady_early_screen_stage_alias(441, "S4.41 ALIAS_SET");
+ 
+ 	set_mmu_ttb(invalid_ttep & TTBR_BADDR_MASK);
+ 

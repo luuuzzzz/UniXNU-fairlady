@@ -1,5 +1,6 @@
 /*
- * fairlady v22 ultra-early VM diagnosis (v20 S1..S7 and v21 S4.1..S4.10 retained).
+ * fairlady v23 ultra-early VM diagnosis (v20 S1..S7, v21 S4.1..S4.10 and
+ * v22 diagnostics retained).
  *
  * This file is linked into xnu-12377.121.6 for the OnePlus 15T (fairlady /
  * SM8850) and is deliberately freestanding: fairlady_early_entry_c() runs from
@@ -8,7 +9,7 @@
  * arm_init, PE_init_platform, arm_vm_init (including the TTBR0/TTBR1 switch),
  * pmap bootstrap, PE_init_iokit, and vc_fairlady_boot_logo.
  *
- * v22 additions (RAM-only, no UFS/GPT access):
+ * v21/v22 additions (RAM-only, no UFS/GPT access):
  *  - raw boot_args diagnostics: boot_args PA, Revision/Version qword, Video
  *    fb/row/width/height/depth, physBase/memSize, runtime _mh_execute_header
  *    physical base and a DarwinBoot-compatible kernel-end derived args PA;
@@ -18,11 +19,18 @@
  *    row 2254) while our footer was ~1024 rows too high, i.e. drawing through
  *    the 0xFC300000 fallback rather than the actual scanout base.  The probe is
  *    a RAM read-only search over [0xFB000000,0xFE000000); it does not touch
- *    UFS/GPT.  If a candidate is found it becomes g_fb_base for all markers;
+ *    UFS/GPT.  v23 keeps the probe as a diagnostic field only: raw GOP
+ *    Video.v_baseAddr is authoritative when present (the border-colour probe
+ *    can match a base shifted by whole background rows);
  *  - S4.31..S4.41 finer markers around arm_vm_physmap_init/slide/granular
  *    protection, plus a cheap "SUB" progress line for repeated helper calls;
- *  - a fixed diagnostic band at code rows 1040..1310 so that, even if the base
- *    is still wrong by ~1024 rows, the same values remain visible at the top.
+ *  - a fixed diagnostic band at code rows 1036..1386.
+ * v23 additions:
+ *  - keep drawing after set_mmu_ttb(invalid_ttep) through a 2 MiB-block
+ *    Normal-NC/WRITECOMB+NX kernel VA alias mapped in arm_vm_init before the
+ *    TTBR0 switch (no phystokv() on the low framebuffer PA);
+ *  - a rolling 12-row stage list (PGRAN/PHELP calls only update SUB), so
+ *    S4.5..S4.10 remain visible in the final photo.
  *
  * The code uses no FP/SIMD and no external library calls (constant /10 is
  * lowered to arm64 udiv), and is built with -ffreestanding -fno-builtin
@@ -56,6 +64,10 @@ typedef unsigned long  f_u64;
 #define FB_USE_PROBE         4U
 #define FB_USE_RECOVERED     8U
 #define FB_USE_PROBE_OR_RAW  16U
+#define STAGE_RING           12U
+#define STAGE_TOP_Y          430U
+#define STAGE_STEP_Y         48U
+#define STAGE_BAR_H          44U
 
 /* 16 KiB bootstrap stack used only between _start and start_first_cpu. */
 f_u8 fairlady_early_stack[16384] __attribute__((aligned(16), used));
@@ -79,8 +91,10 @@ static f_u32 g_screen_ready;
 static f_u32 g_screen_kva;
 static f_u32 g_stage_lines;
 static f_u64 g_draw_base;      /* active framebuffer VA/PA for the current phase */
-static f_u64 g_fb_alias;       /* phystokv(fb) KVA alias after the MMU switch */
-static f_u32 g_vm_phase;       /* 1: post-TTBR0-switch alias, needs dc cvac */
+static f_u64 g_fb_alias;       /* kernel high-VA alias of the FB mapped in arm_vm_init */
+static f_u32 g_vm_phase;       /* 1: drawing through g_fb_alias, needs dc cvac */
+static const char *g_stage_labels[STAGE_RING];
+static f_u32 g_stage_colors[STAGE_RING];
 static f_u32 g_trace_count;
 static f_u32 g_trace_colors[40];
 static f_u32 g_ba_raw_width;
@@ -96,13 +110,15 @@ static f_u64 g_dram_size;
 static f_u32 g_fb_use;
 static f_u32 g_sub_count;
 
-/* Keep all v20/v21 marker literals and add the v22 build marker in one used blob. */
+/* Keep all v20/v21/v22 marker literals and add the v23 build marker in one used blob. */
 static const char fairlady_build_markers[] __attribute__((used)) =
 	"FAIRLADY XNU V20 ULTRA-EARLY SCREEN MARKER\0"
 	"FAIRLADY XNU V21 ULTRA-EARLY VM MARKER\0"
-	"FAIRLADY XNU V22 ULTRA-EARLY VM DIAG\0";
+	"FAIRLADY XNU V22 ULTRA-EARLY VM DIAG\0"
+	"FAIRLADY XNU V23 ULTRA-EARLY VM ALIAS\0";
 
 static f_u32 stage_color(f_u32 stage);
+f_u64 fairlady_early_fb_bytes(void);
 
 /* 5x7 glyphs, five bits per row, MSB = leftmost column. */
 static const f_u8 font5x7[128][7] = {
@@ -283,15 +299,15 @@ static f_u32 draw_dec(f_u32 x, f_u32 y, f_u32 v, f_u32 scale, f_u32 color)
 	return x + n * 6U * scale;
 }
 
-static void flush_fb_cache(void)
+static void flush_fb_bytes(f_u64 base, f_u64 bytes)
 {
-	if (!g_vm_phase) {
+	if (!g_vm_phase || bytes == 0ULL) {
 		return;
 	}
 #if defined(__aarch64__)
 	{
-		f_u64 p = g_draw_base & ~63ULL;
-		f_u64 end = g_draw_base + (f_u64)g_fb_rowbytes * (f_u64)g_fb_height;
+		f_u64 p = base & ~63ULL;
+		f_u64 end = base + bytes;
 		while (p < end) {
 			__asm__ volatile("dc cvac, %0" : : "r"(p) : "memory");
 			p += 64ULL;
@@ -299,6 +315,30 @@ static void flush_fb_cache(void)
 		__asm__ volatile("dsb sy" ::: "memory");
 	}
 #endif
+}
+
+static void flush_fb_rows(f_u32 y, f_u32 h)
+{
+	f_u64 base;
+	if (!g_vm_phase || y >= g_fb_height || h == 0U) {
+		return;
+	}
+	if (y + h > g_fb_height) {
+		h = g_fb_height - y;
+	}
+	base = g_draw_base + (f_u64)y * (f_u64)g_fb_rowbytes;
+	flush_fb_bytes(base, (f_u64)h * (f_u64)g_fb_rowbytes);
+}
+
+static void fairlady_select_draw_base(void)
+{
+	if (g_fb_alias >= 0xFFFF000000000000ULL) {
+		g_draw_base = g_fb_alias;
+		g_vm_phase = 1U;
+	} else {
+		g_draw_base = g_fb_base;
+		g_vm_phase = 0U;
+	}
 }
 
 /* Fixed RAM-only diagnostic band.  Rows 1036..1314 are chosen so that even if
@@ -315,7 +355,7 @@ static void draw_diag_block(void)
 	if (!g_screen_ready || g_fb_width < 640U || g_fb_height < 1400U) {
 		return;
 	}
-	fill_rect(0U, 1036U, g_fb_width, 278U, 0xFF000000U);
+	fill_rect(0U, 1036U, g_fb_width, 350U, 0xFF000000U);
 	fill_rect(0U, 1036U, g_fb_width, 4U, 0xFFFF8000U);
 
 	x = 40U;
@@ -367,6 +407,13 @@ static void draw_diag_block(void)
 	x = draw_dec(x, 1250U, g_fb_use, 3U, white);
 	x = draw_text(x, 1250U, " SEL=0X", 3U, grey);
 	draw_hex(x, 1250U, g_ba_selected_pa, 9U, 3U, white);
+
+	/* v23: full 64-bit kernel alias and mapped byte count. */
+	x = 40U;
+	x = draw_text(x, 1284U, "AL=0X", 3U, grey);
+	x = draw_hex(x, 1284U, g_fb_alias, 16U, 3U, cyan);
+	x = draw_text(x, 1284U, " B=0X", 3U, grey);
+	draw_hex(x, 1284U, fairlady_early_fb_bytes(), 9U, 3U, white);
 }
 
 static void draw_footer(f_u32 stage, const char *label, f_u32 color)
@@ -424,31 +471,42 @@ static void draw_footer(f_u32 stage, const char *label, f_u32 color)
 
 static void screen_stage(f_u32 stage, const char *label, f_u32 color)
 {
-	f_u32 line_y;
+	f_u32 slot, count, base, i, y;
 	if (!g_screen_ready) {
 		return;
 	}
 	if (g_trace_count < 40U) {
 		g_trace_colors[g_trace_count++] = color;
 	}
-	line_y = 430U + g_stage_lines * 62U;
-	if (line_y + 50U < g_fb_height &&
-	    line_y + 50U < ((g_fb_height > 360U) ? (g_fb_height - 360U) : 0U)) {
-		fill_rect(56U, line_y, g_fb_width - 112U, 46U, 0xFF000000U);
-		fill_rect(56U, line_y, 26U, 46U, color);
-		draw_text(104U, line_y + 8U, label, 4U, 0xFFFFFFFFU);
-	}
+	/* Rolling 12-row stage window: always shows the most recent 12 calls. */
+	slot = g_stage_lines % STAGE_RING;
+	g_stage_labels[slot] = label;
+	g_stage_colors[slot] = color;
 	g_stage_lines++;
+	count = (g_stage_lines < STAGE_RING) ? g_stage_lines : STAGE_RING;
+	base = g_stage_lines - count;
+	fill_rect(56U, STAGE_TOP_Y, g_fb_width - 112U, STAGE_RING * STAGE_STEP_Y, 0xFF101820U);
+	for (i = 0U; i < count; i++) {
+		f_u32 idx = (base + i) % STAGE_RING;
+		y = STAGE_TOP_Y + i * STAGE_STEP_Y;
+		fill_rect(56U, y, g_fb_width - 112U, STAGE_BAR_H, 0xFF000000U);
+		fill_rect(56U, y, 26U, STAGE_BAR_H, g_stage_colors[idx]);
+		draw_text(104U, y + 8U, g_stage_labels[idx], 4U, 0xFFFFFFFFU);
+	}
 	draw_diag_block();
 	draw_footer(stage, label, color);
 	screen_barrier();
-	flush_fb_cache();
+	if (g_vm_phase) {
+		flush_fb_rows(STAGE_TOP_Y, STAGE_RING * STAGE_STEP_Y);
+		flush_fb_rows(1036U, 350U);
+		flush_fb_rows((g_fb_height > 280U) ? (g_fb_height - 280U) : 0U, 220U);
+	}
 }
 
 /* Cheap repeated-call progress line used inside the granular page-table
- * helpers.  It does not append to the persistent trace (there can be many
- * calls); it only keeps the latest sub-stage and call count visible at
- * code row 1284, inside the fixed diagnostic band. */
+ * helpers (PGRAN/PHELP).  It does not append to the stage ring or persistent
+ * trace; only the latest substage and its call count are shown in the SUB row
+ * at the bottom of the diagnostic band. */
 void
 fairlady_early_screen_substage(f_u32 stage, const char *label)
 {
@@ -461,16 +519,16 @@ fairlady_early_screen_substage(f_u32 stage, const char *label)
 	if (g_fb_width < 640U || g_fb_height < 1400U) {
 		return;
 	}
-	g_draw_base = (g_vm_phase && g_fb_alias >= 0xFFFF000000000000ULL) ? g_fb_alias : g_fb_base;
+	fairlady_select_draw_base();
 	color = stage_color(stage);
-	fill_rect(36U, 1276U, g_fb_width - 72U, 36U, 0xFF000000U);
-	fill_rect(40U, 1284U, 10U, 22U, color);
-	x = draw_text(58U, 1284U, "SUB ", 3U, 0xFFA0A0A0U);
-	x = draw_text(x, 1284U, label, 3U, 0xFFFFFFFFU);
-	x = draw_text(x, 1284U, " N=", 3U, 0xFFA0A0A0U);
-	draw_dec(x, 1284U, g_sub_count, 3U, 0xFFFFFFFFU);
+	fill_rect(36U, 1314U, g_fb_width - 72U, 40U, 0xFF000000U);
+	fill_rect(40U, 1322U, 10U, 22U, color);
+	x = draw_text(58U, 1322U, "SUB ", 3U, 0xFFA0A0A0U);
+	x = draw_text(x, 1322U, label, 3U, 0xFFFFFFFFU);
+	x = draw_text(x, 1322U, " N=", 3U, 0xFFA0A0A0U);
+	draw_dec(x, 1322U, g_sub_count, 3U, 0xFFFFFFFFU);
 	screen_barrier();
-	flush_fb_cache();
+	flush_fb_rows(1314U, 40U);
 }
 
 static f_u32 stage_color(f_u32 stage)
@@ -626,8 +684,9 @@ void
 fairlady_early_screen_stage(f_u32 stage, const char *label)
 {
 	f_u32 color = stage_color(stage);
-	g_draw_base = g_fb_base;
-	g_vm_phase = 0U;
+	/* Before arm_vm_init maps the alias this is the low PA (MMU off or
+	 * bootstrap identity).  Once g_fb_alias exists every draw goes through it. */
+	fairlady_select_draw_base();
 	screen_stage(stage, label, color);
 }
 
@@ -638,14 +697,15 @@ fairlady_early_set_dram(f_u64 base, f_u64 size)
 	g_dram_base = base;
 	g_dram_size = size;
 	if (g_screen_ready) {
-		g_draw_base = g_fb_base;
-		g_vm_phase = 0U;
+		fairlady_select_draw_base();
 		draw_diag_block();
 		screen_barrier();
+		flush_fb_rows(1036U, 350U);
 	}
 }
 
-/* v21: save the KVA framebuffer alias computed after arm_vm_physmap_init(). */
+/* v23: install the kernel high-VA framebuffer alias mapped in arm_vm_init.
+ * Only kernel VAs are accepted; the old phystokv(fb) low-PA result is gone. */
 void
 fairlady_early_set_vm_alias(f_u64 fb_kva)
 {
@@ -654,7 +714,7 @@ fairlady_early_set_vm_alias(f_u64 fb_kva)
 	}
 }
 
-/* v21 post-MMU-switch stage: draw through phystokv(fb) and clean D-cache. */
+/* v23 post-MMU-switch stage: draw through g_fb_alias and clean D-cache. */
 void
 fairlady_early_screen_stage_vm(f_u32 stage, const char *label, f_u64 fb_kva)
 {
@@ -662,8 +722,7 @@ fairlady_early_screen_stage_vm(f_u32 stage, const char *label, f_u64 fb_kva)
 	if (g_fb_alias < 0xFFFF000000000000ULL) {
 		return;
 	}
-	g_draw_base = g_fb_alias;
-	g_vm_phase = 1U;
+	fairlady_select_draw_base();
 	screen_stage(stage, label, stage_color(stage));
 }
 
@@ -673,8 +732,7 @@ fairlady_early_screen_stage_alias(f_u32 stage, const char *label)
 	if (g_fb_alias < 0xFFFF000000000000ULL) {
 		return;
 	}
-	g_draw_base = g_fb_alias;
-	g_vm_phase = 1U;
+	fairlady_select_draw_base();
 	screen_stage(stage, label, stage_color(stage));
 }
 
@@ -684,11 +742,33 @@ fairlady_early_fb_pa(void)
 	return g_fb_base;
 }
 
+f_u64
+fairlady_early_fb_bytes(void)
+{
+	f_u64 bytes = (f_u64)g_fb_rowbytes * (f_u64)g_fb_height;
+	if (bytes == 0ULL) {
+		bytes = (f_u64)FB_FALLBACK_ROWBYTES * (f_u64)FB_FALLBACK_HEIGHT;
+	}
+	if (bytes > 64ULL * 1024ULL * 1024ULL) {
+		bytes = 64ULL * 1024ULL * 1024ULL;
+	}
+	return bytes;
+}
+
 void
 fairlady_screen_stage_kva(f_u64 base, f_u64 rowbytes, f_u32 width, f_u32 height,
     f_u32 stage, const char *label)
 {
-	if (base != 0 && width >= 320U && height >= 320U && rowbytes >= (f_u64)width * 4ULL) {
+	/* v23: all post-switch rendering (including vc_fairlady_screen_stage)
+	 * goes through the kernel high-VA alias, never a stale low PA from vinfo. */
+	if (g_fb_alias >= 0xFFFF000000000000ULL) {
+		fairlady_select_draw_base();
+		screen_stage(stage, label, stage_color(stage));
+		return;
+	}
+	/* Legacy fallback only accepts an already-high kernel VA, never a PA. */
+	if (base >= 0xFFFF000000000000ULL && width >= 320U && height >= 320U &&
+	    rowbytes >= (f_u64)width * 4ULL) {
 		g_fb_base = base;
 		g_fb_width = width;
 		g_fb_height = height;
@@ -697,14 +777,6 @@ fairlady_screen_stage_kva(f_u64 base, f_u64 rowbytes, f_u32 width, f_u32 height,
 		g_screen_ready = 1U;
 		g_screen_kva = 1U;
 		g_draw_base = base;
-		g_vm_phase = 0U;
-		screen_stage(stage, label, stage_color(stage));
-		return;
-	}
-	/* v21: if vinfo is not ready yet, keep drawing through the physmap alias
-	 * saved by arm_vm_init instead of falling back to the unmapped low PA. */
-	if (g_fb_alias >= 0xFFFF000000000000ULL) {
-		g_draw_base = g_fb_alias;
 		g_vm_phase = 1U;
 		screen_stage(stage, label, stage_color(stage));
 	}
@@ -729,6 +801,7 @@ fairlady_early_entry_c(f_u64 boot_args_pa)
 	f_u64 kernel_pa;
 	f_u32 x, y;
 	f_u32 orig_ok = 0U;
+	f_u32 raw_ok = 0U;
 
 	g_screen_ready = 0U;
 	g_screen_kva = 0U;
@@ -801,12 +874,11 @@ fairlady_early_entry_c(f_u64 boot_args_pa)
 	g_ba_phys_base = phys_base;
 	g_ba_mem_size = mem_size;
 
-	/* RAM-only scan for UniXNU's live framebuffer before clearing it. */
+	/* RAM-only scan for UniXNU's live framebuffer before clearing it.
+	 * v23: this is diagnostic evidence only; raw GOP Video.v_baseAddr wins. */
 	g_probe_fb = fairlady_probe_fb_base();
 
-	if (fb < 0x01000000ULL || fb >= 0x8000000000ULL) {
-		fb = FB_FALLBACK_PA;
-	}
+	raw_ok = (fb >= 0x01000000ULL && fb < 0x8000000000ULL) ? 1U : 0U;
 	if (width < 320ULL || width > 4096ULL) {
 		width = FB_FALLBACK_WIDTH;
 	}
@@ -816,13 +888,15 @@ fairlady_early_entry_c(f_u64 boot_args_pa)
 	if (row < width * 4ULL || row > 65536ULL) {
 		row = FB_FALLBACK_ROWBYTES;
 	}
-	if (g_probe_fb != 0ULL) {
-		/* Ground truth scanout base.  Geometry comes from raw boot_args when
-		 * valid, otherwise the panel's fallback 1216x2640/4864. */
+	if (raw_ok != 0U) {
+		/* Authoritative raw boot_args GOP base; PRB= stays visible for audit. */
+		g_fb_use |= FB_USE_RAW;
+	} else if (g_probe_fb != 0ULL) {
 		fb = g_probe_fb;
-		g_fb_use |= FB_USE_PROBE;
-	} else if ((g_fb_use & FB_USE_RAW) == 0U) {
-		g_fb_use |= FB_USE_FALLBACK;
+		g_fb_use = FB_USE_PROBE;
+	} else {
+		fb = FB_FALLBACK_PA;
+		g_fb_use = FB_USE_FALLBACK;
 	}
 	g_fb_base = fb;
 	g_draw_base = fb;
@@ -841,7 +915,7 @@ fairlady_early_entry_c(f_u64 boot_args_pa)
 	if (g_fb_width > 148U) {
 		fill_rect(g_fb_width - 88U, 64U, 48U, 48U, 0xFFFF00FFU);
 	}
-	draw_text(40U, 64U, "FAIRLADY XNU V22", 6U, 0xFFFFFFFFU);
+	draw_text(40U, 64U, "FAIRLADY XNU V23", 6U, 0xFFFFFFFFU);
 	draw_text(40U, 196U, "ULTRA-EARLY SCREEN MARKER", 4U, 0xFF00FFFFU);
 	draw_text(40U, 300U, "BA=0X", 3U, 0xFFA0A0A0U);
 	draw_hex(40U + 7U * 18U, 300U, boot_args_pa, 8U, 3U, 0xFFFFFFFFU);

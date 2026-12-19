@@ -163,6 +163,12 @@ def main():
         b'fairlady_early_set_dram', b'fairlady_early_screen_substage',
     )
     v22_missing = [m.decode('ascii') for m in v22_markers if m not in data]
+    v23_markers = (
+        b'FAIRLADY XNU V23', b'ULTRA-EARLY VM ALIAS',
+        b'S4.39 FB_ALIAS_MAP', b'AL=0X', b'fairlady_early_map_fb_final',
+        b'fairlady_early_fb_bytes', b'fairlady_early_screen_stage_alias',
+    )
+    v23_missing = [m.decode('ascii') for m in v23_markers if m not in data]
 
     loadable_checks = {
         'thin_arm64_mh_execute': info['header']['cputype'] == CPU_TYPE_ARM64 and info['header']['filetype'] == MH_EXECUTE,
@@ -184,6 +190,7 @@ def main():
         'nativeufs_board_patch_markers': nativeufs_markers,
         'fairlady_v21_early_vm_markers': not v21_missing,
         'fairlady_v22_early_vm_diag': not v22_missing,
+        'fairlady_v23_early_vm_alias': not v23_missing,
     }
     report = {
         'schema': 'fairlady-xnu12377-source-qualification/v1',
@@ -220,7 +227,9 @@ def main():
                    'fairlady_v21_early_vm_markers': not v21_missing,
                    'v21_missing_markers': v21_missing,
                    'fairlady_v22_early_vm_diag': not v22_missing,
-                   'v22_missing_markers': v22_missing},
+                   'v22_missing_markers': v22_missing,
+                   'fairlady_v23_early_vm_alias': not v23_missing,
+                   'v23_missing_markers': v23_missing},
         'loadable': all(loadable_checks.values()),
         'instruction_relocation_complete': all(reloc_checks.values()),
         'runtime_qualified': all(runtime_checks.values()),
