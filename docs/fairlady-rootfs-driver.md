@@ -4,7 +4,7 @@
 >
 > fairlady 当前仍是 `[kernel] source_only = true`（无 `[kernel.prelink]`）：XNU 源码会编译，但不会带 Apple 预链接 kext，因此没有 `com.apple.filesystems.apfs`（APFS）也没有 HFS+。本仓已在 `configs/fairlady_defconfig` 开启 `CONFIG_XNU_SOURCE_MOCKFS=y`，并在 `board.toml` 的 `[kernel].archives` 加入 `build-mockfs-fixture.py`，作为后续 Mac/CI 构建 source-only 诊断内核时的**最小可挂载根文件系统**。
 >
-> v14 已由 GitHub Actions `xnu.yml` run 7（50357371284，commit d7f67c7）产出的**正式 fairlady source-only + mockfs 内核**（`kernel.macho` 21,553,400 B，sha256 `86064b5a…ad0b`，含 `_mockfs_vfsops`/`_mockfs_mountroot`/`_mockfs_vnodeop_opv_desc`）配合同次 artifact 的 `mockfs-fixture/launchd.macho`（51,504 B，sha256 `8e6cb803…79a0`）打包为 `v14/Mu-fairlady-payload-v14.img`（33,554,432 B，sha256 `e04038c9…dc05`，manifest `v14/v14-manifest.json`）。现有 lafa `ci-build` 二进制仍只有诊断用途（无 mockfs 符号）；v14 尚未实机，未实机前不推断 XNU 能越过 `vfs_mountroot` 或进入 launchd。
+> v15 由 GitHub Actions `xnu.yml` run 9（50441028813，commit 2a231ce）产出 fairlady source-only + mockfs + AMFI NULL guard 内核（`kernel.macho` 21,553,512 B sha256 `cc5f85fa…02f3`，含 `_mockfs_vfsops`/`_mockfs_mountroot` 及 AMFI guard 标记），已打包 `v15/Mu-fairlady-payload-v15.img`（33,554,432 B sha256 `c07e0507…ef879`，manifest `v15/v15-manifest.json`，仅作 mockfs 早期诊断、不计正式验收）。v14 实机已越过 `vfs_mountroot`/`IOFindBSDRoot` 但停在 `_accelerate_entitlement_queries`（`_amfi=NULL`）；v15 尚未实机（adb/fastboot 无设备），不推断越过该函数或进入 launchd。
 
 ## 1. `source_only=true` 到底跳过了什么
 
@@ -87,3 +87,11 @@
 3. **待实机（未执行前不推断）**：仍用 v11 `Mu-fairlady.img`（sha256 `91974f65…c494`）走 `boot → stage → oem ramdisk`，先确认 `fastboot devices` 出现 `fairlady-uefi`；记录 payload 大小/SHA-256、oem log 全文、OEM screenshot、是否越过 `vfs_mountroot`/`IOFindBSDRoot`、是否进入 launchd/early userland、新 panic/最后一行与 X0–X7 分流；模板见 `v14/REAL_DEVICE_RECORD_TEMPLATE.txt`。
 4. **正式根仍未完成**：`[kernel] source_only = true` 保留（无 `[kernel.prelink]`），APFS/HFS+ Apple kext 均未预链接；生产 iOS 根仍需 `[kernel.prelink]` + 原始 kernelcache/OS/SystemOS/Data/APFS Data seed + trustcache + `root_match_volume_uuid`。macOS 正式构建脚本与文档继续保留，可在任意完整 Xcode 的 Mac 上作为 Actions 等价物复跑。
 5. `dram_size=0x80000000` / `owned_memory_size=0x130000000` 仍未核对（真机 adb 读 `/proc/device-tree/memory/reg` Permission denied）；不写 UFS、不改厂商 PE32、不用假文件/Android 内核。
+
+## 6. v14→v15 AMFI NULL 诊断修复（2026-12-19）
+
+- v14 实机结果把失败分支从 `X7-root-mount` 推进到 `X7-AMFI`：`vfs_mountroot`/`IOFindBSDRoot` 已越过，`bsd_init` 完成并进入 `exec_load_machfile`，在 `_accelerate_entitlement_queries+0x1c` 发生 `ldr x8,[x8,#0x1a0]` 数据中止（`_amfi=NULL`，`FAR=0x1a0`，`ESR=0x96000007`）；这是 source-only 缺 prelinked AMFI kext 的后果，不是根挂载/内存/ADT 失败，也不是 lafa 内核失败证据。
+- 静态核对与最小修复：`accelerate_entitlement_queries()` 在 `amfi==NULL` 时提前 `return 0`（打印 `CODE SIGNING: AMFI bridge absent, skipping entitlement acceleration`），`ubc_cs_blob_add()` 保持成功语义与 `*ret_blob` 输出约定（错误路径 `ret_blob` 仍为 NULL，成功才发布 `blob_ro`，EAGAIN 仍转换为已存在 blob 成功）；同时保护 `cs_blob_cleanup`/`csblob_invalidate_flags` 与 task entitlement 查询入口，避免二次空指针。
+- 配置保持 `CONFIG_XNU_SOURCE_MOCKFS=y`，新增 XNU 补丁并加入 `build-xnu-4k-baseline.sh` LATE_PATCH；`xnu.yml`/`test-upstream.py`/macOS 脚本均新增 AMFI guard 断言；macOS 脚本同时补 `build-native-user-fixture.py` 与 `mockfs-fixture` 拷贝步骤，待 Mac 环境可复跑正式构建。
+- v14 未安装 trustcache sidecar 不是 panic 触发原因：`launchd.macho` 自带 adhoc `LC_CODE_SIGNATURE`，进入 `ubc_cs_blob_add` 即会走 entitlement 加速；且 trustcache 查询依赖 `amfi->TrustCache`，在 `_amfi==NULL` 下不能替代 AMFI bridge。
+- v15 产物与 Actions run 8 失败日志已写入 `porting.toml`；实机仍按 v11 `Mu-fairlady.img` boot → 等 `fairlady-uefi` → `stage Mu-fairlady-payload-v15.img` → `oem ramdisk`，未取得实际输出前不推断。
