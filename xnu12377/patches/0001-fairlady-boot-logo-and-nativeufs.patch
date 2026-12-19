@@ -5,8 +5,8 @@ diff --git a/osfmk/console/video_console.c b/osfmk/console/video_console.c
  #include "iso_font.c"
  #if defined(XNU_TARGET_OS_OSX)
  #include "progress_meter_data.c"
-+#include "fairlady_logo.h"
  #endif
++#include "fairlady_logo.h"
  
  #include "sys/msgbuf.h"
 @@ -2428,6 +2429,76 @@
@@ -27,7 +27,7 @@ diff --git a/osfmk/console/video_console.c b/osfmk/console/video_console.c
 +vc_fairlady_boot_logo(uint32_t progress)
 +{
 +	if (progress == 0xFFFFFFFFU) {
-+		printf("%s\n", fairlady_build_marker);
++		kprintf("%s\n", fairlady_build_marker);
 +	}
 +	const unsigned char *saved_clut = vc_clut;
 +	const unsigned char *saved_clut8 = vc_clut8;
