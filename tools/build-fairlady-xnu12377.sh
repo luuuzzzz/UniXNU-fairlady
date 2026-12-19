@@ -48,6 +48,11 @@ run_logged bash "$ANNIBALE_KERNEL/xnu26/build-macos.sh" exporthdrs installhdrs
 STORAGE_EXPORT="$SRC/BUILD/obj/EXPORT_HDRS/iokit/IOKit/storage"
 mkdir -p "$STORAGE_EXPORT"
 cp "$IOSTORAGE_FAMILY"/*.h "$STORAGE_EXPORT/"
+# IOStorageFamily public headers include <TargetConditionals.h>; XNU 12377 kbuild
+# does not otherwise expose it, while annibale's pinned tree ships the kernel-safe
+# stand-in used for the pthread kext build.
+cp "$ANNIBALE_KERNEL/xnu-deps/build/pthread/inc/TargetConditionals.h" \
+  "$SRC/BUILD/obj/EXPORT_HDRS/iokit/TargetConditionals.h"
 run_logged bash "$ANNIBALE_KERNEL/xnu26/deps-macos.sh" --stage2
 run_logged bash "$ANNIBALE_KERNEL/xnu26/build-macos.sh"
 
