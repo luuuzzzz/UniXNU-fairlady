@@ -90,6 +90,16 @@ jobs:
           assert 'build-mockfs-fixture.py' not in board['kernel'].get('archives', [])
           assert recipe['prelink']['native_apple_kext_prelink'] is False
           assert recipe['packing_parameters']['packed_data_ramdisk'] is None and recipe['packing_parameters']['size_mib'] is None
+          xnu_lock = json.loads(Path('resources/fairlady-xnu12377-source.json').read_text(encoding='utf-8'))
+          assert xnu_lock['target']['xnu'] == 'xnu-12377.121.6' and xnu_lock['target']['darwin'] == '25.6.0'
+          assert xnu_lock['target']['source_only'] is True and xnu_lock['target']['apple_prelinked_kexts'] == 0
+          assert xnu_lock['pins']['apple_xnu']['tag'] == 'xnu-12377.121.6'
+          assert len(xnu_lock['pins']['apple_xnu']['commit']) == 40
+          assert len(xnu_lock['pins']['annibale_kernel']['commit']) == 40
+          assert len(xnu_lock['pins']['annibale_userland']['commit']) == 40
+          assert (Path('xnu12377/patches/0001-fairlady-boot-logo-and-nativeufs.patch')).is_file()
+          assert 'AA616_P_7_A0020' in Path('xnu12377/patches/0001-fairlady-boot-logo-and-nativeufs.patch').read_text(encoding='utf-8')
+          assert 'synaptics-s3910' in Path('xnu12377/patches/0001-fairlady-boot-logo-and-nativeufs.patch').read_text(encoding='utf-8')
           by_component = {item['component']: item for item in manifest['resources']}
           verified = [i for i in manifest['resources'] if str(i.get('status', '')).startswith('verified-on-vm') and i.get('extracted_sha256')]
           assert len(verified) == 11, f'expected all 11 verified 23G90 resources, got {len(verified)}'
@@ -136,6 +146,7 @@ jobs:
             command -v "$tool" >/dev/null 2>&1 || missing+=("$tool")
           done
           command -v mformat >/dev/null 2>&1 || missing+=(mtools)
+          command -v gmake >/dev/null 2>&1 || missing+=(make)
           if [ ${#missing[@]} -gt 0 ]; then
             HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install "${missing[@]}"
           fi
@@ -153,7 +164,12 @@ jobs:
             llvm_prefix=$(brew --prefix llvm)
           fi
           echo "$llvm_prefix/bin" >> "$GITHUB_PATH"
+          if brew --prefix make >/dev/null 2>&1; then
+            echo "$(brew --prefix make)/libexec/gnubin" >> "$GITHUB_PATH"
+            echo "$(brew --prefix make)/bin" >> "$GITHUB_PATH"
+          fi
           "$llvm_prefix/bin/llvm-objdump" --version | head -1
+          command -v gmake || true
           command -v cmake ninja unifdef mformat mcopy
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-path
@@ -165,31 +181,61 @@ jobs:
           ./unixnu defconfig fairlady_defconfig
           ./unixnu fetch xnu libplatform libdispatch AvailabilityVersions libpthread corecrypto-2023 IOStorageFamily 2>&1 | tee out/fairlady/logs/actions-fetch.log
           cp unixnu.lock out/fairlady/unixnu.lock
+          mkdir -p out/fairlady/xnu12377
+          fetch_pin() {
+            name="$1"; url="$2"; commit="$3"; dest="out/fairlady/xnu12377/$4"
+            if [ ! -d "$dest/.git" ]; then
+              rm -rf "$dest"; git init -q "$dest"
+              git -C "$dest" remote add origin "$url"
+              git -C "$dest" fetch -q --depth 1 origin "$commit"
+              git -C "$dest" checkout -q FETCH_HEAD
+            fi
+            got=$(git -C "$dest" rev-parse HEAD)
+            test "$got" = "$commit" || { echo "pin mismatch $name: $got != $commit"; exit 1; }
+            echo "$name $got" | tee -a out/fairlady/logs/actions-fetch.log
+          }
+          fetch_pin annibale-kernel https://github.com/iola1999/hackios-xnu-kernel.git 8ef044f266931565e7a7141e94f18a365c89554e annibale-kernel
+          fetch_pin annibale-userland https://github.com/iola1999/hackios-xnu-userland.git 9d1d5bcca00d2d3803e39bfb9a20172f0b05e103 annibale-userland
+          fetch_pin io-storage-family https://github.com/apple-oss-distributions/IOStorageFamily.git e45fbe30a7879e0b16e26dddb78538f1b00e0bff IOStorageFamily
+          cp out/fairlady/xnu12377/annibale-kernel/xnu26/apply.sh out/fairlady/xnu12377/annibale-apply.sh
 
       - name: Verify reference XNU 12377.121.6 source target (fail closed)
         run: |
           python3 - <<'PY'
-          import os, re
+          import json, re, subprocess
           from pathlib import Path
-          tree = Path(os.environ['UNIXNU_TREE'])
-          feed = (tree / 'feeds.toml').read_text(encoding='utf-8')
-          if 'xnu-12377.121.6' not in feed or 'version = "12377.121.6"' not in feed:
-              match = re.search(r'ref\s*=\s*"([^"]+)"', feed)
-              got = match.group(1) if match else 'unknown'
-              raise SystemExit(
-                  'BLOCKED: reference iOS 26.6.2 (23G90) requires source XNU 12377.121.6 '
-                  '(Darwin 25.6.0) with 0 Apple kexts, but pinned UniXNU d9460eb feeds '
-                  f'{got}. Port annibale/hakios xnu-12377.121.6 into UniXNU-fairlady first; '
-                  'refusing to build a 21H461/10063 kernel under the 23G90 desktop target. '
-                  'NativeUfs patches, SMMU tests and all verify gates remain in place.')
-          print('XNU 12377.121.6 feed present; reference source target satisfied')
+          repo = Path('.').resolve()
+          lock = json.loads((repo / 'resources/fairlady-xnu12377-source.json').read_text(encoding='utf-8'))
+          work = repo / 'out/fairlady/xnu12377'
+          assert lock['target']['xnu'] == 'xnu-12377.121.6' and lock['target']['darwin'] == '25.6.0'
+          assert lock['target']['source_only'] is True and lock['target']['apple_prelinked_kexts'] == 0
+          checks = [
+              ('annibale-kernel', lock['pins']['annibale_kernel']),
+              ('annibale-userland', lock['pins']['annibale_userland']),
+              ('IOStorageFamily', lock['pins']['io_storage_family']),
+          ]
+          for dirname, pin in checks:
+              got = subprocess.check_output(['git', '-C', str(work / dirname), 'rev-parse', 'HEAD'], text=True).strip()
+              if got != pin['commit']:
+                  raise SystemExit(f"BLOCKED: {dirname} pin {got} != {pin['commit']}")
+          apply = (work / 'annibale-kernel/xnu26/apply.sh').read_text(encoding='utf-8')
+          if 'TAG=xnu-12377.121.6' not in apply or f"BASE={lock['pins']['apple_xnu']['commit']}" not in apply:
+              raise SystemExit('BLOCKED: annibale xnu26/apply.sh does not pin Apple xnu-12377.121.6 at the locked commit')
+          patch = (repo / 'xnu12377/patches/0001-fairlady-boot-logo-and-nativeufs.patch').read_text(encoding='utf-8')
+          for marker in ('vc_fairlady_boot_logo', 'fairlady AA616_P_7_A0020', 'NativeUfs.cpp', 'IOBlockStorageDevice.cpp'):
+              if marker not in patch:
+                  raise SystemExit(f'BLOCKED: fairlady overlay patch missing {marker}')
+          print('XNU 12377.121.6 source lock satisfied: Apple tag pinned, annibale kernel/userland pinned, IOStorageFamily pinned, fairlady overlay present')
+          print('0 Apple prelinked kexts, 11 iOS 26.6.2 resources and existing verify gates retained')
           PY
 
-      - name: Build XNU and the FAT payload
+      - name: Build XNU 12377.121.6 and the FAT payload
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          MAKE: gmake
         run: |
-          ./unixnu build kernel payload -j 3 2>&1 | tee out/fairlady/logs/actions-build.log
+          bash tools/build-fairlady-xnu12377.sh
+          ./unixnu build payload -j 3 2>&1 | tee out/fairlady/logs/actions-build.log
 
       - name: Verify iOS 26.6.2 target resources, NativeUfs patches and payload contract
         run: |
@@ -217,22 +263,33 @@ jobs:
               if item['status'] == 'verified-on-vm-aea-zip-crc':
                   assert item['raw_sha384'] != item['manifest_digest_sha384'] and item['zip_crc32_matches'] is True
           assert 'sha256' not in board['ipsw'] or all(len(v) == 64 for v in board['ipsw']['sha256'].values())
-          kernel = Path('out/fairlady/kernel/kernel.macho').read_bytes()
+          kernel_path = Path('out/fairlady/kernel/kernel.macho')
+          kernel = kernel_path.read_bytes()
           assert kernel[:4] == b'\xcf\xfa\xed\xfe', 'kernel is not a thin 64-bit Mach-O'
           cputype = struct.unpack_from('<I', kernel, 4)[0]
           assert cputype == 0x0100000c, f'kernel cputype {cputype:#x} != arm64'
           assert len(kernel) > 16 * 1024 * 1024, f'kernel unexpectedly small: {len(kernel)} bytes'
+          assert b'Darwin Kernel Version 25.6.0' in kernel, 'kernel is not Darwin 25.6.0'
+          assert b'xnu-12377.121.6' in kernel, 'kernel is not xnu-12377.121.6'
+          assert b'fairlady AA616_P_7_A0020 1216x2640 GOP BootProgress GopFramebuffer synaptics-s3910' in kernel, 'fairlady GOP logo marker missing from kernel'
           assert b'hibernate exit' in kernel and b'controller map' in kernel, 'NativeUfs source markers missing from kernel'
+          q = json.loads(Path('out/fairlady/kernel/kernel.json').read_text(encoding='utf-8'))
+          assert q['loadable'] is True and q['runtime_qualified'] is True and q['instruction_relocation_complete'] is True, q['checks']
+          assert q['device_runtime_tested'] is False and q['provenance']['apple_prelinked_kexts'] == 0 and q['provenance']['prelink_used'] is False
+          assert q['kernel_sha256'] == hashlib.sha256(kernel).hexdigest()
+          assert q['provenance']['xnu_tag'] == 'xnu-12377.121.6'
+          assert q['provenance']['xnu_commit'] == json.loads(Path('resources/fairlady-xnu12377-source.json').read_text())['pins']['apple_xnu']['commit']
           payload = Path('out/fairlady/payload/payload.img')
           assert payload.is_file(), 'payload.img missing'
           report = json.loads(Path('out/fairlady/payload/payload.json').read_text(encoding='utf-8'))
           assert report['payload_bytes'] == payload.stat().st_size
-          print(f'iOS26 target verify: kernel={len(kernel)} bytes, payload={payload.stat().st_size} bytes, NativeUfs markers present')
+          assert report.get('hardware_tested') is False
+          print(f'iOS26 target verify: xnu=12377.121.6 Darwin=25.6.0 kernel={len(kernel)} bytes, payload={payload.stat().st_size} bytes, loadable/runtime_qualified/instruction_relocation_complete true, NativeUfs markers present')
           PY
 
       - name: Check the native panic argument path
         run: |
-          python3 drivers/BootProgress/Test/panic-entry.py out/fairlady/tree/.cache/xnu-work \
+          python3 drivers/BootProgress/Test/panic-entry.py out/fairlady/xnu12377/src \
             --font "$UNIXNU_TREE/drivers/DarwinBoot/DarwinBootPkg/Driver"
 
       - name: Upload the kernel, payload and logs
@@ -245,5 +302,7 @@ jobs:
             device/out/fairlady/payload/**
             device/out/fairlady/logs/**
             device/out/fairlady/unixnu.lock
+            device/out/fairlady/xnu12377/annibale-kernel/xnu26/apply.sh
+            device/resources/fairlady-xnu12377-source.json
           if-no-files-found: warn
           retention-days: 7

@@ -1,0 +1,118 @@
+diff --git a/osfmk/console/video_console.c b/osfmk/console/video_console.c
+--- a/osfmk/console/video_console.c
++++ b/osfmk/console/video_console.c
+@@ -106,6 +106,7 @@
+ #include "iso_font.c"
+ #if defined(XNU_TARGET_OS_OSX)
+ #include "progress_meter_data.c"
++#include "fairlady_logo.h"
+ #endif
+ 
+ #include "sys/msgbuf.h"
+@@ -2428,6 +2429,76 @@
+ 	}
+ }
+ 
++
++/*
++ * fairlady early boot logo: draw a white Apple-shaped mask and a progress bar on
++ * the UEFI GOP framebuffer that XNU received in boot_args.Video.  It runs once
++ * from PE_init_iokit, after PE_create_console mapped the framebuffer.  The
++ * original indexed palette is restored so the text/panic console is unaffected.
++ */
++static const char fairlady_build_marker[] =
++    "fairlady AA616_P_7_A0020 1216x2640 GOP BootProgress GopFramebuffer synaptics-s3910";
++
++void
++vc_fairlady_boot_logo(uint32_t progress)
++{
++	if (progress == 0xFFFFFFFFU) {
++		printf("%s\n", fairlady_build_marker);
++	}
++	const unsigned char *saved_clut = vc_clut;
++	const unsigned char *saved_clut8 = vc_clut8;
++	unsigned int lw, lh, lx, ly, barw, barh, bx, by, fill;
++	unsigned char *scaled;
++	unsigned int x, y;
++
++	if (!vinfo.v_depth || !vinfo.v_baseaddr) {
++		return;
++	}
++	vc_clut = fairlady_logo_clut;
++	vc_clut8 = fairlady_logo_clut;
++
++	/* black background */
++	vc_blit_rect(0, 0, 0, vinfo.v_width, vinfo.v_height,
++	    vinfo.v_width, vinfo.v_height, 0, 0, NULL, NULL, 0);
++
++	/* 192x240 on the 1216x2640 AA616_P_7_A0020 panel (96x120 on small frames) */
++	lw = (vinfo.v_width >= 600 && vinfo.v_height >= 800) ? 192 : 96;
++	lh = lw * FAIRLADY_LOGO_HEIGHT / FAIRLADY_LOGO_WIDTH;
++	lx = (vinfo.v_width - lw) / 2;
++	ly = (vinfo.v_height - lh) / 2 - lh / 4;
++	scaled = kalloc_data(lw * lh, Z_WAITOK);
++	if (scaled) {
++		for (y = 0; y < lh; y++) {
++			for (x = 0; x < lw; x++) {
++				unsigned int sx = x * FAIRLADY_LOGO_WIDTH / lw;
++				unsigned int sy = y * FAIRLADY_LOGO_HEIGHT / lh;
++				scaled[y * lw + x] = fairlady_logo_data[sy * FAIRLADY_LOGO_WIDTH + sx];
++			}
++		}
++		vc_blit_rect(lx, ly, 0, lw, lh, lw, lh, lw, 0, scaled, NULL, kDataIndexed);
++		kfree_data(scaled, lw * lh);
++	}
++
++	/* progress bar: gray track + white filled portion */
++	barw = (vinfo.v_width / 3) & ~7U;
++	if (barw < 128) barw = 128;
++	if (barw > 512) barw = 512;
++	barh = barw / 48;
++	if (barh < 4) barh = 4;
++	bx = (vinfo.v_width - barw) / 2;
++	by = ly + lh + lh / 8;
++	if (progress > 100) progress = 100;
++	fill = barw * progress / 100;
++	vc_blit_rect(bx, by, 0, barw, barh, barw, barh, 0, 0,
++	    (const unsigned char *)(uintptr_t)0x333333U, NULL, 0);
++	if (fill) {
++		vc_blit_rect(bx, by, 0, fill, barh, fill, barh, 0, 0,
++		    (const unsigned char *)(uintptr_t)0xFFFFFFU, NULL, 0);
++	}
++	vc_clut = saved_clut;
++	vc_clut8 = saved_clut8;
++}
++
+ void
+ vc_progress_initialize( vc_progress_element * desc,
+     const unsigned char * data1x,
+diff --git a/pexpert/arm/pe_init.c b/pexpert/arm/pe_init.c
+--- a/pexpert/arm/pe_init.c
++++ b/pexpert/arm/pe_init.c
+@@ -28,6 +28,7 @@
+ 
+ /* extern references */
+ extern void     pe_identify_machine(boot_args *bootArgs);
++extern void     vc_fairlady_boot_logo(uint32_t progress);
+ 
+ /* static references */
+ static void     pe_prepare_images(void);
+@@ -308,6 +309,9 @@
+ 
+ 	pe_prepare_images();
+ 
++	/* Fairlady milestone: Apple logo + early progress on the GOP framebuffer. */
++	vc_fairlady_boot_logo(18);
++
+ 	scale = PE_state.video.v_scale;
+ 	flip = 1;
+ 
+diff --git a/bsd/conf/files b/bsd/conf/files
+--- a/bsd/conf/files
++++ b/bsd/conf/files
+@@ -701,3 +701,5 @@
+ bsd/skywalk/packet/pbufpool.c			optional skywalk bound-checks
+ bsd/skywalk/packet/pbufpool_kern.c		optional skywalk bound-checks
+ bsd/dev/cpu_copy_in_cksum_gen.c			optional skywalk bound-checks
++bsd/dev/fairlady/IOBlockStorageDevice.cpp		standard
++bsd/dev/fairlady/NativeUfs.cpp			standard

@@ -1,0 +1,45 @@
+#!/bin/bash
+# Build Apple xnu-12377.121.6 (Darwin 25.6.0, 0 Apple kexts) with the pinned
+# annibale xnu26 overlay, then apply the fairlady overlay (GOP Apple logo +
+# NativeUfs three board patches) and emit out/fairlady/kernel/kernel.macho.
+set -euo pipefail
+REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+WORK=${WORK:-$REPO/out/fairlady/xnu12377}
+ANNIBALE_KERNEL=${ANNIBALE_KERNEL:-$WORK/annibale-kernel}
+IOSTORAGE_FAMILY=${IOSTORAGE_FAMILY:-$WORK/IOStorageFamily}
+SRC=${XNU26_SRC:-$WORK/src}
+export XNU26_ROOT="$ANNIBALE_KERNEL"
+export XNU26_SRC="$SRC"
+export XNU26_DEPS=${XNU26_DEPS:-$WORK/deps/26}
+LOG=$REPO/out/fairlady/logs/actions-xnu12377-build.log
+mkdir -p "$(dirname "$LOG")" "$REPO/out/fairlady/kernel"
+
+run_logged() {
+  echo "+ $*" | tee -a "$LOG"
+  "$@" 2>&1 | tee -a "$LOG"
+}
+
+run_logged bash "$ANNIBALE_KERNEL/xnu26/deps-macos.sh" --stage1
+
+if [ ! -d "$SRC/.git" ]; then
+  run_logged bash "$ANNIBALE_KERNEL/xnu26/apply.sh" "$SRC"
+  cp -a "$REPO/xnu12377/files/." "$SRC/"
+  # IOStorageFamily public headers + IOBlockStorageDevice.cpp (pinned e45fbe30)
+  mkdir -p "$SRC/iokit/IOKit/storage" "$SRC/bsd/dev/fairlady"
+  cp "$IOSTORAGE_FAMILY"/*.h "$SRC/iokit/IOKit/storage/"
+  cp "$IOSTORAGE_FAMILY/IOBlockStorageDevice.cpp" "$SRC/bsd/dev/fairlady/IOBlockStorageDevice.cpp"
+  git -C "$SRC" apply --whitespace=nowarn "$REPO/xnu12377/patches/0001-fairlady-boot-logo-and-nativeufs.patch"
+fi
+
+# Export headers, build the two open-source kernel libraries against them, then build the kernel.
+run_logged bash "$ANNIBALE_KERNEL/xnu26/build-macos.sh" exporthdrs installhdrs
+run_logged bash "$ANNIBALE_KERNEL/xnu26/deps-macos.sh" --stage2
+run_logged bash "$ANNIBALE_KERNEL/xnu26/build-macos.sh"
+
+BUILT="$SRC/BUILD/obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837"
+cp "$BUILT" "$REPO/out/fairlady/kernel/kernel.macho"
+python3 "$REPO/tools/qualify-fairlady-xnu12377.py" \
+  --kernel "$REPO/out/fairlady/kernel/kernel.macho" \
+  --source-lock "$REPO/resources/fairlady-xnu12377-source.json" \
+  --build-log "$LOG" \
+  --output "$REPO/out/fairlady/kernel/kernel.json"
