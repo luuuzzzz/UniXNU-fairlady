@@ -48,7 +48,7 @@ index 1a1cfbe..5c33a06 100644
  
  
  /*
-@@ -809,6 +809,24 @@ Lkernelcache_base_found:
+@@ -809,6 +809,26 @@ Lkernelcache_base_found:
  	lsr		x5,  x24, #(ARM_TT_L2_SHIFT)
  	create_bootstrap_mapping x14, x15, x5, x3, x2, x9, x10, x11, x12, x13
  
@@ -62,18 +62,20 @@ index 1a1cfbe..5c33a06 100644
 +	add		x9, x9, EXT(fairlady_early_stack)@pageoff
 +	add		x9, x9, #16384
 +	mov		sp, x9
++	stp		x19, x30, [sp, #-16]!		// preserve old SP and arm_init KVA in lr
 +	mov		x0, x1
 +	mov		x1, x2
 +	adrp		x2, EXT(bootstrap_pagetables)@page
 +	add		x2, x2, EXT(bootstrap_pagetables)@pageoff
 +	add		x2, x2, #(32 * PGBYTES)
 +	bl		EXT(fairlady_early_bootstrap_map)
++	ldp		x19, x30, [sp], #16
 +	mov		sp, x19
 +
  	/* Ensure TTEs are visible */
  	dsb		ish
  
-@@ -1071,6 +1089,56 @@ arm_init_tramp:
+@@ -1071,6 +1089,59 @@ arm_init_tramp:
  	/* Return to arm_init() */
  	ret
  
@@ -93,11 +95,14 @@ index 1a1cfbe..5c33a06 100644
 +	msr		DAIFSet, #(DAIFSC_ALL)
 +	mov		x19, x0
 +	movz		x9, #0xFC30, lsl #16		// fallback framebuffer PA 0xFC300000
-+	cbz		x0, Lfairlady_fb_base
++	mov		x10, #4864			// fallback rowBytes
++	cbz		x0, Lfairlady_row_ok
++	lsr		x16, x0, #34			// ignore KVA / implausible boot_args
++	cbnz		x16, Lfairlady_row_ok
 +	ldr		x9, [x0, #0x28]		// boot_args.Video.v_baseAddr
-+	cbnz		x9, Lfairlady_fb_base
++	cbnz		x9, Lfairlady_have_fb
 +	movz		x9, #0xFC30, lsl #16
-+Lfairlady_fb_base:
++Lfairlady_have_fb:
 +	ldr		x10, [x0, #0x38]		// boot_args.Video.v_rowBytes
 +	cbnz		x10, Lfairlady_row_ok
 +	mov		x10, #4864

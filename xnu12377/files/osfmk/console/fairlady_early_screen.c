@@ -1,15 +1,17 @@
 /*
  * fairlady v20 ultra-early screen markers.
  *
- * This file is linked into xnu-12377.121.6 on BCM2837 and is deliberately
- * freestanding: fairlady_early_entry_c() runs from _start before the MMU and
- * before any kernel C runtime exists.  It paints the GOP framebuffer directly
+ * This file is linked into xnu-12377.121.6 for the OnePlus 15T (fairlady /
+ * SM8850) and is deliberately freestanding: fairlady_early_entry_c() runs from
+ * _start before the MMU and before any kernel C runtime exists.  It paints the
+ * GOP framebuffer directly
  * at its physical address (boot_args.Video.v_baseAddr, 0xFC300000 on the
  * OnePlus 15T) so a v20 photo can tell whether XNU executed _start, arm_init,
  * PE_init_platform, arm_vm_init, PE_init_iokit, and vc_fairlady_boot_logo.
  *
- * The code uses no divisions, no FP/SIMD, no external library calls, and is
- * built with -ffreestanding -fno-builtin -fno-stack-protector
+ * The code uses no FP/SIMD and no external library calls (constant /10 is
+ * lowered to arm64 udiv), and is built with -ffreestanding -fno-builtin
+ * -fno-stack-protector
  * -mgeneral-regs-only -fno-jump-tables by osfmk/conf/Makefile.arm64.
  */
 typedef unsigned char  f_u8;
@@ -248,7 +250,7 @@ static void screen_stage(f_u32 stage, const char *label, f_u32 color)
 }
 
 void
-fairlady_screen_stage(f_u32 stage, const char *label)
+fairlady_early_screen_stage(f_u32 stage, const char *label)
 {
 	f_u32 color = 0xFFFFFFFFU;
 	switch (stage) {
@@ -277,7 +279,7 @@ fairlady_screen_stage_kva(f_u64 base, f_u64 rowbytes, f_u32 width, f_u32 height,
 		g_screen_ready = 1U;
 		g_screen_kva = 1U;
 	}
-	fairlady_screen_stage(stage, label);
+	fairlady_early_screen_stage(stage, label);
 }
 
 /* Called from _start via fairlady_early_entry with x0 = boot_args PA. */
@@ -327,6 +329,10 @@ fairlady_early_entry_c(f_u64 boot_args_pa)
 	clear_screen(0xFF101820U);
 	fill_rect(0, 0, g_fb_width, 18U, 0xFFFFFF00U);
 	fill_rect(0, 30, g_fb_width, 8U, 0xFF00A0FFU);
+	/* Persistent swatch equivalent to the assembly magenta probe. */
+	if (g_fb_width > 148U) {
+		fill_rect(g_fb_width - 88U, 64U, 48U, 48U, 0xFFFF00FFU);
+	}
 	draw_text(40U, 64U, "FAIRLADY XNU V20", 6U, 0xFFFFFFFFU);
 	draw_text(40U, 196U, "ULTRA-EARLY SCREEN MARKER", 4U, 0xFF00FFFFU);
 	draw_text(40U, 300U, "BA=0X", 3U, 0xFFA0A0A0U);
@@ -347,14 +353,17 @@ fairlady_early_entry_c(f_u64 boot_args_pa)
 		}
 	}
 	screen_barrier();
-	fairlady_screen_stage(1U, "S1 START_ENTRY");
+	fairlady_early_screen_stage(1U, "S1 START_ENTRY");
 }
 
 /*
  * Ensure [fb_base, fb_base+size) is mapped in the TTBR0 V=P bootstrap table.
- * Existing valid mappings (normal memory or device) are left untouched; only
- * holes are filled with 2 MiB write-combining block descriptors.  Runs before
- * the MMU is enabled, with the early stack in place.
+ * Existing L2 entries covering the framebuffer are replaced with 2 MiB
+ * write-combining block descriptors: xnu's bootstrap map marks all of RAM as
+ * write-back, and leaving the GOP range cacheable would keep post-MMU stage
+ * markers in the D-cache instead of the scanout buffer.  Mappings outside the
+ * framebuffer are untouched.  Runs before the MMU is enabled, with the early
+ * stack in place.
  */
 f_u64
 fairlady_early_bootstrap_map(f_u64 l1_root, f_u64 free_ptr, f_u64 end_ptr)
@@ -393,18 +402,17 @@ fairlady_early_bootstrap_map(f_u64 l1_root, f_u64 free_ptr, f_u64 end_ptr)
 			*l1 = (l2_pa & 0x0000fffffffff000ULL) | 0x3ULL;
 			entry = *l1;
 		}
-		if ((entry & 3ULL) == 1ULL) {
-			/* Existing 1 GiB L1 block mapping already covers this block. */
+		if ((entry & 3ULL) != 3ULL) {
+			/* xnu's V=P bootstrap map uses L2 tables; leave an unexpected
+			 * 1 GiB block covering the whole kernel region intact. */
 			continue;
 		}
-		if ((entry & 3ULL) == 3ULL) {
+		{
 			f_u64 l2_pa = entry & 0x0000fffffffff000ULL;
 			f_u64 l2_index = (a >> 21) & 0x1FFULL;
 			volatile f_u64 *l2e = (volatile f_u64 *)(l2_pa + l2_index * 8ULL);
-			if (*l2e == 0ULL) {
-				*l2e = (a & 0x0000ffffffe00000ULL) |
-				    (1ULL << 54) | (1ULL << 53) | 0x605ULL;
-			}
+			*l2e = (a & 0x0000ffffffe00000ULL) |
+			    (1ULL << 54) | (1ULL << 53) | 0x605ULL;
 		}
 	}
 	screen_barrier();
