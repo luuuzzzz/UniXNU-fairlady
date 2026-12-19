@@ -6,6 +6,9 @@ CONFIG_XNU_SOURCE_PTHREAD=y
 # mockfs executable-root filesystem (requires ARMCPU + PTHREAD + archive builder below)
 # so a source-only kernel can pass vfs_mountroot with md0 during early diagnostics.
 CONFIG_XNU_SOURCE_MOCKFS=y
+# Source-only builds also omit the prelinked AppleMobileFileIntegrity kext;
+# the fairlady AMFI NULL guard patch keeps signed mockfs fixtures executable
+# without an OSEntitlements bridge (diagnostic only, never a formal kernel).
 CONFIG_XNU_ARM_DT_PLATFORM=y
 CONFIG_XNU_ARMCPU=y
 CONFIG_XNU_NATIVE_ARCH_TIMER=y

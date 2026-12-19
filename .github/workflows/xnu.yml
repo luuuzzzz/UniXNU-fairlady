@@ -141,6 +141,23 @@ jobs:
         run: |
           ./unixnu build kernel payload -j 3 2>&1 | tee out/fairlady/logs/actions-build.log
 
+      - name: Verify source-only AMFI guard
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          tree = Path(os.environ['UNIXNU_TREE'])
+          patch = tree / 'patches/xnu/zzzzzz-fairlady-amfi-null-guard.patch'
+          assert patch.is_file(), f'missing AMFI guard patch: {patch}'
+          patch_text = patch.read_text(encoding='utf-8')
+          assert 'if (amfi == NULL)' in patch_text, 'AMFI guard patch lacks amfi NULL check'
+          marker = 'CODE SIGNING: AMFI bridge absent, skipping entitlement acceleration'
+          assert marker in patch_text, 'AMFI guard patch lacks diagnostic marker'
+          kernel = Path('out/fairlady/kernel/kernel.macho').read_bytes()
+          assert marker.encode() in kernel, 'kernel.macho lacks source-only AMFI guard marker'
+          print('amfi: source-only NULL guard present in patch and kernel')
+          PY
+
       - name: Check the native panic argument path
         run: |
           python3 drivers/BootProgress/Test/panic-entry.py out/fairlady/tree/.cache/xnu-work \

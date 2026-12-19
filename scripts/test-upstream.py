@@ -53,6 +53,12 @@ class UpstreamTest(unittest.TestCase):
             self.assertIn(option, defconfig)
         self.assertIn('"build-mockfs-fixture.py"', board)
 
+    def test_source_only_amfi_guard_is_bundled(self):
+        bundle = (DEVICE / 'patches/unixnu-source-kernel.patch').read_text(encoding='utf-8')
+        self.assertIn('patches/xnu/zzzzzz-fairlady-amfi-null-guard.patch', bundle)
+        self.assertIn('if (amfi == NULL) {', bundle)
+        self.assertIn('CODE SIGNING: AMFI bridge absent, skipping entitlement acceleration', bundle)
+
 
 if __name__ == '__main__':
     unittest.main()

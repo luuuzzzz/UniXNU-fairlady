@@ -3502,3 +3502,105 @@ index 4a596c8..21b87ca 100644
      return false;
    }
    gRootDiagnostic.first = layout->userdataFirst;
+diff --git a/patches/xnu/zzzzzz-fairlady-amfi-null-guard.patch b/patches/xnu/zzzzzz-fairlady-amfi-null-guard.patch
+new file mode 100644
+index 0000000..e6211de
+--- /dev/null
++++ b/patches/xnu/zzzzzz-fairlady-amfi-null-guard.patch
+@@ -0,0 +1,96 @@
++diff --git a/bsd/kern/kern_cs.c b/bsd/kern/kern_cs.c
++index 3e62618..fe67e61 100644
++--- a/bsd/kern/kern_cs.c
+++++ b/bsd/kern/kern_cs.c
++@@ -510,7 +510,7 @@ csblob_invalidate_flags(struct cs_blob *csblob)
++ 		csblob->csb_flags = updated_flags;
++ 	}
++ 
++-	if (csblob->csb_entitlements != NULL) {
+++	if (csblob->csb_entitlements != NULL && amfi != NULL) {
++ 		amfi->OSEntitlements_invalidate(csblob->csb_entitlements);
++ 	}
++ 
++diff --git a/bsd/kern/ubc_subr.c b/bsd/kern/ubc_subr.c
++index 22c5bf1..1da853b 100644
++--- a/bsd/kern/ubc_subr.c
+++++ b/bsd/kern/ubc_subr.c
++@@ -3941,7 +3941,9 @@ cs_blob_cleanup(struct cs_blob *blob)
++ 		blob->csb_native4k_hash_count = 0;
++ 	}
++ 	if (blob->csb_entitlements != NULL) {
++-		amfi->OSEntitlements_invalidate(blob->csb_entitlements);
+++		if (amfi != NULL) {
+++			amfi->OSEntitlements_invalidate(blob->csb_entitlements);
+++		}
++ 		osobject_release(blob->csb_entitlements);
++ 		blob->csb_entitlements = NULL;
++ 	}
++@@ -4369,6 +4371,19 @@ accelerate_entitlement_queries(
++ {
++ 	kern_return_t ret = KERN_NOT_SUPPORTED;
++ 
+++	/*
+++	 * Source-only fairlady builds do not contain the prelinked
+++	 * AppleMobileFileIntegrity kext, so amfi_interface_register() is never
+++	 * called and amfi stays NULL.  There is no OSEntitlements object or
+++	 * monitor to accelerate in that configuration; leave the validated blob
+++	 * usable without an entitlement dictionary and let the normal
+++	 * csb_entitlements == NULL paths report no entitlements.
+++	 */
+++	if (amfi == NULL) {
+++		printf("CODE SIGNING: AMFI bridge absent, skipping entitlement acceleration\n");
+++		return 0;
+++	}
+++
++ #if CODE_SIGNING_MONITOR
++ 	CEQueryContext_t ce_ctx = NULL;
++ 	const char *signing_id = NULL;
++diff --git a/iokit/Kernel/IOUserClient.cpp b/iokit/Kernel/IOUserClient.cpp
++index 5d99754..546e3ed 100644
++--- a/iokit/Kernel/IOUserClient.cpp
+++++ b/iokit/Kernel/IOUserClient.cpp
++@@ -1555,6 +1555,9 @@ IOUserClient::copyClientEntitlement( task_t task,
++ 	if (task == kernel_task || entitlement == NULL) {
++ 		return NULL;
++ 	}
+++	if (amfi == NULL) {
+++		return NULL;
+++	}
++ 	proc_t proc = (proc_t)get_bsdtask_info(task);
++ 
++ 	kern_return_t ret = amfi->OSEntitlements.copyEntitlementAsOSObjectWithProc(
++diff --git a/iokit/bsddev/IOKitBSDInit.cpp b/iokit/bsddev/IOKitBSDInit.cpp
++index fcb58b1..6546b7a 100644
++--- a/iokit/bsddev/IOKitBSDInit.cpp
+++++ b/iokit/bsddev/IOKitBSDInit.cpp
++@@ -1595,6 +1595,9 @@ IOTaskHasStringEntitlement(task_t task, const char *entitlement, const char *val
++ 	if (task == kernel_task || entitlement == NULL || value == NULL) {
++ 		return false;
++ 	}
+++	if (amfi == NULL) {
+++		return false;
+++	}
++ 	proc_t proc = (proc_t)get_bsdtask_info(task);
++ 
++ 	kern_return_t ret = amfi->OSEntitlements.queryEntitlementStringWithProc(
++@@ -1626,6 +1629,9 @@ IOTaskHasEntitlement(task_t task, const char *entitlement)
++ 	if (task == kernel_task || entitlement == NULL) {
++ 		return false;
++ 	}
+++	if (amfi == NULL) {
+++		return false;
+++	}
++ 	proc_t proc = (proc_t)get_bsdtask_info(task);
++ 
++ 	kern_return_t ret = amfi->OSEntitlements.queryEntitlementBooleanWithProc(
++@@ -1659,6 +1665,9 @@ IOTaskGetEntitlement(task_t task, const char *entitlement)
++ 	if (task == kernel_task || entitlement == NULL) {
++ 		return NULL;
++ 	}
+++	if (amfi == NULL) {
+++		return NULL;
+++	}
++ 	proc_t proc = (proc_t)get_bsdtask_info(task);
++ 
++ 	kern_return_t ret = amfi->OSEntitlements.copyEntitlementAsOSObjectWithProc(
