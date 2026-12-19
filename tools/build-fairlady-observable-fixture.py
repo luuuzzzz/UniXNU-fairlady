@@ -56,9 +56,12 @@ def main():
     args = parser.parse_args()
 
     source_bytes = SOURCE.read_bytes()
-    for needle in (MARKER, CONSOLE_PATH):
+    # The assembly source spells the marker and path as assembler string
+    # literals (backslash sequences), while the linked image holds the
+    # evaluated bytes including the newline and NUL terminator.
+    for needle in (b'.ascii "V16-USERLAND-OK\\n"', b'.asciz "/dev/console"'):
         if needle not in source_bytes:
-            raise SystemExit(f'{SOURCE}: missing expected literal {needle!r}')
+            raise SystemExit(f'{SOURCE}: missing expected source literal {needle!r}')
     if len(MARKER) != 16:
         raise SystemExit(f'observable marker must be 16 bytes, got {len(MARKER)}')
 

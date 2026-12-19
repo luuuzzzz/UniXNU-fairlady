@@ -10,7 +10,8 @@
 
 .text
 .p2align 2
-.globl _start, _checkpoint
+.globl _start
+.globl _checkpoint
 _start:
     adrp x19, _results@PAGE
     add x19, x19, _results@PAGEOFF
@@ -60,7 +61,9 @@ _checkpoint:
 
 .data
 .p2align 3
-.globl _results, _console_path, _message
+.globl _results
+.globl _console_path
+.globl _message
 _results:
     .quad 0, 0, 0, 0, 0, 0
 _console_path:
