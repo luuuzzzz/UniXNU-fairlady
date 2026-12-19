@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Exercise isolated preparation and cache reuse against a local Git fixture."""
+import json
 import runpy
 import subprocess
 import tempfile
@@ -62,6 +63,7 @@ class UpstreamTest(unittest.TestCase):
         self.assertIn('com.apple.filesystems.apfs', board)
         self.assertIn('"build-arm-platform.py"', board)
         self.assertNotIn('build-mockfs-fixture.py', board)
+        self.assertNotIn('["ipsw"."sha256"]', board)
         self.assertNotIn('CONFIG_XNU_SOURCE_MOCKFS', defconfig)
 
     def test_amfi_null_guard_is_bundled(self):
@@ -91,6 +93,21 @@ class UpstreamTest(unittest.TestCase):
         for needle in ('KernelCache', '21H461', 'f18b4df865405f2a287b84977d7aca745e056d656d9fc9df1662970ce2969de7',
                        '044-76040-038.dmg', '044-76034-038.dmg', 'AMFI', 'trustcache'):
             self.assertIn(needle, manifest)
+
+    def test_display_and_touch_config_manifest(self):
+        config = json.loads((DEVICE / 'resources/fairlady-display-touch-config.json').read_text(encoding='utf-8'))
+        display = config['display']
+        self.assertIn('AA616_P_7_A0020', display['panel_node'])
+        self.assertEqual(display['panel']['width'], 1216)
+        self.assertEqual(display['panel']['height'], 2640)
+        self.assertEqual(display['panel']['panel_type'], 'dsi_cmd_mode')
+        self.assertEqual(len(display['timings']), 5)
+        touch = config['touch']
+        self.assertEqual(touch['chip_name'], 'synaptics-s3910')
+        self.assertEqual(touch['resolution'], [1216, 2640])
+        self.assertEqual(touch['compatible'], 'synaptics-tcm')
+        self.assertIn('do_not_enable_yet', display['config_draft']['fairlady_defconfig'])
+        self.assertIn('do_not_add_yet', touch['config_draft']['board_toml'])
 
 
 if __name__ == '__main__':

@@ -1,0 +1,267 @@
+{
+  "schema": 1,
+  "device": "fairlady",
+  "soc": "SM8850",
+  "source": {
+    "dtb": "uefi-overlay/Platforms/OnePlus/fairladyPkg/FdtBlob/kaanapali-oneplus-fairlady.dtb",
+    "dtb_sha256": "7c81fe7f93d67e5d470c346fd74611c1fb939feb6a4addc34dc249f01e736941",
+    "method": "fdtget queries run on 2026-12-19; no values inferred",
+    "android_cmdline_cross_check": "msm_drm.dsi_display0=qcom,mdss_dsi_panel_AA616_P_7_A0020_dsc_cmd:PanelID-0x009E0300:PanelSN-0x0E0C150021240A95:PcbVersion-0x28:; oplus_bsp_tp_custom.dsi_display0=mdss_dsi_panel_AA616_P_7_A0020_dsc_cmd:synaptics-s3910 touch_panel0=0:synaptics-s3910:tianma"
+  },
+  "display": {
+    "status": "configuration-extracted-from-dtb; adapter-archive-and-hardware-ui-not-yet-verified",
+    "panel_node": "/soc/qcom,mdss_mdp@9800000/qcom,mdss_dsi_panel_AA616_P_7_A0020_dsc_cmd",
+    "panel": {
+      "panel_name": "AA616 P 7 A0020 dsc cmd mode panel",
+      "vendor_name": "A0020",
+      "manufacture": "P_7",
+      "panel_type": "dsi_cmd_mode",
+      "bpp": 30,
+      "dsi_ctrl_num": 0,
+      "dsi_phy_num": 0,
+      "width": 1216,
+      "height": 2640,
+      "physical_width_mm_hex": "0x47",
+      "physical_height_mm_hex": "0x9d",
+      "reset_sequence": [
+        1,
+        2,
+        0,
+        5,
+        1,
+        25
+      ],
+      "reset_gpio": {
+        "phandle": "0x30",
+        "pin": "0xab",
+        "flags": "0"
+      },
+      "te_gpio": {
+        "phandle": "0x30",
+        "pin": "0x56",
+        "flags": "0"
+      },
+      "panel_gpio2": {
+        "phandle": "0x6f9",
+        "pin": 4,
+        "flags": "0"
+      },
+      "panel_reset_position": 2,
+      "power_on_sequence": [
+        "1",
+        "vddio",
+        "3",
+        "vdd",
+        "3",
+        "gpio2",
+        "3",
+        "vci",
+        "10"
+      ],
+      "power_off_sequence": [
+        "1",
+        "vci",
+        "3",
+        "vdd",
+        "3",
+        "gpio2",
+        "3",
+        "vddio",
+        "3"
+      ],
+      "backlight": {
+        "min_level": 1,
+        "max_level": 4094,
+        "brightness_max_level": 4094,
+        "normal_max_level": 3515,
+        "default_level": 1638
+      }
+    },
+    "compression": {
+      "mode": "dsc",
+      "dsc_version": "0x12",
+      "encoders": 2,
+      "slice_height": 20,
+      "slice_width": 608,
+      "slice_per_pkt": 2,
+      "bit_per_component": 10,
+      "bit_per_pixel": 8,
+      "lm_split": [
+        608,
+        608
+      ],
+      "block_prediction_enable": true
+    },
+    "timings": [
+      {
+        "node": "timing@sdc_fhd_165",
+        "refresh_hz": 165,
+        "width": 1216,
+        "height": 2640,
+        "h_front_porch": 44,
+        "h_back_porch": 16,
+        "h_pulse_width": 16,
+        "v_back_porch": 24,
+        "v_front_porch": 88,
+        "v_pulse_width": 2,
+        "clockrate_hz": 1370000000
+      },
+      {
+        "node": "timing@sdc_fhd_144",
+        "refresh_hz": 144,
+        "width": 1216,
+        "height": 2640,
+        "h_front_porch": 44,
+        "h_back_porch": 16,
+        "h_pulse_width": 16,
+        "v_back_porch": 24,
+        "v_front_porch": 88,
+        "v_pulse_width": 2,
+        "clockrate_hz": 1370000000
+      },
+      {
+        "node": "timing@sdc_fhd_120",
+        "refresh_hz": 120,
+        "width": 1216,
+        "height": 2640,
+        "h_front_porch": 44,
+        "h_back_porch": 16,
+        "h_pulse_width": 16,
+        "v_back_porch": 24,
+        "v_front_porch": 88,
+        "v_pulse_width": 2,
+        "clockrate_hz": 1107000000
+      },
+      {
+        "node": "timing@sdc_fhd_90",
+        "refresh_hz": 90,
+        "width": 1216,
+        "height": 2640,
+        "h_front_porch": 44,
+        "h_back_porch": 16,
+        "h_pulse_width": 16,
+        "v_back_porch": 24,
+        "v_front_porch": 88,
+        "v_pulse_width": 2,
+        "clockrate_hz": 1107000000
+      },
+      {
+        "node": "timing@sdc_fhd_60",
+        "refresh_hz": 60,
+        "width": 1216,
+        "height": 2640,
+        "h_front_porch": 44,
+        "h_back_porch": 16,
+        "h_pulse_width": 16,
+        "v_back_porch": 24,
+        "v_front_porch": 88,
+        "v_pulse_width": 2,
+        "clockrate_hz": 1107000000
+      }
+    ],
+    "framebuffer_facts": {
+      "uefi_fairlady_dsc": {
+        "width": 1216,
+        "height": 2640,
+        "color_depth_bits": 32,
+        "pitch_bytes": 4864,
+        "frame_bytes": 12840960
+      },
+      "display_reserved": "0xFC800000+0x02B00000 (from xbl_config; inherited MemoryMapLib entry)",
+      "rawfile_panel_xml_status": "firmware RAW.inc currently lists AD296/AA601/AC180 panel XMLs; AA616_P_7_A0020 is present in the merged DTB but not yet in Binaries/fairlady/RawFiles (fairlady-specific missing)."
+    },
+    "config_draft": {
+      "board_toml": {
+        "existing": "[bootimg].dtb = build/fairlady/fairlady.dtb (this board's merged DTB already carries the AA616 node); [payload].volume/title/timeout unchanged",
+        "do_not_add_yet": "no display kernel_args are added in v18 until the display adapter is ported and its boot args are verified"
+      },
+      "fairlady_defconfig": {
+        "already_set": [
+          "CONFIG_XNU_NATIVE_PAN=y"
+        ],
+        "do_not_enable_yet": [
+          "CONFIG_XNU_NATIVE_LEGACY_DISPLAY=y"
+        ],
+        "reason": "CONFIG_XNU_NATIVE_LEGACY_DISPLAY=y requires build/native-legacy-display/libNativeLegacyDisplay.late.a plus build-report.json and source hashes; the fork does not yet carry drivers/Display, LegacyABI.template.h or scripts/build-fairlady-display.py from UniXNU-infiniti."
+      }
+    },
+    "reused_from_reference": [
+      "panel node / timings already in fairlady DTB (no guessed values)",
+      "UniXNU upstream NativeMobileDisplay + GopFramebuffer/NativeLegacyDisplay design",
+      "UniXNU-infiniti drivers/Display/FairladyDisplay.cpp, scripts/build-fairlady-display.py, drivers/Display/README.md as the same-SoC adapter reference"
+    ],
+    "fairlady_specific_missing": [
+      "port drivers/Display sources + LegacyABI.template.h + scripts/build-fairlady-display.py from UniXNU-infiniti into this fork",
+      "generate a display reference prelink qualified against 21H461 (script requires XNU_DISPLAY_REFERENCE with matching candidate_sha256 and original IOMobileGraphicsFamily executable hash 2e044ee68c1650397e1435234ca6459206262e4c7ed709cb7131c6f664f9bd9b)",
+      "add the display archive recipe to board.toml [kernel].archives and a build-report/source-hash gate before enabling CONFIG_XNU_NATIVE_LEGACY_DISPLAY=y",
+      "supply AA616_P_7_A0020 panel XML to firmware RawFiles if the firmware path needs it; do not modify vendor PE32",
+      "real-device framebuffer/panel timing and UI-frame evidence; current proof is only UEFI GOP text/BootProgress on screen"
+    ]
+  },
+  "touch": {
+    "status": "okay",
+    "node": "/soc/synaptics@0",
+    "compatible": "synaptics-tcm",
+    "chip_name": "synaptics-s3910",
+    "resolution": [
+      1216,
+      2640
+    ],
+    "attached_bus": "0x74f",
+    "power_vddi_supply": "0x43f",
+    "power_vddi_volt_uv": [
+      1800000,
+      1800000
+    ],
+    "interrupt_parent": "0x30",
+    "interrupts": [
+      "0x9e",
+      "0x2008"
+    ],
+    "irq_gpio": {
+      "phandle": "0x30",
+      "pin": "0x9e",
+      "flags": "0x2008"
+    },
+    "pinctrl": {
+      "pinctrl-0": [
+        "0x74a",
+        "0x74b"
+      ],
+      "pinctrl-1": "0x74b",
+      "pinctrl-2": "0x74c",
+      "pinctrl-3": "0x74d",
+      "pinctrl-4": "0x74e",
+      "names": [
+        "default",
+        "ts_reset_active",
+        "ts_reset_idle",
+        "ts_avdd_on",
+        "ts_avdd_off"
+      ]
+    },
+    "spi_cs_active": "0",
+    "create_with_power_on_support": true,
+    "config_draft": {
+      "board_toml": {
+        "existing": "the fairlady DTB already describes the synaptics-s3910 node; no board.toml touch key exists upstream",
+        "do_not_add_yet": "do not add fairlady-touch=1 to [payload].kernel_args until the driver and its boot-arg parser are ported; there is no touch code in the current 21H461 prelink config"
+      },
+      "fairlady_defconfig": {
+        "do_not_enable_yet": "no touch Kconfig symbol exists in the current fork; adding one requires porting the driver/archive recipe and a source gate"
+      }
+    },
+    "reused_from_reference": [
+      "UniXNU-infiniti patches/run160/FairladyTouch.cpp, TouchPlatform.h, TouchStart.cpp",
+      "UniXNU-infiniti patches/run160/upstream/S3910.c, S3910.h, GeniSpi.c, GeniSpi.h",
+      "fairlady DTB node / Android cmdline cross-check (synaptics-s3910, tianma)"
+    ],
+    "fairlady_specific_missing": [
+      "port the fairlady touch driver sources into a fork driver/package and build archive",
+      "port/build the S3910 + GeniSpi protocol code; current fork only has the generic NativeGeniSpi submodule, not FairladyTouch",
+      "reference TouchStart waits for native_owner_data_stage==4 and fairlady_keys_stage==5; this fork does not have that owner-data/keys stack, so the start hook must be adapted without guessing",
+      "SPMI/vddi regulator (phandle 0x43f), reset/IRQ GPIO and pinctrl phandles need board-specific runtime bindings",
+      "add an explicit boot-arg/Kconfig and hardware coordinate test after the driver builds; no touch claim until real-device evidence"
+    ]
+  }
+}

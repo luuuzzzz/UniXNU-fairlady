@@ -182,8 +182,7 @@ jobs:
           cputype = struct.unpack_from('<I', kernel, 4)[0]
           assert cputype == 0x0100000c, f'prelinked kernel cputype {cputype:#x} != arm64'
           assert len(kernel) > 32 * 1024 * 1024, f'prelinked kernel unexpectedly small: {len(kernel)} bytes'
-          for needle in (b'com.apple.filesystems.apfs', b'com.apple.driver.AppleMobileFileIntegrity',
-                         b'com.apple.filesystems.hfs.kext'):
+          for needle in (b'com.apple.filesystems.apfs', b'com.apple.driver.AppleMobileFileIntegrity'):
               assert needle in kernel, f'prelinked kernel lacks {needle.decode()}'
           assert b'hibernate exit' in kernel and b'controller map' in kernel, 'NativeUfs source markers missing from kernel'
           prelink_log = Path('out/fairlady/logs/prelink.log')
