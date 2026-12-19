@@ -89,6 +89,10 @@
 "094-95851-092.dmg.aea.root_hash" = "67077b4653690245331834910906b93f7566eb3352ff6bad4f2cd066ed011e48"
 "DeviceTree.v57ap.im4p" = "912c9f38ce44fcf1e60727e1ae3a8ab0ee15675459c7e9ec606686c69109220a"
 
+"094-96558-090.dmg.aea" = "6f0a09d97dcb687987c4e16916270ec765ff1660fed9fe05fa6cb118da9c866c"
+
+"094-95851-092.dmg.aea" = "4b46576ee03e8b4353b443a1343f4851014172d978ae75128f5a1f2b654862d2"
+
 ["firmware"]
 "config" = "fairlady"
 "dsc" = "Platforms/OnePlus/fairladyPkg/fairlady.dsc"

@@ -122,11 +122,22 @@ def main() -> int:
         basename = item["path"].rsplit("/", 1)[-1]
         if basename in ipsw_pins:
             assert sha256 == ipsw_pins[basename], f"{item['component']}: board pin differs from resource SHA-256"
-        if item.get("status") == "verified-on-vm":
+        status = item.get("status", "")
+        raw384 = item.get("raw_sha384")
+        if status == "verified-on-vm":
             assert sha256 is not None, f"{item['component']}: verified without SHA-256"
+            assert raw384 == digest384, f"{item['component']}: raw_sha384 must equal manifest digest"
             verified += 1
-    assert verified >= 8, f"expected at least 8 verified IPSW resources, got {verified}"
-    print(f"PASS resource hashes: {verified} verified resources; {len(ipsw_pins)} board [ipsw.sha256] pins; SHA-384 vs SHA-256 kept distinct")
+        elif status == "verified-on-vm-aea-zip-crc":
+            assert sha256 is not None and item.get("extracted_bytes", 0) > 0
+            assert isinstance(raw384, str) and re.fullmatch(r"[0-9a-f]{96}", raw384)
+            assert raw384 != digest384, f"{item['component']}: raw AEA SHA-384 must be kept distinct from manifest Digest"
+            assert item.get("raw_sha384_matches_manifest") is False
+            assert item.get("zip_crc32_matches") is True
+            verified += 1
+    assert verified == 11, f"expected all 11 verified IPSW resources, got {verified}"
+    assert len(ipsw_pins) == 11, f"expected 11 board [ipsw.sha256] pins, got {len(ipsw_pins)}"
+    print(f"PASS resource hashes: {verified} verified resources (9 manifest SHA-384 + 2 AEA ZIP-CRC with manifest-vs-raw scope separated); {len(ipsw_pins)} board [ipsw.sha256] pins")
 
     assert board["board"]["os_profile"] == "ios-26.6.2-23G90", "board not on iOS 26.6.2 target"
     assert (board["ipsw"]["version"], board["ipsw"]["build"], board["ipsw"]["product"],

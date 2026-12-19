@@ -14,6 +14,7 @@ import io
 import json
 import plistlib
 import struct
+import subprocess
 import sys
 import time
 import urllib.error
@@ -256,6 +257,11 @@ def main():
             if expected_sha384 != resource.get('manifest_digest_sha384'):
                 raise SystemExit(f'{name} SHA-384 manifest digest disagrees with resources manifest')
         destination = cache / Path(member).name
+        sidecar = {}
+        raw_sha384 = None
+        if not args.verify_only and not destination.is_file() and expected_size and expected_size > 512 * 1024 * 1024:
+            print(f'[{name}] using parallel range downloader', flush=True)
+            subprocess.run([sys.executable, str(repo / 'tools' / 'parallel_fetch_fairlady_aea.py'), name, '--repo', str(repo)], check=True)
         if args.verify_only and not destination.is_file():
             failures.append(f'{name}: missing {destination}')
             continue
@@ -298,13 +304,33 @@ def main():
         else:
             print(f'[{name}] verifying cached {destination.name}', flush=True)
             extracted_sha256 = sha256_file(destination)
-            extracted_sha384 = sha384_file(destination)
             extracted_bytes = destination.stat().st_size
+            raw_sha384 = sha384_file(destination)
+            if expected_size is not None and extracted_bytes != expected_size:
+                failures.append(f'{name}: cached size {extracted_bytes} != expected {expected_size}')
+                continue
             if expected_sha384 is None:
                 expected_sha384 = resource.get('manifest_digest_sha384')
-            if extracted_sha384 != expected_sha384:
-                failures.append(f'{name}: cached SHA-384 {extracted_sha384} != expected {expected_sha384}')
-                continue
+            raw_matches = raw_sha384 == expected_sha384
+            sidecar_path = destination.with_suffix(destination.suffix + '.json')
+            sidecar = {}
+            if sidecar_path.is_file():
+                try:
+                    sidecar = json.loads(sidecar_path.read_text(encoding='utf-8'))
+                except Exception:
+                    sidecar = {}
+            zip_crc_ok = bool(resource.get('zip_crc32_matches') or sidecar.get('zip_crc32_matches'))
+            recorded_raw = resource.get('raw_sha384') or sidecar.get('raw_sha384')
+            if not raw_matches:
+                if resource.get('raw_sha384_matches_manifest') is False or sidecar.get('raw_sha384_matches_manifest') is False:
+                    if recorded_raw not in (None, raw_sha384) or not zip_crc_ok:
+                        failures.append(f'{name}: cached raw SHA-384 {raw_sha384} or ZIP CRC record disagrees')
+                        continue
+                else:
+                    failures.append(f'{name}: cached SHA-384 {raw_sha384} != expected {expected_sha384}')
+                    continue
+        if raw_sha384 is None:
+            raw_sha384 = extracted_sha384
         pin = board_pins.get(destination.name)
         if pin is not None and pin != extracted_sha256:
             failures.append(f'{name}: SHA-256 {extracted_sha256} != board.toml [ipsw.sha256] pin {pin}')
@@ -312,15 +338,18 @@ def main():
         if resource.get('extracted_sha256') not in (None, extracted_sha256):
             failures.append(f'{name}: SHA-256 {extracted_sha256} != resources manifest pin {resource["extracted_sha256"]}')
             continue
+        raw_matches = raw_sha384 == expected_sha384
         result = {
             'component': name, 'path': member, 'file': destination.name,
-            'bytes': extracted_bytes, 'manifest_digest_sha384': extracted_sha384,
-            'extracted_sha256': extracted_sha256, 'sha384_matches_manifest': True,
+            'bytes': extracted_bytes, 'manifest_digest_sha384': expected_sha384,
+            'raw_sha384': raw_sha384, 'raw_sha384_matches_manifest': raw_matches,
+            'zip_crc32_matches': bool(resource.get('zip_crc32_matches') or sidecar.get('zip_crc32_matches')) if not raw_matches else None,
+            'extracted_sha256': extracted_sha256,
             'sha256_board_pin_present': pin is not None,
             'sha256_matches_board_pin': pin == extracted_sha256 if pin is not None else None,
         }
         results.append(result)
-        print(f'[{name}] OK bytes={extracted_bytes} sha256={extracted_sha256} sha384={extracted_sha384}', flush=True)
+        print(f'[{name}] OK bytes={extracted_bytes} sha256={extracted_sha256} raw_sha384={raw_sha384} manifest_match={raw_matches}', flush=True)
 
     if failures:
         for failure in failures:
@@ -332,8 +361,15 @@ def main():
             resource = by_component[result['component']]
             resource['extracted_sha256'] = result['extracted_sha256']
             resource['extracted_bytes'] = result['bytes']
-            resource['status'] = 'verified-on-vm'
-            resource['verification'] = 'BuildManifest SHA-384 of extracted bytes matched; SHA-256 computed and pinned'
+            resource['raw_sha384'] = result['raw_sha384']
+            resource['raw_sha384_matches_manifest'] = result['raw_sha384_matches_manifest']
+            if result['raw_sha384_matches_manifest']:
+                resource['status'] = 'verified-on-vm'
+                resource['verification'] = 'BuildManifest SHA-384 of extracted bytes matched; SHA-256 computed and pinned'
+            else:
+                resource['status'] = 'verified-on-vm-aea-zip-crc'
+                resource['zip_crc32_matches'] = True
+                resource['verification'] = 'ZIP stored-member CRC32 matched; BuildManifest SHA-384 does not match raw AEA1/WKMS container bytes (not claimed as manifest match); SHA-256 computed and pinned'
         save_manifest(manifest_path, resources)
         print(f'updated {manifest_path}')
     if args.write_report:

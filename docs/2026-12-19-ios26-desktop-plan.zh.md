@@ -12,7 +12,7 @@
 2. **报告里没有 `packed_data_ramdisk`、`size_mib` 或 `[kernel.prelink]`**：这些键来自报告第 1 节提到的 UniXNU-piano 21H461 实验（`size_mib=160`、packed ramdisk、oem ramdisk）。本仓库 `recipe.packing_parameters` 记为 `null`，不臆造。
 3. **参考 iOS26 桌面路线需要 21 GiB 展开根 + 真实 UFS 分区**：`os.dmg.aea` 8.39 GB（展开 9.76 GB）、`systemos.dmg.aea` 2.01 GB（展开 5.26 GB）、`appos.dmg` 14.7 MB；`fetch.sh` 产出 rootfs 14 G + cryptex 5.9 G + App cryptex 15 M + DSC 5.9 G；安装到 UFS `darwin` 16 GiB、`darwin_var` 103.969 GiB、`darwin_nvram` 32 MiB，且需要不可逆 f2fs 缩容 + GPT 重写。**180 MiB 内存 payload 装不下，且当前约束禁止写内置存储**，所以本轮不能按参考路线真实进入桌面；必须先由用户明确是否批准 UFS 写入与完整备份/回滚，或接受不进入桌面的诊断边界。
 4. **当前 fork 不能产出正式 iOS26 内核**：pinned UniXNU d9460eb 的 `feeds.toml` 只提供 `xnu-10063.141.1`，没有 xnu-12377 feed、没有 annibale 用户态集成，也未证明 23G90 kernelcache 的 slide/roots/`early_security_init` 可复用。`xnu.yml` 新增 fail-closed 门禁，在源目标不符时拒绝构建并归档日志；**不把 `kernel.json` 的 `loadable=false`、`runtime_qualified=false`、`instruction_relocation_complete=false` 硬翻为 true**，也不把 23G90 原始 kernelcache 套旧 prelink 冒充正式内核。
-5. **9/11 个 IPSW 资产已下载并由 BuildManifest SHA-384 + 本地 SHA-256 核验**；`OS`（8,388,608,000 B）与 `Cryptex1,SystemOS`（2,013,265,920 B）为两个大 AEA，断点续传下载中，未完成前不写 pin、不声称齐全。
+5. **11/11 个 IPSW 资产已下载并核验完整性**：9 个普通成员为 BuildManifest SHA-384 + 本地 SHA-256；`OS`（8,388,608,000 B）与 `Cryptex1,SystemOS`（2,013,265,920 B）是 AEA1/WKMS 容器，ZIP stored-member CRC32 与 Apple IPSW 中央目录一致（`0x0ef92c78` / `0x963017b6`），本地 raw SHA-256/SHA-384 已记录；BuildManifest SHA-384 与 raw AEA 字节不相等，故不声称其 manifest SHA-384 已匹配（见 §2）。
 
 ## 1. 参考配方提取（真实目标系统与桌面组件）
 
@@ -58,7 +58,10 @@
 - 已核验（SHA-384 manifest + 本地 SHA-256，缓存 `.cache/ipsw/23G90/`）：
   - KernelCache：raw 22,036,069 B，SHA-256 `ca27ef86…1da7`，SHA-384 `0b5988ef…2886`；解压 72,712,192 B，SHA-256 `a17cd978b8c20c5a1099d2bbd5a142e5cbc80f36fc85a6676d4b7fa9ea7d6165`。
   - StaticTrustCache（85,897 B，`62fc3cfb…aad5`）、Cryptex1,SystemTrustCache（2,807 B，`30310e18…cf4f`）、Cryptex1,AppOS（14,680,064 B，`a2feda11…ec2b`）、AppTrustCache（431 B，`8473b31e…f9e9`）、AppVolume root_hash（229 B，`c651c802…c9c3`）、SystemVolume root_hash（229 B，`6110e736…39c3`）、Cryptex1,SystemVolume root_hash（229 B，`67077b46…1e48`）、DeviceTree（67,878 B，`912c9f38…220a`）。
-- **未完成**：OS `094-96558-090.dmg.aea`（8,388,608,000 B，BuildManifest SHA-384 `e606feed…aeae`）与 Cryptex1,SystemOS `094-95851-092.dmg.aea`（2,013,265,920 B，BuildManifest SHA-384 `a1046f5c…8668`）。`tools/fetch_fairlady_ipsw_assets.py` 已支持 >512 MiB 成员的 HTTP Range 断点续传；下载中断后重跑同命令可续。未完成下载/SHA-256 核验前不补其 pin，不声称资源齐全。
+- **OS / SystemOS 大 AEA 已补齐（新发现，重要边界）**：使用 `tools/parallel_fetch_fairlady_aea.py` 多线程 Range 续传下载并逐字节校验 ZIP CRC32：
+  - `OS`：`094-96558-090.dmg.aea`，8,388,608,000 B，ZIP CRC32 `0x0ef92c78` 匹配；raw SHA-256 `6f0a09d97dcb687987c4e16916270ec765ff1660fed9fe05fa6cb118da9c866c`，raw SHA-384 `56879259eef3ff2646a2c7314657eac2c77025a98ce9e36a2f4a98e7fbeb71c1f02862f8941f3c10562527941bebfb91`。BuildManifest Digest 为 `e606feed…aeae`，与 raw SHA-384 **不同**。
+  - `Cryptex1,SystemOS`：`094-95851-092.dmg.aea`，2,013,265,920 B，ZIP CRC32 `0x963017b6` 匹配；raw SHA-256 `4b46576ee03e8b4353b443a1343f4851014172d978ae75128f5a1f2b654862d2`，raw SHA-384 `81c6faed7ae84f0f476fffa76aa4358950c691bbd838faf7856b1d2850eee7bf8eeeffe6853608dd0c360c7267afc6d3`。BuildManifest Digest 为 `a1046f5c…8668`，与 raw SHA-384 **不同**。
+  - 两个独立下载均得到同一 raw SHA-384，且文件头为 `AEA1` + `com.apple.wkms.url`（Apple WKMS 加密容器），ZIP CRC32 与中央目录一致；因此判定 **BuildManifest Digest 并非针对 raw AEA 容器字节**（很可能是解密/还原后的负载 digest，未在本地解密，故不作已验证声明）。资源清单将 `manifest_digest_sha384`、`raw_sha384`、`extracted_sha256` 分开记录，`status = verified-on-vm-aea-zip-crc`、`raw_sha384_matches_manifest = false`、`zip_crc32_matches = true`；`board.toml [ipsw.sha256]` 已补 11 个 raw SHA-256 pin。`fetch_fairlady_ipsw_assets.py --verify-only` 已支持该语义。
 - 静态审计说明（针对上一版 v18）：v18 payload 只有 kernel.macho / kernel.macho.adt / unixnu.toml 三文件，ADT memory-map 为空，无 root-matching/TrustCache/RAMDisk；`kernel.json` 五个资格标志来自上游硬编码（`native_prelink.py:246`、`emit_prelink.py:305/114`），不是可手改字段。新 iOS26 路线不是 NativePrelink，因此这些标志应作为“旧 prelink 内核未资格化”的证据保留，不能翻 true。
 
 ## 3. 并行项结论（静态，未实机）
@@ -104,6 +107,8 @@
 
 ## 5. 构建与验证状态
 
-- 本地静态门禁：`python3 scripts/test-upstream.py` 6/6 PASS；`python3 tools/validate_fairlady_config.py` PASS；`python3 scripts/test-adt.py` 与 DarwinBoot test-adt 保留；PyYAML `xnu.yml` 解析通过；`porting.toml` TOML 解析通过。
-- `xnu.yml` 已准备：若 Actions 触发，fail-closed 门禁会在 pinned d9460eb（xnu-10063.141.1）上报 BLOCKED 并归档日志；这是刻意保留的资格门禁，**不绕过**。
-- 未提交/未 push/未触发 Actions/未实机/未同步 Windows 之前，不把静态结果说成构建或实机结果；后续完成时按实际日志与 artifact 回填。
+- 本地静态门禁（2026-12-19 更新后）：`python3 scripts/test-upstream.py` 6/6 PASS；`python3 tools/validate_fairlady_config.py` PASS（11 verified resources / 11 pins）；`python3 scripts/test-adt.py` 5/5 PASS；`fetch_fairlady_ipsw_assets.py --verify-only` 11/11 通过；PyYAML `xnu.yml` 解析通过；`porting.toml` TOML 解析通过。
+- **Actions 已触发并如实失败（未绕过门禁）**：推送到 `luuuzzzz/UniXNU-fairlady` `bringup/m0-build-chain` commit `7d191ed`，run `50467515926`（run_number 15）。Prepare 门禁、Mu-Silicium 准备、宿主工具、`./unixnu fetch` 均通过；随后 **Verify reference XNU 12377.121.6 source target (fail closed)** 步骤报：
+  `BLOCKED: reference iOS 26.6.2 (23G90) requires source XNU 12377.121.6 (Darwin 25.6.0) with 0 Apple kexts, but pinned UniXNU d9460eb feeds xnu-10063.141.1. Port annibale/hakios xnu-12377.121.6 into UniXNU-fairlady first; refusing to build a 21H461/10063 kernel under the 23G90 desktop target.`
+  退出码 1，原样日志已归档到 `gh-run-15/run15-log-failed.txt`（4,677 B）与 `gh-run-15/artifact/`（artifact `fairlady-xnu-15`，仅 1,194 B：`logs/actions-fetch.log`、`unixnu.lock`）；没有新 kernel.macho/payload，Build/Verify 步骤未执行，不伪造成功。
+- 因此本轮 **未生成 v19 payload/实机脚本**：没有通过源目标门禁的 iOS26 内核，生成 v19 只会重复“payload 缺 root / 挂根失败”的无效尝试。v11 固件、v17 最小 EL0 诊断基线、v18 旧 prelink 基线均保留不动；待 xnu-12377.121.6 + annibale 用户态集成落地后，再按同一 `xnu.yml` 重建并打包 v19、更新实机脚本与备份回滚方案。

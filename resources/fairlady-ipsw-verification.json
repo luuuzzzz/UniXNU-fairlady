@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "verified_at": "2026-12-19T08:48:45Z",
+  "verified_at": "2026-12-19T09:13:58Z",
   "ipsw": {
     "url": "https://updates.cdn-apple.com/2026SummerFCS/c2f9fa07-0acc-4038-99f4-d7a4b1ac9c06/iPhone18,3_26.6.2_23G90_Restore.ipsw",
     "version": "26.6.2",
@@ -21,10 +21,38 @@
       "file": "kernelcache.release.v57",
       "bytes": 22036069,
       "manifest_digest_sha384": "0b5988ef0e2042b45b07114b2d3ea9309e4b0aa8045ba917c5d4914f242dddc2bc86232bd4b16e2420e5684292042886",
+      "raw_sha384": "0b5988ef0e2042b45b07114b2d3ea9309e4b0aa8045ba917c5d4914f242dddc2bc86232bd4b16e2420e5684292042886",
+      "raw_sha384_matches_manifest": true,
+      "zip_crc32_matches": null,
       "extracted_sha256": "ca27ef86c6153f2dc1639fbdb7713ae3fef66b90f8466ac73fa4f6c6a4ce1da7",
-      "sha384_matches_manifest": true,
       "sha256_board_pin_present": true,
       "sha256_matches_board_pin": true
+    },
+    {
+      "component": "OS",
+      "path": "094-96558-090.dmg.aea",
+      "file": "094-96558-090.dmg.aea",
+      "bytes": 8388608000,
+      "manifest_digest_sha384": "e606feed815c06ce7c14648f640107f035d7c6b35b5b7b2ad309f3652a9deae20466c18057fcb29bea8b61afd2b72b08",
+      "raw_sha384": "56879259eef3ff2646a2c7314657eac2c77025a98ce9e36a2f4a98e7fbeb71c1f02862f8941f3c10562527941bebfb91",
+      "raw_sha384_matches_manifest": false,
+      "zip_crc32_matches": true,
+      "extracted_sha256": "6f0a09d97dcb687987c4e16916270ec765ff1660fed9fe05fa6cb118da9c866c",
+      "sha256_board_pin_present": false,
+      "sha256_matches_board_pin": null
+    },
+    {
+      "component": "Cryptex1,SystemOS",
+      "path": "094-95851-092.dmg.aea",
+      "file": "094-95851-092.dmg.aea",
+      "bytes": 2013265920,
+      "manifest_digest_sha384": "a1046f5c886b812f62ae1331ba16fc87bc2a393ad400fa819a86bd6aa35c30058990037480b803c9032ebfe135578668",
+      "raw_sha384": "81c6faed7ae84f0f476fffa76aa4358950c691bbd838faf7856b1d2850eee7bf8eeeffe6853608dd0c360c7267afc6d3",
+      "raw_sha384_matches_manifest": false,
+      "zip_crc32_matches": true,
+      "extracted_sha256": "4b46576ee03e8b4353b443a1343f4851014172d978ae75128f5a1f2b654862d2",
+      "sha256_board_pin_present": false,
+      "sha256_matches_board_pin": null
     },
     {
       "component": "StaticTrustCache",
@@ -32,10 +60,12 @@
       "file": "094-96558-090.dmg.aea.trustcache",
       "bytes": 85897,
       "manifest_digest_sha384": "4f8b5538b2f6d842149d3599441daf8befc1c4637fa6a3755b51eeca11411e70ffa411f9996706e08be8183c75b3d3f2",
+      "raw_sha384": "4f8b5538b2f6d842149d3599441daf8befc1c4637fa6a3755b51eeca11411e70ffa411f9996706e08be8183c75b3d3f2",
+      "raw_sha384_matches_manifest": true,
+      "zip_crc32_matches": null,
       "extracted_sha256": "62fc3cfbe8fb4f9f6d98a52d878addbd6213ab47845d09b44552b0bca457aad5",
-      "sha384_matches_manifest": true,
-      "sha256_board_pin_present": false,
-      "sha256_matches_board_pin": null
+      "sha256_board_pin_present": true,
+      "sha256_matches_board_pin": true
     },
     {
       "component": "Cryptex1,SystemTrustCache",
@@ -43,10 +73,12 @@
       "file": "094-95851-092.dmg.aea.trustcache",
       "bytes": 2807,
       "manifest_digest_sha384": "da245372910972ac31a66e5799426394f8f33c79eb91fa10294d84cc23b24b9eef072194d72c3d581c8848bdc7e5c693",
+      "raw_sha384": "da245372910972ac31a66e5799426394f8f33c79eb91fa10294d84cc23b24b9eef072194d72c3d581c8848bdc7e5c693",
+      "raw_sha384_matches_manifest": true,
+      "zip_crc32_matches": null,
       "extracted_sha256": "30310e1871ee9e625f7f9da5ef1f6529470318466215c590c2c2aefcf695cf4f",
-      "sha384_matches_manifest": true,
-      "sha256_board_pin_present": false,
-      "sha256_matches_board_pin": null
+      "sha256_board_pin_present": true,
+      "sha256_matches_board_pin": true
     },
     {
       "component": "Cryptex1,AppOS",
@@ -54,10 +86,12 @@
       "file": "094-96441-094.dmg",
       "bytes": 14680064,
       "manifest_digest_sha384": "fe6b1416d2c0472a81b645910f4aa60f59c8cd11258e7e661727ad13b6badf356fab4529d8647173e4133ee1e2f93328",
+      "raw_sha384": "fe6b1416d2c0472a81b645910f4aa60f59c8cd11258e7e661727ad13b6badf356fab4529d8647173e4133ee1e2f93328",
+      "raw_sha384_matches_manifest": true,
+      "zip_crc32_matches": null,
       "extracted_sha256": "a2feda1141c5ee58eb0fd75660b95a3ba69b52c95f2ecf2eaa2dc4a14bf7ec2b",
-      "sha384_matches_manifest": true,
-      "sha256_board_pin_present": false,
-      "sha256_matches_board_pin": null
+      "sha256_board_pin_present": true,
+      "sha256_matches_board_pin": true
     },
     {
       "component": "Cryptex1,AppTrustCache",
@@ -65,10 +99,12 @@
       "file": "094-96441-094.dmg.trustcache",
       "bytes": 431,
       "manifest_digest_sha384": "adacfd331e39f87f325f4ce23033f74ea79ede8b398d07a768e93a5800cdbacac2d0983a18c8a964beff3574ca298884",
+      "raw_sha384": "adacfd331e39f87f325f4ce23033f74ea79ede8b398d07a768e93a5800cdbacac2d0983a18c8a964beff3574ca298884",
+      "raw_sha384_matches_manifest": true,
+      "zip_crc32_matches": null,
       "extracted_sha256": "8473b31e648ff0582e941432c1b43f0ea3d1754e9d5b4951601d050c0141f9e9",
-      "sha384_matches_manifest": true,
-      "sha256_board_pin_present": false,
-      "sha256_matches_board_pin": null
+      "sha256_board_pin_present": true,
+      "sha256_matches_board_pin": true
     },
     {
       "component": "Cryptex1,AppVolume",
@@ -76,10 +112,12 @@
       "file": "094-96441-094.dmg.root_hash",
       "bytes": 229,
       "manifest_digest_sha384": "94a7f1689e115c4e39e0ad406d0f9809da1e9f271e577ca849fa20403e72dc57775a4494822aafdc35dea51a74f5d0d7",
+      "raw_sha384": "94a7f1689e115c4e39e0ad406d0f9809da1e9f271e577ca849fa20403e72dc57775a4494822aafdc35dea51a74f5d0d7",
+      "raw_sha384_matches_manifest": true,
+      "zip_crc32_matches": null,
       "extracted_sha256": "c651c802ab8321f631f72b87fada7c4e1744b9e02245d61c315db897fc1039c3",
-      "sha384_matches_manifest": true,
-      "sha256_board_pin_present": false,
-      "sha256_matches_board_pin": null
+      "sha256_board_pin_present": true,
+      "sha256_matches_board_pin": true
     },
     {
       "component": "SystemVolume",
@@ -87,10 +125,12 @@
       "file": "094-96558-090.dmg.aea.root_hash",
       "bytes": 229,
       "manifest_digest_sha384": "4f46a8b6ee19630dffd6378d699f53943846c9ee2826725183af33d82accf87a3073579a3e02c2a832582c2c9cc3a665",
+      "raw_sha384": "4f46a8b6ee19630dffd6378d699f53943846c9ee2826725183af33d82accf87a3073579a3e02c2a832582c2c9cc3a665",
+      "raw_sha384_matches_manifest": true,
+      "zip_crc32_matches": null,
       "extracted_sha256": "6110e7365c2f6bf73fed9999ddcdc37a0724609d0a787794ae4193fd1e43da39",
-      "sha384_matches_manifest": true,
-      "sha256_board_pin_present": false,
-      "sha256_matches_board_pin": null
+      "sha256_board_pin_present": true,
+      "sha256_matches_board_pin": true
     },
     {
       "component": "Cryptex1,SystemVolume",
@@ -98,10 +138,12 @@
       "file": "094-95851-092.dmg.aea.root_hash",
       "bytes": 229,
       "manifest_digest_sha384": "1e1b8bb645c36af73e108c9c37238b8085f9bd1e80bd27aea334b50a9d8f733cf2f494d107addc07ded4a0ff29828769",
+      "raw_sha384": "1e1b8bb645c36af73e108c9c37238b8085f9bd1e80bd27aea334b50a9d8f733cf2f494d107addc07ded4a0ff29828769",
+      "raw_sha384_matches_manifest": true,
+      "zip_crc32_matches": null,
       "extracted_sha256": "67077b4653690245331834910906b93f7566eb3352ff6bad4f2cd066ed011e48",
-      "sha384_matches_manifest": true,
-      "sha256_board_pin_present": false,
-      "sha256_matches_board_pin": null
+      "sha256_board_pin_present": true,
+      "sha256_matches_board_pin": true
     },
     {
       "component": "DeviceTree",
@@ -109,10 +151,12 @@
       "file": "DeviceTree.v57ap.im4p",
       "bytes": 67878,
       "manifest_digest_sha384": "8a2b1e31d4e34184e6954c80bad7a2aa7c719531ab7da11a05cad7121d8810eee3b8c375a1f27497102534d3deab5d1f",
+      "raw_sha384": "8a2b1e31d4e34184e6954c80bad7a2aa7c719531ab7da11a05cad7121d8810eee3b8c375a1f27497102534d3deab5d1f",
+      "raw_sha384_matches_manifest": true,
+      "zip_crc32_matches": null,
       "extracted_sha256": "912c9f38ce44fcf1e60727e1ae3a8ab0ee15675459c7e9ec606686c69109220a",
-      "sha384_matches_manifest": true,
-      "sha256_board_pin_present": false,
-      "sha256_matches_board_pin": null
+      "sha256_board_pin_present": true,
+      "sha256_matches_board_pin": true
     }
   ]
 }

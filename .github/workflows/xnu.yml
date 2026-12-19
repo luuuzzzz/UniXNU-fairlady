@@ -91,13 +91,18 @@ jobs:
           assert recipe['prelink']['native_apple_kext_prelink'] is False
           assert recipe['packing_parameters']['packed_data_ramdisk'] is None and recipe['packing_parameters']['size_mib'] is None
           by_component = {item['component']: item for item in manifest['resources']}
-          verified = [i for i in manifest['resources'] if i.get('status') == 'verified-on-vm' and i.get('extracted_sha256')]
-          assert len(verified) >= 8, f'expected >=8 verified 23G90 resources, got {len(verified)}'
+          verified = [i for i in manifest['resources'] if str(i.get('status', '')).startswith('verified-on-vm') and i.get('extracted_sha256')]
+          assert len(verified) == 11, f'expected all 11 verified 23G90 resources, got {len(verified)}'
           for item in manifest['resources']:
               assert len(item['manifest_digest_sha384']) == 96
-              if item.get('extracted_sha256'):
-                  assert len(item['extracted_sha256']) == 64
-                  assert item['manifest_digest_sha384'] != item['extracted_sha256']
+              assert len(item['extracted_sha256']) == 64
+              assert len(item['raw_sha384']) == 96
+              assert item['manifest_digest_sha384'] != item['extracted_sha256']
+              if item['status'] == 'verified-on-vm-aea-zip-crc':
+                  assert item['raw_sha384_matches_manifest'] is False and item['zip_crc32_matches'] is True
+                  assert item['raw_sha384'] != item['manifest_digest_sha384']
+              else:
+                  assert item['raw_sha384'] == item['manifest_digest_sha384']
           for filename, pin in board['ipsw']['sha256'].items():
               assert len(pin) == 64, f'ipsw.sha256[{filename}] is not SHA-256'
           assert by_component['KernelCache']['decompressed_sha256'] == 'a17cd978b8c20c5a1099d2bbd5a142e5cbc80f36fc85a6676d4b7fa9ea7d6165'
@@ -208,8 +213,9 @@ jobs:
           assert recipe['prelink']['native_apple_kext_prelink'] is False
           for item in manifest['resources']:
               assert len(item['manifest_digest_sha384']) == 96, f'{item["component"]} manifest digest is not SHA-384 hex'
-              if item.get('extracted_sha256') is not None:
-                  assert len(item['extracted_sha256']) == 64
+              assert len(item['extracted_sha256']) == 64 and len(item['raw_sha384']) == 96
+              if item['status'] == 'verified-on-vm-aea-zip-crc':
+                  assert item['raw_sha384'] != item['manifest_digest_sha384'] and item['zip_crc32_matches'] is True
           assert 'sha256' not in board['ipsw'] or all(len(v) == 64 for v in board['ipsw']['sha256'].values())
           kernel = Path('out/fairlady/kernel/kernel.macho').read_bytes()
           assert kernel[:4] == b'\xcf\xfa\xed\xfe', 'kernel is not a thin 64-bit Mach-O'
