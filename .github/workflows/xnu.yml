@@ -187,7 +187,7 @@ jobs:
           assert b'hibernate exit' in kernel and b'controller map' in kernel, 'NativeUfs source markers missing from kernel'
           prelink_log = Path('out/fairlady/logs/prelink.log')
           assert prelink_log.is_file(), 'prelink.log missing'
-          print(f'v18 prelink: kernel={len(kernel)} bytes cputype={cputype:#x}, APFS/AMFI/HFS+ and NativeUfs markers present; userland manifest pins agree')
+          print(f'v18 prelink: kernel={len(kernel)} bytes cputype={cputype:#x}, APFS/AMFI and NativeUfs markers present; userland manifest pins agree')
           PY
 
       - name: Check the native panic argument path

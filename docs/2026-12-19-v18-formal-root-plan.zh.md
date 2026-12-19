@@ -20,7 +20,7 @@
 | Data 卷 | K90 §3：Data 种子是独立 APFS 容器（参考 70 MiB，含 `/private/var` 目录树）；UniXNU 支持 dense `RAMDisk` 或 packed `PackedRAMDisk` + `--data-ramdisk` | 当前 `[payload]` 无 `data_ramdisk`，`[payload.adt]` 无 `packed_data_ramdisk` / `root_match_volume_uuid`；`kernel_args` 仍是 `-v serial=0 debug=0x14e cpus=1 kt_fixed_zones=240 -no_slto_panic` | 复用 UniXNU Data seed / `NativeRamBlock` 机制；fairlady 专属：生成/核对 Data seed UUID、APFS 树与 `--data-ramdisk` 接线，当前未做 |
 | trustcache | K90 §2：dyld 共享缓存与签名/AMFI 路径要求 trust cache；UniXNU payload 支持 `trustcache.bundle` sidecar + ADT `TrustCache` 槽 | 仅从 BuildManifest 记录 `StaticTrustCache` / `Cryptex1,SystemTrustCache` 的 SHA-384 Digest；尚未下载/转换 bundle；`kernel_args` 未加 `amfi_get_out_of_my_way` | 复用 UniXNU trustcache bundle 格式；fairlady 专属：下载原始 trustcache、按工具生成 bundle、核对 SHA-256 后再安装 |
 | userland / launchd | K90 §2：launchd 存活、核心守护进程、SpringBoard 是后续阶段；参考文档的 21H461 线与 iOS 26 线均依赖完整 Apple 用户态/共享缓存 | v17 仅验证 mockfs 下裸 `exit(22)` EL0 探针；v18 无 mockfs fixture，不含 launchd/dyld 用户态 | 复用参考报告的分阶段验收口径；fairlady 专属：完整用户态镜像资源、rootfs 校验与实机证据，全部尚未完成 |
-| 构建/门禁 | pinned UniXNU：`./unixnu fetch ...`、`./unixnu build kernel payload`；保留 `test-upstream.py`、ADT 测试、panel/panic gate | `.github/workflows/xnu.yml` 已改为 full prelink 构建与验证；保留 `scripts/fetch-fairlady-binaries.py --verify`、`test-upstream.py`、`test-adt.py`、panic-entry 检查，不绕过 | 复用 UniXNU 构建/验证链；fairlady 专属：本 fork workflow 的 verification 段（检查 NativeUfs 补丁、APFS/AMFI/HFS+ 字符串、manifest 身份） |
+| 构建/门禁 | pinned UniXNU：`./unixnu fetch ...`、`./unixnu build kernel payload`；保留 `test-upstream.py`、ADT 测试、panel/panic gate | `.github/workflows/xnu.yml` 已改为 full prelink 构建与验证；保留 `scripts/fetch-fairlady-binaries.py --verify`、`test-upstream.py`、`test-adt.py`、panic-entry 检查，不绕过 | 复用 UniXNU 构建/验证链；fairlady 专属：本 fork workflow 的 verification 段（检查 NativeUfs 补丁、APFS/AMFI 字符串、manifest 身份） |
 
 ## 2. `board.toml` 修改草案（已落地，可审阅）
 
@@ -213,7 +213,11 @@ IPSW 身份已核对：总大小 6,835,124,840 B；`ProductVersion=17.7.11`、`B
 
 ## 10. v18 构建与后续门禁
 
-- 提交：`379247ff6a53b14ba8919b6221322711a294c86e`（`fairlady v18: full prelinked config, NativeUfs board patches, userland manifest`），已转推 `fork/bringup/m0-build-chain`。
-- Actions：workflow `xnu.yml` run 待回填（`gh run view` 结果、artifact 名称、kernel.macho/payload 大小与 SHA-256、失败日志归档路径）。
-- 保留门禁：`test-upstream.py` 5/5 本地通过；fresh `./unixnu --prepare` rc=0；`fetch-fairlady-binaries.py --verify`、ADT 测试、panic-entry 检查在 workflow 中保留，不跳过。
-- 未实机前不推断：本轮未对真机执行任何 fastboot/flash/UFS 操作；v17 的 EL0 结论仍只对应 mockfs 最小探针，v18 只构建完整配置内核，不声称挂载 APFS 或进入 launchd。
+- 提交：`379247ff6a53b14ba8919b6221322711a294c86e`（配置/补丁/manifest）与 `e7a9c067ff645ac20ace2dc920abbe3e96d70d8b`（文档/显示触控清单/收紧门禁），均已推到 `fork/bringup/m0-build-chain`。
+- Actions 结果：workflow `xnu.yml` run `50462017859`（commit `e7a9c06`）**success**，artifact `fairlady-xnu-14`（id 17300440013，zip 24,496,917 B），已下载到 `gh-run-14/` 并打包 `v18/`。
+  - `kernel.macho`：54,079,488 B，SHA-256 `4028470da5b4f4c74746c306ed4b61a77e265cd6b9f9ec08bbd400c75dc39703`；report：30 个组件 + 1 codeless、7 个 kernel interfaces、69,294 bindings、119 extents、260,779 pc-relative encodings preserved；`early_security_initializers=["com.apple.driver.AppleMobileFileIntegrity"]`，`images_modified=false`、`source_inputs_modified=false`。
+  - `payload.img`：188,743,680 B（180 MiB），SHA-256 `300b85449c9f85f4a923811d1021b49dff0e066b761ef12f8bc0846f49580d9b`；kernel_args `-v serial=0 debug=0x14e cpus=1 kt_fixed_zones=240 -no_slto_panic`；`trust_cache_sha256=null`、`data_ramdisk_sha256=null`；已复制为 `v18/Mu-fairlady-payload-v18.img`。
+  - `unixnu.lock` SHA-256 `d0af551f1a9dcc900659cd175178c714ebbe243da03b94169cabef055a9e09a9`；`prelink.log` 文本为 `Experimental candidate: 54079488 bytes; executable bytes unchanged; runtime unqualified`。
+- **必须保留的限定**：`kernel.json` 自报 `runtime_qualified=false`、`abi_qualified=false`、`loadable=false`、`register_dataflow_qualified=false`、`instruction_relocation_complete=false`；因此只能记录“完整配置 prelink 内核与 180 MiB payload 构建成功”，不能据此声称可在真机挂载 APFS/进入 launchd，也不能称为正式验收成果。所有失败门禁/Actions 日志原样归档（本次 success 日志在 `gh-run-14/logs/`），没有绕过 verify。
+- 保留门禁：`test-upstream.py` 6/6 本地通过；fresh `./unixnu --prepare` rc=0；Actions 的 `Verify full prelink configuration, NativeUfs patches and userland resources`、`Check the native panic argument path`、`fetch-fairlady-binaries.py --verify`、ADT 相关测试全部保留并通过，不跳过。
+- 未实机前不推断：本轮未对真机执行任何 fastboot/flash/UFS 操作；v17 的 EL0 结论仍只对应 mockfs 最小探针；v18 仅完成完整配置构建与 180 MiB payload 封装，下一步需用户确认后才走 v11 固件 boot → stage → oem ramdisk 实机流程，且实机前先完成只读核对/备份回滚方案。
