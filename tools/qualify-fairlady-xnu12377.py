@@ -55,7 +55,7 @@ def inspect(data: bytes):
         if cmd == LC_SEGMENT_64:
             if len(body) < 64: raise ValueError('short LC_SEGMENT_64')
             name = body[:16].split(b'\0', 1)[0].decode('ascii', 'replace')
-            vmaddr, vmsize, fileoff, filesize, maxprot, initprot, nsects, sflags = struct.unpack_from('<QQQQiiII', body, 24)
+            vmaddr, vmsize, fileoff, filesize, maxprot, initprot, nsects, sflags = struct.unpack_from('<QQQQiiII', body, 16)
             segs.append(dict(name=name, vmaddr=vmaddr, vmsize=vmsize, fileoff=fileoff,
                              filesize=filesize, maxprot=maxprot, initprot=initprot, nsects=nsects))
         elif cmd == LC_SYMTAB and len(body) >= 16:
@@ -81,6 +81,8 @@ def inspect(data: bytes):
             sym_count = nsyms
             for i in range(nsyms):
                 n_strx, n_type, n_sect, n_desc, n_value = struct.unpack_from('<IBBHQ', data, symoff + i * 16)
+                if n_type & 0xe0:
+                    continue  # debug STAB entry, not a linkage symbol
                 if (n_type & 0x0e) == 0 and n_strx != 0:  # N_UNDF
                     if n_value == 0: undef += 1
                     else: defined += 1
@@ -90,15 +92,34 @@ def inspect(data: bytes):
         bad_commands.append('no LC_SYMTAB')
 
     dyld_fixup_cmds = [c for c, _, _, _ in h['cmds'] if c in (LC_DYLD_INFO, LC_DYLD_INFO_ONLY, LC_DYLD_CHAINED_FIXUPS, LC_DYLD_EXPORTS_TRIE)]
-    extreloc = dysym[3] if dysym and len(dysym) > 3 else 0   # extreloff? actually dysymtuple index: ilocalsym,nlocalsym,iextdefsym,nextdefsym,iextrel,nextrel...
-    # Layout: 0 ilocalsym,1 nlocalsym,2 iextdefsym,3 nextdefsym,4 iextrel,5 nextrel,...
-    nextrel = dysym[5] if dysym and len(dysym) > 5 else 0
+    # dysymtab_command body excludes cmd/cmdsize: 0 ilocalsym,1 nlocalsym,
+    # 2 iextdefsym,3 nextdefsym,4 iundefsym,5 nundefsym,6 tocoff,7 ntoc,
+    # 8 modtaboff,9 nmodtab,10 extrefsymoff,11 nextrefsyms,12 indirectsymoff,
+    # 13 nindirectsyms,14 extreloff,15 nextrel,16 locreloff,17 nlocrel.
+    extreloff = dysym[14] if dysym and len(dysym) > 14 else 0
+    nextrel = dysym[15] if dysym and len(dysym) > 15 else 0
+    locreloff = dysym[16] if dysym and len(dysym) > 16 else 0
+    nlocrel = dysym[17] if dysym and len(dysym) > 17 else 0
+    local_reloc_ok = locreloff + nlocrel * 8 <= len(data) if nlocrel else locreloff <= len(data)
+    locrel_types = set()
+    if nlocrel and local_reloc_ok:
+        for i in range(nlocrel):
+            _addr, word = struct.unpack_from('<iI', data, locreloff + i * 8)
+            rel_type = (word >> 28) & 0xf
+            rel_pcrel = (word >> 24) & 1
+            rel_len = (word >> 25) & 3
+            rel_ext = (word >> 27) & 1
+            locrel_types.add((rel_type, rel_pcrel, rel_len, rel_ext))
+            if rel_type != 0 or rel_pcrel != 0 or rel_len != 3 or rel_ext != 0:
+                local_reloc_ok = False
     prelink_segs = [s['name'] for s in segs if s['name'] in ('__PRELINK_TEXT','__PRELINK_DATA','__PRELINK_INFO','__PLK_TEXT_EXEC','__PLK_DATA_CONST')]
     if not has_entry: bad_commands.append('no LC_MAIN/LC_UNIXTHREAD entry')
     return dict(header=h, segments=segs, uuid=uuid, symtab=symtab, dysym=dysym,
                 undefined_symbols=undef, defined_symbols=defined, symbol_count=sym_count,
                 has_entry=has_entry, dyld_fixup_cmds=dyld_fixup_cmds,
-                nextrel=nextrel, prelink_segments=prelink_segs, bad_commands=bad_commands)
+                nextrel=nextrel, nlocrel=nlocrel, extreloff=extreloff, locreloff=locreloff,
+                local_reloc_ok=local_reloc_ok, local_reloc_types=sorted(locrel_types),
+                prelink_segments=prelink_segs, bad_commands=bad_commands)
 
 def main():
     ap = argparse.ArgumentParser()
@@ -126,6 +147,7 @@ def main():
     reloc_checks = {
         'no_dyld_fixup_commands': not info['dyld_fixup_cmds'],
         'no_external_relocations': info['nextrel'] == 0,
+        'local_relocations_valid_data_only': info['local_reloc_ok'],
         'static_kernel_image': True,
     }
     runtime_checks = {
@@ -156,7 +178,10 @@ def main():
             'uuid': info['uuid'], 'segments': info['segments'],
             'symbol_count': info['symbol_count'], 'defined_symbols': info['defined_symbols'],
             'undefined_symbols': info['undefined_symbols'], 'dyld_fixup_cmds': info['dyld_fixup_cmds'],
-            'nextrel': info['nextrel'], 'prelink_segments': info['prelink_segments'],
+            'nextrel': info['nextrel'], 'nlocrel': info['nlocrel'],
+            'extreloff': info['extreloff'], 'locreloff': info['locreloff'],
+            'local_reloc_ok': info['local_reloc_ok'], 'local_reloc_types': info['local_reloc_types'],
+            'prelink_segments': info['prelink_segments'],
             'bad_commands': info['bad_commands'],
         },
         'checks': {'loadable': loadable_checks, 'instruction_relocation_complete': reloc_checks,
