@@ -1,105 +1,148 @@
 {
-  "schema": 1,
-  "description": "Standard Apple userland/rootfs resources for the fairlady iPadOS 17.7.11 (21H461, iPad7,1 / j120ap) formal-root route. manifest_digest_sha384 values are copied from the live BuildManifest.plist Digest field (48-byte SHA-384, NOT an extracted-file SHA-256). No resource other than KernelCache has been downloaded by this checklist; extracted_sha256 stays null until the bytes exist and are hashed.",
+  "schema": 2,
+  "description": "iOS 26.6.2 (23G90, iPhone18,3) userland/desktop resource checklist for fairlady, aligned to hackios-redmi-k90-ultra-warsaw docs/2026-12-06-full-report.zh.md. manifest_digest_sha384 is BuildManifest.plist Digest (48-byte SHA-384 over the extracted member bytes). extracted_sha256 is SHA-256 over those same bytes (board [ipsw.sha256] pin). They are distinct and never substituted.",
   "ipsw": {
-    "url": "https://updates.cdn-apple.com/2025SpringFCS/fullrestores/122-77166/DCA6CFE8-90E9-4B92-880D-3DE171798E40/iPad_Pro_HFR_17.7.11_21H461_Restore.ipsw",
-    "version": "17.7.11",
-    "build": "21H461",
-    "product": "iPad7,1",
-    "device_class": "j120ap",
-    "chip_id": 32785,
-    "board_id": 12,
-    "source": "verified by range-reading BuildManifest.plist on 2026-12-19"
+    "url": "https://updates.cdn-apple.com/2026SummerFCS/c2f9fa07-0acc-4038-99f4-d7a4b1ac9c06/iPhone18,3_26.6.2_23G90_Restore.ipsw",
+    "version": "26.6.2",
+    "build": "23G90",
+    "product": "iPhone18,3",
+    "device_class": "v57ap",
+    "chip_id": 33104,
+    "board_id": 8,
+    "ipsw_bytes": 11481186987,
+    "ipsw_sha256": "df5557bbfb2461e77b85dc7bef660af40e431d27e9750087850852d6890e8a3a"
+  },
+  "digest_semantics": {
+    "manifest_digest_sha384": "48-byte SHA-384 Digest from BuildManifest.plist for the extracted IPSW member bytes; checked during fetch",
+    "extracted_sha256": "SHA-256 of the same extracted IPSW member bytes; pinned in board.toml [ipsw.sha256] after local verification"
   },
   "resources": [
     {
       "component": "KernelCache",
-      "path": "kernelcache.release.ipad7",
-      "im4p_sha256": "13b97fa2c5ce97f04408dcc28c41fb6b0d60b9440065197879acf44b2572bf7b",
-      "decompressed_sha256": "f18b4df865405f2a287b84977d7aca745e056d656d9fc9df1662970ce2969de7",
-      "decompressed_bytes": 46415872,
-      "role": "prelinked Apple kexts and early_security_init source for board.toml [kernel.prelink]",
+      "path": "kernelcache.release.v57",
+      "manifest_digest_sha384": "0b5988ef0e2042b45b07114b2d3ea9309e4b0aa8045ba917c5d4914f242dddc2bc86232bd4b16e2420e5684292042886",
+      "expected_bytes": 22036069,
+      "role": "23G90 arm64 kernelcache; decoded reference input (not used by reference iOS26 kernel; see prelink note)",
       "status": "verified-on-vm",
-      "reusable_reference": "sheng 21H461 pin (sha256 matches exactly)",
-      "manifest_digest_sha384": "5eb98f5a4b5387c6ea09f2fb11bd2d83efc4669ae7387d5c22d761d84a583ba0bc7d713b748346294c3ef6e9169ce434",
-      "sha256_basis": "IM4P payload and decompressed arm64 Mach-O hashed on VM; note manifest_digest_sha384 is the manifest Digest"
+      "extracted_sha256": "ca27ef86c6153f2dc1639fbdb7713ae3fef66b90f8466ac73fa4f6c6a4ce1da7",
+      "extracted_bytes": 22036069,
+      "decompressed_bytes": 72712192,
+      "decompressed_sha256": "a17cd978b8c20c5a1099d2bbd5a142e5cbc80f36fc85a6676d4b7fa9ea7d6165",
+      "verification": "BuildManifest SHA-384 of extracted bytes matched; SHA-256 computed and pinned"
     },
     {
       "component": "OS",
-      "path": "044-76040-038.dmg",
-      "role": "read-only OS/SystemOS APFS source image (OS volume, trust cache and kext payloads)",
+      "path": "094-96558-090.dmg.aea",
+      "manifest_digest_sha384": "e606feed815c06ce7c14648f640107f035d7c6b35b5b7b2ad309f3652a9deae20466c18057fcb29bea8b61afd2b72b08",
+      "expected_bytes": 8388608000,
+      "role": "iOS 26.6.2 OS (AEA encrypted); expands to os.dmg 9.76 GB, fetch.sh rootfs 14 G",
       "status": "missing-not-downloaded",
-      "reusable_reference": "same 21H461 image as sheng matched userland",
-      "manifest_digest_sha384": "d41b9ea8cbe5220f77ff0cfa24d3267aba9ee74a4487551d8c7f1dcc753fcc750e085aedac6fb0f71d875a97f87eb73f",
-      "extracted_sha256": null
+      "extracted_bytes": 8388608000
     },
     {
       "component": "Cryptex1,SystemOS",
-      "path": "044-76034-038.dmg",
-      "role": "read-only SystemOS cryptex volume (iOS 17 SystemOS root image)",
+      "path": "094-95851-092.dmg.aea",
+      "manifest_digest_sha384": "a1046f5c886b812f62ae1331ba16fc87bc2a393ad400fa819a86bd6aa35c30058990037480b803c9032ebfe135578668",
+      "expected_bytes": 2013265920,
+      "role": "iOS 26.6.2 SystemOS (AEA encrypted); expands to systemos.dmg 5.26 GB, fetch.sh cryptex 5.9 G",
       "status": "missing-not-downloaded",
-      "reusable_reference": "same 21H461 image as sheng matched userland",
-      "manifest_digest_sha384": "2c3abe4f7980440fb940f7831bba90467089a6970298f891f7b41124606eb49017b74b3b6fcbfdea94c43ae563e40917",
-      "extracted_sha256": null
+      "extracted_bytes": 2013265920
     },
     {
       "component": "StaticTrustCache",
-      "path": "Firmware/044-76040-038.dmg.trustcache",
-      "role": "OS static trust cache for AMFI code signing",
-      "status": "missing-not-downloaded",
-      "manifest_digest_sha384": "6d78f5cde531c14c67e71706853b081d1ec786b7e4885a9758f43324b65643144fe8efe42989a7b1dd3002a3b1ed6d5d",
-      "extracted_sha256": null
+      "path": "Firmware/094-96558-090.dmg.aea.trustcache",
+      "manifest_digest_sha384": "4f8b5538b2f6d842149d3599441daf8befc1c4637fa6a3755b51eeca11411e70ffa411f9996706e08be8183c75b3d3f2",
+      "expected_bytes": 85897,
+      "role": "OS static trust cache",
+      "status": "verified-on-vm",
+      "extracted_bytes": 85897,
+      "extracted_sha256": "62fc3cfbe8fb4f9f6d98a52d878addbd6213ab47845d09b44552b0bca457aad5",
+      "verification": "BuildManifest SHA-384 of extracted bytes matched; SHA-256 computed and pinned"
     },
     {
       "component": "Cryptex1,SystemTrustCache",
-      "path": "Firmware/044-76034-038.dmg.trustcache",
+      "path": "Firmware/094-95851-092.dmg.aea.trustcache",
+      "manifest_digest_sha384": "da245372910972ac31a66e5799426394f8f33c79eb91fa10294d84cc23b24b9eef072194d72c3d581c8848bdc7e5c693",
+      "expected_bytes": 2807,
       "role": "SystemOS cryptex trust cache",
-      "status": "missing-not-downloaded",
-      "manifest_digest_sha384": "fa4b299c79db8ffe38eb97628806b341c422844ac8e4188b3a91504f56bd375fe1da0d8bf31a45eb03da0adf321dea99",
-      "extracted_sha256": null
+      "status": "verified-on-vm",
+      "extracted_bytes": 2807,
+      "extracted_sha256": "30310e1871ee9e625f7f9da5ef1f6529470318466215c590c2c2aefcf695cf4f",
+      "verification": "BuildManifest SHA-384 of extracted bytes matched; SHA-256 computed and pinned"
     },
     {
       "component": "Cryptex1,AppOS",
-      "path": "044-75188-038.dmg",
-      "role": "optional App cryptex volume for later application launchd phase",
-      "status": "missing-not-downloaded",
-      "manifest_digest_sha384": "093cbf2652c577a96e9b60fbeb709108d37435c51a55e18e7c8d51d815a548a90e304163a5a6f4af83c6b19e682010aa",
-      "extracted_sha256": null
+      "path": "094-96441-094.dmg",
+      "manifest_digest_sha384": "fe6b1416d2c0472a81b645910f4aa60f59c8cd11258e7e661727ad13b6badf356fab4529d8647173e4133ee1e2f93328",
+      "expected_bytes": 14680064,
+      "role": "App cryptex (14.7 MB compressed; 15 M expanded)",
+      "status": "verified-on-vm",
+      "extracted_bytes": 14680064,
+      "extracted_sha256": "a2feda1141c5ee58eb0fd75660b95a3ba69b52c95f2ecf2eaa2dc4a14bf7ec2b",
+      "verification": "BuildManifest SHA-384 of extracted bytes matched; SHA-256 computed and pinned"
     },
     {
       "component": "Cryptex1,AppTrustCache",
-      "path": "Firmware/044-75188-038.dmg.trustcache",
-      "role": "optional App cryptex trust cache",
-      "status": "missing-not-downloaded",
-      "manifest_digest_sha384": "82fedf516b3bc5eadc675ebedc8e46d298a9d84adce50719479cd84bdf0e6f2c0f456a6accd3dd5207a064b28c643a37",
-      "extracted_sha256": null
+      "path": "Firmware/094-96441-094.dmg.trustcache",
+      "manifest_digest_sha384": "adacfd331e39f87f325f4ce23033f74ea79ede8b398d07a768e93a5800cdbacac2d0983a18c8a964beff3574ca298884",
+      "expected_bytes": 431,
+      "role": "App cryptex trust cache",
+      "status": "verified-on-vm",
+      "extracted_bytes": 431,
+      "extracted_sha256": "8473b31e648ff0582e941432c1b43f0ea3d1754e9d5b4951601d050c0141f9e9",
+      "verification": "BuildManifest SHA-384 of extracted bytes matched; SHA-256 computed and pinned"
     },
     {
       "component": "Cryptex1,AppVolume",
-      "path": "Firmware/044-75188-038.dmg.root_hash",
-      "role": "optional App cryptex root hash",
-      "status": "missing-not-downloaded",
-      "manifest_digest_sha384": "4252d1598d03cb85a80869435c9b22cc3aa66cbb98ab97e5e795f6ec5c7c5363784f4bd68596ab077fbf6f9240242217",
-      "extracted_sha256": null
+      "path": "Firmware/094-96441-094.dmg.root_hash",
+      "manifest_digest_sha384": "94a7f1689e115c4e39e0ad406d0f9809da1e9f271e577ca849fa20403e72dc57775a4494822aafdc35dea51a74f5d0d7",
+      "expected_bytes": 229,
+      "role": "App cryptex volume root hash",
+      "status": "verified-on-vm",
+      "extracted_bytes": 229,
+      "extracted_sha256": "c651c802ab8321f631f72b87fada7c4e1744b9e02245d61c315db897fc1039c3",
+      "verification": "BuildManifest SHA-384 of extracted bytes matched; SHA-256 computed and pinned"
+    },
+    {
+      "component": "SystemVolume",
+      "path": "Firmware/094-96558-090.dmg.aea.root_hash",
+      "manifest_digest_sha384": "4f46a8b6ee19630dffd6378d699f53943846c9ee2826725183af33d82accf87a3073579a3e02c2a832582c2c9cc3a665",
+      "expected_bytes": 229,
+      "role": "OS volume root hash",
+      "status": "verified-on-vm",
+      "extracted_bytes": 229,
+      "extracted_sha256": "6110e7365c2f6bf73fed9999ddcdc37a0724609d0a787794ae4193fd1e43da39",
+      "verification": "BuildManifest SHA-384 of extracted bytes matched; SHA-256 computed and pinned"
+    },
+    {
+      "component": "Cryptex1,SystemVolume",
+      "path": "Firmware/094-95851-092.dmg.aea.root_hash",
+      "manifest_digest_sha384": "1e1b8bb645c36af73e108c9c37238b8085f9bd1e80bd27aea334b50a9d8f733cf2f494d107addc07ded4a0ff29828769",
+      "expected_bytes": 229,
+      "role": "SystemOS volume root hash",
+      "status": "verified-on-vm",
+      "extracted_bytes": 229,
+      "extracted_sha256": "67077b4653690245331834910906b93f7566eb3352ff6bad4f2cd066ed011e48",
+      "verification": "BuildManifest SHA-384 of extracted bytes matched; SHA-256 computed and pinned"
     },
     {
       "component": "DeviceTree",
-      "path": "Firmware/all_flash/DeviceTree.j120ap.im4p",
-      "role": "iPad7,1 reference device tree only; fairlady must keep its own DTB",
-      "status": "reference-only",
-      "manifest_digest_sha384": "91ae90f0aff04f1d848387d79c22b0fd7fe593c938c8c44adb92ba62581ce07f37d18ce578cb3a2d019001112f81d57e",
-      "extracted_sha256": null
+      "path": "Firmware/all_flash/DeviceTree.v57ap.im4p",
+      "manifest_digest_sha384": "8a2b1e31d4e34184e6954c80bad7a2aa7c719531ab7da11a05cad7121d8810eee3b8c375a1f27497102534d3deab5d1f",
+      "expected_bytes": 67878,
+      "role": "iPhone18,3 reference device tree only; fairlady boots its own kaanapali-oneplus-fairlady.dtb",
+      "status": "verified-on-vm",
+      "extracted_bytes": 67878,
+      "extracted_sha256": "912c9f38ce44fcf1e60727e1ae3a8ab0ee15675459c7e9ec606686c69109220a",
+      "verification": "BuildManifest SHA-384 of extracted bytes matched; SHA-256 computed and pinned"
     }
   ],
   "fairlady_specific_missing": [
-    "Data volume seed (APFS scratch/data) with UUID matching board.toml root/data keys",
-    "fairlady userdata/root partition layout verified from the device GPT (current userdata LBAs are still sheng placeholders)",
-    "APFS/HFS+ root mount, SystemOS cryptex and trustcache runtime verification on real hardware",
-    "backup and rollback plan before any write to internal UFS"
-  ],
-  "digest_semantics": {
-    "manifest_digest_sha384": "48-byte SHA-384 Digest from BuildManifest.plist Manifest[component].Digest",
-    "extracted_sha256": "SHA-256 of the extracted file bytes; null until downloaded and hashed",
-    "kernelcache_decompressed_sha256": "SHA-256 of the decompressed arm64 Mach-O slice, matches board.toml [kernel.prelink].kernelcache_sha256"
-  }
+    "OS/SystemOS are .dmg.aea (AEA encrypted). Report records expanded os.dmg 9.76 GB and systemos.dmg 5.26 GB; fetch.sh produces rootfs 14 G, cryptex 5.9 G, App cryptex 15 M, DSC 5.9 G = 21 G. Full root does not fit in RAM or a 180-192 MiB payload.",
+    "Reference requires writable UFS partition layout (darwin 16 GiB, darwin_var 104 GiB, darwin_nvram 32 MiB) built with irreversible f2fs shrink/GPT writes. User has not approved any internal-storage write; do not attempt without full backup/rollback and explicit approval.",
+    "GPU zap gen80000_zap.mbn is per-device. Reference warsaw hash 81d7416f...8 bytes 12088; fairlady must extract its own from /odm/firmware and verify.",
+    "libannibaleair.dylib is built on macOS 27 / Xcode 27.2 / arm64e (reference built size 14,456,000 B, sha256 prefix 4cf3431d); not built in this VM.",
+    "Reference panel P12X + Goodix GT9916K do not apply to fairlady: fairlady needs AA616_P_7_A0020 (1216x2640) and synaptics-s3910.",
+    "Reference kernel is xnu-12377.121.6 (Darwin 25.6.0) from annibale pin 8ef044f2, userland pin 9d1d5bcc. The fork pinned to UniXNU d9460eb builds XNU 10063.141.1 and has no annibale/HakiOS xnu-12377 integration."
+  ]
 }

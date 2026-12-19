@@ -104,6 +104,66 @@ def main() -> int:
     print(f"PASS [boot_image] header_version={cfg['boot_image']['header_version']}")
     print("PASS firmware.yml installs uefi-overlay/Resources/Configs/fairlady.toml")
 
+    import json as _json
+    resources_path = repo / "resources/fairlady-userland-resources.json"
+    resources = _json.loads(resources_path.read_text(encoding="utf-8"))
+    ipsw_pins = board.get("ipsw", {}).get("sha256", {})
+    assert ipsw_pins, "board.toml [ipsw.sha256] extracted-SHA-256 pins are missing"
+    for filename, pin in ipsw_pins.items():
+        assert re.fullmatch(r"[0-9a-f]{64}", pin), f"ipsw.sha256[{filename}] is not a 64-char SHA-256"
+    verified = 0
+    for item in resources["resources"]:
+        digest384 = item["manifest_digest_sha384"]
+        assert re.fullmatch(r"[0-9a-f]{96}", digest384), f"{item['component']}: manifest digest is not SHA-384"
+        sha256 = item.get("extracted_sha256")
+        if sha256 is not None:
+            assert re.fullmatch(r"[0-9a-f]{64}", sha256), f"{item['component']}: extracted_sha256 is not SHA-256"
+            assert item.get("extracted_bytes", 0) > 0, f"{item['component']}: missing extracted_bytes"
+        basename = item["path"].rsplit("/", 1)[-1]
+        if basename in ipsw_pins:
+            assert sha256 == ipsw_pins[basename], f"{item['component']}: board pin differs from resource SHA-256"
+        if item.get("status") == "verified-on-vm":
+            assert sha256 is not None, f"{item['component']}: verified without SHA-256"
+            verified += 1
+    assert verified >= 8, f"expected at least 8 verified IPSW resources, got {verified}"
+    print(f"PASS resource hashes: {verified} verified resources; {len(ipsw_pins)} board [ipsw.sha256] pins; SHA-384 vs SHA-256 kept distinct")
+
+    assert board["board"]["os_profile"] == "ios-26.6.2-23G90", "board not on iOS 26.6.2 target"
+    assert (board["ipsw"]["version"], board["ipsw"]["build"], board["ipsw"]["product"],
+            board["ipsw"]["device_class"], board["ipsw"]["chip_id"], board["ipsw"]["board_id"]) == (
+        "26.6.2", "23G90", "iPhone18,3", "v57ap", 33104, 8)
+    assert resources["ipsw"]["url"] == board["ipsw"]["url"]
+    assert (resources["ipsw"]["version"], resources["ipsw"]["build"], resources["ipsw"]["product"]) == (
+        "26.6.2", "23G90", "iPhone18,3")
+    assert len(resources["resources"]) == 11
+    comps = {item["component"] for item in resources["resources"]}
+    assert {"KernelCache", "OS", "Cryptex1,SystemOS", "StaticTrustCache", "Cryptex1,SystemTrustCache",
+            "Cryptex1,AppOS", "Cryptex1,AppTrustCache", "DeviceTree"} <= comps
+    assert board["kernel"].get("source_only") is True
+    assert "prelink" not in board["kernel"], "retired 21H461 [kernel.prelink] still present"
+    defconfig = (repo / "configs/fairlady_defconfig").read_text(encoding="utf-8")
+    assert 'CONFIG_XNU_CRYPTO_BOOTSTRAP="source"' in defconfig
+    assert "CONFIG_XNU_SOURCE_MOCKFS=y" not in defconfig
+    recipe = _json.loads((repo / "resources/fairlady-ios26-recipe.json").read_text(encoding="utf-8"))
+    target = recipe["reference_target"]
+    assert target["os"] == "iOS 26.6.2" and target["build"] == "23G90"
+    assert target["product"] == "iPhone18,3" and target["xnu"] == "xnu-12377.121.6"
+    assert target["darwin"] == "25.6.0"
+    assert recipe["prelink"]["native_apple_kext_prelink"] is False
+    assert recipe["packing_parameters"]["packed_data_ramdisk"] is None
+    assert recipe["packing_parameters"]["size_mib"] is None
+    assert target["rootfs"]["total_expanded"] == "21 G"
+    todo = " ".join(recipe["fairlady_reuse_vs_specific"]["fairlady_specific_todo"])
+    assert "UFS" in todo and "xnu-12377" in todo and "AA616" in todo and "synaptics-s3910" in todo
+    workflow = (repo / ".github/workflows/xnu.yml").read_text(encoding="utf-8")
+    assert "Verify reference XNU 12377.121.6 source target (fail closed)" in workflow
+    verification = _json.loads((repo / "resources/fairlady-ipsw-verification.json").read_text(encoding="utf-8"))
+    verified_count = len(verification["verified"])
+    assert verified_count >= 8
+    print(f"PASS iOS 26.6.2 23G90 target: source-only XNU 12377.121.6, 11 resource entries, "
+          f"{verified_count} verified; reference packing has no packed_data_ramdisk/size_mib; "
+          "21G root requires UFS and 180MiB RAM payload is infeasible")
+
     if args.uefi_root:
         uefi = args.uefi_root.resolve()
         installed_cfg = uefi / "Resources/Configs/fairlady.toml"

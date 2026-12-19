@@ -263,5 +263,52 @@
       "SPMI/vddi regulator (phandle 0x43f), reset/IRQ GPIO and pinctrl phandles need board-specific runtime bindings",
       "add an explicit boot-arg/Kconfig and hardware coordinate test after the driver builds; no touch claim until real-device evidence"
     ]
+  },
+  "ios26_desktop_requirements": {
+    "reference": "K90 report \u00a74/\u00a715 uses P12X panel 1280x2772 and Goodix GT9916K touchscreen=2; those are warsaw SM8750 values and must NOT be copied to fairlady.",
+    "fairlady_panel": {
+      "name": "AA616_P_7_A0020",
+      "resolution": "1216x2640",
+      "framebuffer_bytes": 12840960,
+      "pitch": 4864,
+      "bpp": 32,
+      "path": "UEFI GOP -> XNU BootProgress -> GopFramebuffer / NativeLegacyDisplay"
+    },
+    "fairlady_touch": {
+      "chip": "synaptics-s3910",
+      "compatible": "synaptics-tcm",
+      "spi": {
+        "cs_active": 0
+      },
+      "irq": {
+        "parent_phandle": "0x30",
+        "interrupts": [
+          "0x9e",
+          "0x2008"
+        ]
+      },
+      "vddi_volt_uv": [
+        1800000,
+        1800000
+      ],
+      "pinctrl_phandles": [
+        "0x74a",
+        "0x74b",
+        "0x74c",
+        "0x74d",
+        "0x74e"
+      ]
+    },
+    "status": "static facts prepared; fairlady driver archive/port not present in pinned UniXNU d9460eb; origin/main fb06775 has 21H461 display/touch evidence (Run65/126/160) but has not been merged into this branch or qualified on iOS 26",
+    "boot_args_not_added": [
+      "touchscreen=2 (reference GT9916K value; fairlady driver absent)",
+      "fairlady-touch=1 (no parser in this fork)"
+    ],
+    "missing": [
+      "drivers/Display FairladyDisplay/GopFramebuffer archive and matching build report",
+      "AA616 panel firmware XML/init sequence in UEFI RawFiles",
+      "synaptics-s3910 GeniSPI/S3910 driver archive and SPMI/pinctrl runtime binding",
+      "iOS26 kernel xnu-12377 integration for display/touch hooks"
+    ]
   }
 }

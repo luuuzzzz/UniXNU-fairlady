@@ -1,6 +1,9 @@
-# OnePlus 15T (fairlady / SM8850) v18 full prelinked configuration.
-# Derived from the qualified sheng/21H461 prelink configuration and the fairlady
-# regression config; no source-only mockfs fixture or static exit(22) probe.
+# OnePlus 15T (fairlady / SM8850) — iOS 26.6.2 (23G90) desktop-target configuration.
+# Reference: hackios-redmi-k90-ultra-warsaw docs/2026-12-06-full-report.zh.md.
+# The reference iOS 26 route uses a source-built XNU 12377.121.6 (Darwin 25.6.0)
+# carrying 0 Apple kexts in the loader; it does NOT use 21H461 NativePrelink.
+# The pinned UniXNU d9460eb feed still provides XNU 10063.141.1; the xnu.yml gate
+# fails closed on that mismatch until the xnu-12377/annibale port lands.
 CONFIG_XNU_BUILD_ARCHIVES=y
 CONFIG_XNU_SOURCE_CORECRYPTO14=y
 CONFIG_XNU_SOURCE_PTHREAD=y
@@ -10,13 +13,21 @@ CONFIG_XNU_NATIVE_ARCH_TIMER=y
 CONFIG_XNU_NATIVE_PAN=y
 CONFIG_XNU_NATIVE_CS_HASH_CACHE=y
 CONFIG_XNU_DT_PANIC_REGION=y
-# Bind the source-built XNU against the original Apple kernelcache so APFS,
-# AMFI and the other qualified Apple kexts are present in the linked kernel.
-CONFIG_XNU_CRYPTO_BOOTSTRAP="prelinked"
+# Source crypto bootstrap (no prelinked Apple kexts in the reference iOS 26 loader).
+CONFIG_XNU_CRYPTO_BOOTSTRAP="source"
 CONFIG_XNU_TRUST_CACHE_RUNTIME=y
 # CONFIG_XNU_ARMVIRT_PLATFORM is not set
+# NativeUfs keeps the three fairlady board patches (power-on, 1 MiB SMMU window,
+# HIBERN8 exit); SMMU takeover test passed on VM; no real UFS write is authorised.
 CONFIG_XNU_NATIVE_UFS=y
 # CONFIG_XNU_NATIVE_AES is not set
 # CONFIG_XNU_NATIVE_ADRENO is not set
+# UEFI GOP -> XNU BootProgress text path (v17 real-device evidence); the full
+# GopFramebuffer/NativeLegacyDisplay AA616_P_7_A0020 archive is still missing here.
 CONFIG_XNU_BOOT_PROGRESS=y
 CONFIG_XNU_EARLY_BOOT_PROGRESS=y
+# Display/touch are NOT enabled as fake Kconfig symbols. The fairlady AA616 panel and
+# synaptics-s3910 facts are in resources/fairlady-display-touch-config.json; the
+# reference P12X / Goodix GT9916K drivers are not valid for fairlady.
+# CONFIG_XNU_NATIVE_LEGACY_DISPLAY is not set (archive/source port pending)
+# CONFIG_XNU_SOURCE_MOCKFS is not set (retired probe; not a formal root)

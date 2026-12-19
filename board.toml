@@ -15,14 +15,16 @@
 ["board"]
 "name" = "fairlady"
 "soc" = "SM8850"
-"description" = "OnePlus 15T (fairlady) PLZ110: UniXNU bring-up"
+"description" = "OnePlus 15T (fairlady) PLZ110: UniXNU iOS 26.6.2 desktop-target bring-up"
 "kit" = "fairlady"
 "soc_source" = "sm8850"
-# The matched source/kernelcache pair used for v18 prelink is iPadOS 17.7.11
-# (21H461, iPad7,1 / j120ap): same Darwin 23 XNU 10063 line as sheng and the
-# infiniti fairlady reference. This key is descriptive in the pinned CLI; the
-# machine-readable source is [ipsw] below.
-"os_profile" = "ipados-17.7.11-21H461"
+# Target switched on 2026-12-19: stop using iPadOS 17.7.11 (21H461) template.
+# Strictly align to hackios-redmi-k90-ultra-warsaw docs/2026-12-06-full-report.zh.md:
+# iOS 26.6.2 (23G90, iPhone18,3) userland/desktop resource identity. The reference
+# iOS 26 kernel is a custom source XNU 12377.121.6 build with 0 Apple kexts; it does
+# NOT use UniXNU NativePrelink. Pinned UniXNU d9460eb still builds XNU 10063.141.1;
+# xnu-12377 port is an explicit open blocker, recorded in porting.toml and docs.
+"os_profile" = "ios-26.6.2-23G90"
 
 ["userdata"]
 # TODO(fairlady): the userdata window comes from the device's partition table
@@ -34,75 +36,58 @@
 
 ["kernel"]
 "defconfig" = "fairlady_defconfig"
-# v18 full-config route: build XNU with Apple's prelinked kexts and the original
-# 21H461 kernelcache. No mockfs / static exit(22) fixture is part of this config.
-# source_only must stay false so `./unixnu build kernel` invokes kernel.prelink().
-"source_only" = false
+# Reference iOS 26.6.2 route: source-built XNU 12377.121.6 with 0 Apple kexts in the
+# loader. Do not carry the old 21H461 NativePrelink block: its kernelcache, slide,
+# roots and early_security_init all belong to the retired iPadOS template.
+"source_only" = true
 "archives" = ["build-corecrypto-14.py", "build-corecrypto-14.py --namespace", "build-libpthread-kernel.py", "build-arm-platform.py"]
 "config_fragments" = ["arch:configs/common.config"]
 "patch_series" = ["arch:patches/xnu/series", "soc:patches/xnu/series", "device:patches/xnu/series"]
 
-# Original Apple image supplying the prelinked kernelcache and, later, the OS /
-# SystemOS / trustcache members. Identity was checked against the live
-# BuildManifest.plist on 2026-12-19 (21H461 iPad7,1 Erase identity). The extracted
-# KernelCache pin lives in [kernel.prelink].kernelcache_sha256; the other members
-# have no extracted SHA-256 pin until their bytes are actually downloaded and
-# hashed (manifest digests are SHA-384, not SHA-256, and are recorded only as
-# references in resources/fairlady-userland-resources.json).
-["ipsw"]
-"url" = "https://updates.cdn-apple.com/2025SpringFCS/fullrestores/122-77166/DCA6CFE8-90E9-4B92-880D-3DE171798E40/iPad_Pro_HFR_17.7.11_21H461_Restore.ipsw"
-"product" = "iPad7,1"
-"version" = "17.7.11"
-"build" = "21H461"
-"device_class" = "j120ap"
-"chip_id" = 32785
-"board_id" = 12
-"fetch" = ["KernelCache"]
+# Machine-readable reference recipe (version, annibale pins, rootfs sizes, missing items).
+["ios26"]
+"reference_document" = "docs/2026-12-06-full-report.zh.md"
+"target_os" = "iOS 26.6.2"
+"target_build" = "23G90"
+"target_product" = "iPhone18,3"
+"target_xnu" = "xnu-12377.121.6"
+"target_darwin" = "25.6.0"
+"annibale_kernel_pin" = "8ef044f2"
+"annibale_userland_pin" = "9d1d5bcc"
+"root_required_bytes_gib" = 21
+"reference_uses_prelink" = false
+"reference_packed_data_ramdisk" = "not-in-reference"
+"reference_size_mib" = "not-in-reference"
+"ram_root_feasible" = false
+"requires_ufs_partition" = true
+"kconfig_note" = "Pinned UniXNU d9460eb has no xnu-12377.121.6 source feed or annibale userland integration; xnu.yml gates fail closed before prelink/build until that port lands."
 
-# Prelink roots and early_security_init are the qualified sheng iPadOS 17.7.11
-# (21H461, iPad7,1) values. The decompressed 21H461 arm64 kernelcache was
-# independently decoded on 2026-12-19 and its SHA-256 matches this pin exactly.
-# HFS+ (com.apple.filesystems.hfs.kext) exists in the kernelcache but is not in
-# the qualified root list; add it only after a userspace/rootfs test needs it.
-["kernel"."prelink"]
-"tool" = "kits/NativePrelink/emit_prelink.py"
-"kernel" = "build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.unstripped.noctf"
-"kernelcache_sha256" = "f18b4df865405f2a287b84977d7aca745e056d656d9fc9df1662970ce2969de7"
-"slide" = "-0x1000000"
-"early_security_init" = "com.apple.driver.AppleMobileFileIntegrity=0xfffffff005ab4ae0"
-"roots" = [
-  "com.apple.AppleFSCompression.AppleFSCompressionTypeZlib",
-  "com.apple.driver.AppleARMPlatform",
-  "com.apple.driver.AppleARMWatchdogTimer",
-  "com.apple.driver.AppleAudioClockLibs",
-  "com.apple.driver.AppleEffaceableStorage",
-  "com.apple.driver.AppleIISController",
-  "com.apple.driver.AppleM2ScalerCSCDriver",
-  "com.apple.driver.AppleMobileFileIntegrity",
-  "com.apple.driver.ApplePMGR",
-  "com.apple.driver.IODARTFamily",
-  "com.apple.filesystems.apfs",
-  "com.apple.iokit.CoreAnalyticsFamily",
-  "com.apple.iokit.IOAVFamily",
-  "com.apple.iokit.IOAudio2Family",
-  "com.apple.iokit.IOCECFamily",
-  "com.apple.iokit.IOCryptoAcceleratorFamily",
-  "com.apple.iokit.IOGPUFamily",
-  "com.apple.iokit.IOHDCPFamily",
-  "com.apple.iokit.IOMobileGraphicsFamily",
-  "com.apple.iokit.IOReportFamily",
-  "com.apple.iokit.IOSlowAdaptiveClockingFamily",
-  "com.apple.iokit.IOStorageFamily",
-  "com.apple.iokit.IOSurface",
-  "com.apple.kec.Libm",
-  "com.apple.kec.corecrypto",
-  "com.apple.kext.AppleMatch",
-  "com.apple.kext.CoreTrust",
-  "com.apple.security.AppleImage4",
-  "com.apple.security.sandbox",
-  "com.apple.iokit.IOHIDFamily",
-  "com.apple.iokit.IOHIDEventDriver",
-]
+# iPhone18,3 iOS 26.6.2 (23G90) restore IPSW, identity read from live BuildManifest.plist
+# (v57ap, ApChipID 0x8150, ApBoardID 0x08, Erase). BuildManifest Digest values are
+# 48-byte SHA-384 over extracted member bytes and are recorded in
+# resources/fairlady-userland-resources.json. [ipsw.sha256] holds only locally verified
+# extracted-file SHA-256 pins; the remaining big members (OS / SystemOS) stay unpinned
+# until their downloads finish and are verified.
+["ipsw"]
+"url" = "https://updates.cdn-apple.com/2026SummerFCS/c2f9fa07-0acc-4038-99f4-d7a4b1ac9c06/iPhone18,3_26.6.2_23G90_Restore.ipsw"
+"product" = "iPhone18,3"
+"version" = "26.6.2"
+"build" = "23G90"
+"device_class" = "v57ap"
+"chip_id" = 33104
+"board_id" = 8
+"fetch" = ["KernelCache", "StaticTrustCache", "Cryptex1,SystemTrustCache", "Cryptex1,AppOS", "Cryptex1,AppTrustCache", "Cryptex1,AppVolume", "SystemVolume", "Cryptex1,SystemVolume", "DeviceTree", "OS", "Cryptex1,SystemOS"]
+
+["ipsw"."sha256"]
+"kernelcache.release.v57" = "ca27ef86c6153f2dc1639fbdb7713ae3fef66b90f8466ac73fa4f6c6a4ce1da7"
+"094-96558-090.dmg.aea.trustcache" = "62fc3cfbe8fb4f9f6d98a52d878addbd6213ab47845d09b44552b0bca457aad5"
+"094-95851-092.dmg.aea.trustcache" = "30310e1871ee9e625f7f9da5ef1f6529470318466215c590c2c2aefcf695cf4f"
+"094-96441-094.dmg" = "a2feda1141c5ee58eb0fd75660b95a3ba69b52c95f2ecf2eaa2dc4a14bf7ec2b"
+"094-96441-094.dmg.trustcache" = "8473b31e648ff0582e941432c1b43f0ea3d1754e9d5b4951601d050c0141f9e9"
+"094-96441-094.dmg.root_hash" = "c651c802ab8321f631f72b87fada7c4e1744b9e02245d61c315db897fc1039c3"
+"094-96558-090.dmg.aea.root_hash" = "6110e7365c2f6bf73fed9999ddcdc37a0724609d0a787794ae4193fd1e43da39"
+"094-95851-092.dmg.aea.root_hash" = "67077b4653690245331834910906b93f7566eb3352ff6bad4f2cd066ed011e48"
+"DeviceTree.v57ap.im4p" = "912c9f38ce44fcf1e60727e1ae3a8ab0ee15675459c7e9ec606686c69109220a"
 
 ["firmware"]
 "config" = "fairlady"

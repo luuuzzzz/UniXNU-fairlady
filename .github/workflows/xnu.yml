@@ -67,21 +67,41 @@ jobs:
           python3 scripts/test-upstream.py
           python3 - <<'PY'
           from pathlib import Path
-          import tomllib
+          import json, tomllib
           defconfig = Path('configs/fairlady_defconfig').read_text(encoding='utf-8')
+          lines = defconfig.splitlines()
           board = tomllib.loads(Path('board.toml').read_text(encoding='utf-8'))
-          archives = board['kernel'].get('archives', [])
-          assert board['kernel'].get('source_only') is False, 'v18 requires source_only=false'
-          assert board['kernel'].get('prelink'), 'board.toml [kernel.prelink] is required'
-          assert board['ipsw']['build'] == '21H461' and board['ipsw']['version'] == '17.7.11'
-          assert 'CONFIG_XNU_CRYPTO_BOOTSTRAP="prelinked"' in defconfig.splitlines(), \
-              'full prelink config requires CONFIG_XNU_CRYPTO_BOOTSTRAP="prelinked"'
-          assert 'CONFIG_XNU_NATIVE_UFS=y' in defconfig.splitlines()
-          assert 'CONFIG_XNU_TRUST_CACHE_RUNTIME=y' in defconfig.splitlines()
-          assert 'CONFIG_XNU_SOURCE_MOCKFS=y' not in defconfig.splitlines()
-          assert 'build-arm-platform.py' in archives, 'NativeUfs archive builder missing'
-          assert 'build-mockfs-fixture.py' not in archives, 'mockfs probe archive must be removed'
-          print('v18: full prelinked config, NativeUfs archive and IPSW pins present')
+          manifest = json.loads(Path('resources/fairlady-userland-resources.json').read_text(encoding='utf-8'))
+          recipe = json.loads(Path('resources/fairlady-ios26-recipe.json').read_text(encoding='utf-8'))
+          assert board['board']['os_profile'] == 'ios-26.6.2-23G90'
+          assert (board['ipsw']['version'], board['ipsw']['build'], board['ipsw']['product'], board['ipsw']['device_class']) == ('26.6.2', '23G90', 'iPhone18,3', 'v57ap')
+          assert manifest['ipsw']['url'] == board['ipsw']['url']
+          assert (manifest['ipsw']['version'], manifest['ipsw']['build'], manifest['ipsw']['product']) == ('26.6.2', '23G90', 'iPhone18,3')
+          assert board['ios26']['target_xnu'] == 'xnu-12377.121.6' and board['ios26']['target_darwin'] == '25.6.0'
+          assert board['kernel'].get('source_only') is True, 'reference iOS 26 route is source-only XNU 12377 with 0 Apple kexts'
+          assert 'prelink' not in board['kernel'], 'retired 21H461 [kernel.prelink] must not remain under iOS 26 target'
+          assert 'CONFIG_XNU_CRYPTO_BOOTSTRAP="source"' in lines
+          assert 'CONFIG_XNU_NATIVE_UFS=y' in lines
+          assert 'CONFIG_XNU_TRUST_CACHE_RUNTIME=y' in lines
+          assert 'CONFIG_XNU_BOOT_PROGRESS=y' in lines
+          assert 'CONFIG_XNU_EARLY_BOOT_PROGRESS=y' in lines
+          assert 'CONFIG_XNU_SOURCE_MOCKFS=y' not in lines
+          assert 'build-arm-platform.py' in board['kernel'].get('archives', [])
+          assert 'build-mockfs-fixture.py' not in board['kernel'].get('archives', [])
+          assert recipe['prelink']['native_apple_kext_prelink'] is False
+          assert recipe['packing_parameters']['packed_data_ramdisk'] is None and recipe['packing_parameters']['size_mib'] is None
+          by_component = {item['component']: item for item in manifest['resources']}
+          verified = [i for i in manifest['resources'] if i.get('status') == 'verified-on-vm' and i.get('extracted_sha256')]
+          assert len(verified) >= 8, f'expected >=8 verified 23G90 resources, got {len(verified)}'
+          for item in manifest['resources']:
+              assert len(item['manifest_digest_sha384']) == 96
+              if item.get('extracted_sha256'):
+                  assert len(item['extracted_sha256']) == 64
+                  assert item['manifest_digest_sha384'] != item['extracted_sha256']
+          for filename, pin in board['ipsw']['sha256'].items():
+              assert len(pin) == 64, f'ipsw.sha256[{filename}] is not SHA-256'
+          assert by_component['KernelCache']['decompressed_sha256'] == 'a17cd978b8c20c5a1099d2bbd5a142e5cbc80f36fc85a6676d4b7fa9ea7d6165'
+          print(f'iOS 26.6.2 23G90 target gate OK: source-only, {len(verified)} verified resources, 21G root / UFS constraint recorded')
           PY
           TREE=$(./unixnu --prepare)
           echo "UNIXNU_TREE=$TREE" >> "$GITHUB_ENV"
@@ -141,13 +161,32 @@ jobs:
           ./unixnu fetch xnu libplatform libdispatch AvailabilityVersions libpthread corecrypto-2023 IOStorageFamily 2>&1 | tee out/fairlady/logs/actions-fetch.log
           cp unixnu.lock out/fairlady/unixnu.lock
 
+      - name: Verify reference XNU 12377.121.6 source target (fail closed)
+        run: |
+          python3 - <<'PY'
+          import os, re
+          from pathlib import Path
+          tree = Path(os.environ['UNIXNU_TREE'])
+          feed = (tree / 'feeds.toml').read_text(encoding='utf-8')
+          if 'xnu-12377.121.6' not in feed or 'version = "12377.121.6"' not in feed:
+              match = re.search(r'ref\s*=\s*"([^"]+)"', feed)
+              got = match.group(1) if match else 'unknown'
+              raise SystemExit(
+                  'BLOCKED: reference iOS 26.6.2 (23G90) requires source XNU 12377.121.6 '
+                  '(Darwin 25.6.0) with 0 Apple kexts, but pinned UniXNU d9460eb feeds '
+                  f'{got}. Port annibale/hakios xnu-12377.121.6 into UniXNU-fairlady first; '
+                  'refusing to build a 21H461/10063 kernel under the 23G90 desktop target. '
+                  'NativeUfs patches, SMMU tests and all verify gates remain in place.')
+          print('XNU 12377.121.6 feed present; reference source target satisfied')
+          PY
+
       - name: Build XNU and the FAT payload
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           ./unixnu build kernel payload -j 3 2>&1 | tee out/fairlady/logs/actions-build.log
 
-      - name: Verify full prelink configuration, NativeUfs patches and userland resources
+      - name: Verify iOS 26.6.2 target resources, NativeUfs patches and payload contract
         run: |
           python3 - <<'PY'
           import hashlib, json, os, struct, tomllib
@@ -155,7 +194,7 @@ jobs:
           tree = Path(os.environ['UNIXNU_TREE'])
           board = tomllib.loads(Path('board.toml').read_text(encoding='utf-8'))
           manifest = json.loads(Path('resources/fairlady-userland-resources.json').read_text(encoding='utf-8'))
-          # NativeUfs board patches must be present in the prepared tree and linked source.
+          recipe = json.loads(Path('resources/fairlady-ios26-recipe.json').read_text(encoding='utf-8'))
           ufs = (tree / 'drivers/NativeUfs/NativeUfs.cpp').read_text(encoding='utf-8')
           smmu = (tree / 'drivers/NativeUfs/SmmuTakeover.h').read_text(encoding='utf-8')
           assert 'powerOnUfsController' in ufs and 'uicHibern8Exit' in ufs, 'NativeUfs power-on/hibernate patches missing'
@@ -163,31 +202,26 @@ jobs:
           assert '0x100000' in smmu and '0xd0000' not in smmu, 'SMMU window is not 1 MiB'
           patch = tree / 'patches/xnu/zzzzzz-fairlady-amfi-null-guard.patch'
           assert patch.is_file() and 'if (amfi == NULL)' in patch.read_text(encoding='utf-8')
-          # Userland manifest identity and kernelcache pin must agree with board.toml.
           assert manifest['ipsw']['url'] == board['ipsw']['url']
           assert (manifest['ipsw']['version'], manifest['ipsw']['build']) == (board['ipsw']['version'], board['ipsw']['build'])
           assert manifest['ipsw']['product'] == board['ipsw']['product']
-          assert manifest['ipsw']['device_class'] == board['ipsw']['device_class']
-          by_component = {item['component']: item for item in manifest['resources']}
-          assert by_component['KernelCache']['decompressed_sha256'] == board['kernel']['prelink']['kernelcache_sha256']
+          assert recipe['prelink']['native_apple_kext_prelink'] is False
           for item in manifest['resources']:
-              if 'manifest_digest_sha384' in item:
-                  assert len(item['manifest_digest_sha384']) == 96, f'{item["component"]} manifest digest is not SHA-384 hex'
-              if item['component'] != 'KernelCache':
-                  assert item.get('extracted_sha256') is None or len(item['extracted_sha256']) == 64
-          assert 'sha256' not in board['ipsw'], 'do not put SHA-384 manifest digests in [ipsw.sha256] extracted-file pins'
-          # The prelinked kernel must be a thin arm64 Mach-O carrying APFS and AMFI.
+              assert len(item['manifest_digest_sha384']) == 96, f'{item["component"]} manifest digest is not SHA-384 hex'
+              if item.get('extracted_sha256') is not None:
+                  assert len(item['extracted_sha256']) == 64
+          assert 'sha256' not in board['ipsw'] or all(len(v) == 64 for v in board['ipsw']['sha256'].values())
           kernel = Path('out/fairlady/kernel/kernel.macho').read_bytes()
-          assert kernel[:4] == b'\xcf\xfa\xed\xfe', 'prelinked kernel is not a thin 64-bit Mach-O'
+          assert kernel[:4] == b'\xcf\xfa\xed\xfe', 'kernel is not a thin 64-bit Mach-O'
           cputype = struct.unpack_from('<I', kernel, 4)[0]
-          assert cputype == 0x0100000c, f'prelinked kernel cputype {cputype:#x} != arm64'
-          assert len(kernel) > 32 * 1024 * 1024, f'prelinked kernel unexpectedly small: {len(kernel)} bytes'
-          for needle in (b'com.apple.filesystems.apfs', b'com.apple.driver.AppleMobileFileIntegrity'):
-              assert needle in kernel, f'prelinked kernel lacks {needle.decode()}'
+          assert cputype == 0x0100000c, f'kernel cputype {cputype:#x} != arm64'
+          assert len(kernel) > 16 * 1024 * 1024, f'kernel unexpectedly small: {len(kernel)} bytes'
           assert b'hibernate exit' in kernel and b'controller map' in kernel, 'NativeUfs source markers missing from kernel'
-          prelink_log = Path('out/fairlady/logs/prelink.log')
-          assert prelink_log.is_file(), 'prelink.log missing'
-          print(f'v18 prelink: kernel={len(kernel)} bytes cputype={cputype:#x}, APFS/AMFI and NativeUfs markers present; userland manifest pins agree')
+          payload = Path('out/fairlady/payload/payload.img')
+          assert payload.is_file(), 'payload.img missing'
+          report = json.loads(Path('out/fairlady/payload/payload.json').read_text(encoding='utf-8'))
+          assert report['payload_bytes'] == payload.stat().st_size
+          print(f'iOS26 target verify: kernel={len(kernel)} bytes, payload={payload.stat().st_size} bytes, NativeUfs markers present')
           PY
 
       - name: Check the native panic argument path

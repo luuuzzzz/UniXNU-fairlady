@@ -44,27 +44,38 @@ class UpstreamTest(unittest.TestCase):
             self.assertEqual(list((device / '.cache').iterdir()), [prepared])
             self.assertEqual((source / 'input').read_text(), 'upstream\n')
 
-    def test_board_declares_full_prelink_configuration(self):
+    def test_board_declares_ios26_source_only_configuration(self):
         defconfig = (DEVICE / 'configs/fairlady_defconfig').read_text()
         board = (DEVICE / 'board.toml').read_text()
-        self.assertIn('CONFIG_XNU_BUILD_ARCHIVES=y', defconfig)
-        self.assertIn('CONFIG_XNU_CRYPTO_BOOTSTRAP="prelinked"', defconfig)
-        self.assertIn('CONFIG_XNU_NATIVE_UFS=y', defconfig)
-        self.assertIn('CONFIG_XNU_TRUST_CACHE_RUNTIME=y', defconfig)
-        self.assertNotIn('CONFIG_XNU_SOURCE_MOCKFS=y', defconfig)
-        for option in ('CONFIG_XNU_SOURCE_CORECRYPTO14=y', 'CONFIG_XNU_SOURCE_PTHREAD=y',
-                       'CONFIG_XNU_ARM_DT_PLATFORM=y', 'CONFIG_XNU_ARMCPU=y'):
+        for option in (
+            'CONFIG_XNU_BUILD_ARCHIVES=y',
+            'CONFIG_XNU_CRYPTO_BOOTSTRAP="source"',
+            'CONFIG_XNU_NATIVE_UFS=y',
+            'CONFIG_XNU_TRUST_CACHE_RUNTIME=y',
+            'CONFIG_XNU_BOOT_PROGRESS=y',
+            'CONFIG_XNU_EARLY_BOOT_PROGRESS=y',
+            'CONFIG_XNU_SOURCE_CORECRYPTO14=y',
+            'CONFIG_XNU_SOURCE_PTHREAD=y',
+            'CONFIG_XNU_ARM_DT_PLATFORM=y',
+            'CONFIG_XNU_ARMCPU=y',
+        ):
             self.assertIn(option, defconfig)
-        self.assertIn('"source_only" = false', board)
-        self.assertIn('["kernel"."prelink"]', board)
-        self.assertIn('kits/NativePrelink/emit_prelink.py', board)
-        self.assertIn('f18b4df865405f2a287b84977d7aca745e056d656d9fc9df1662970ce2969de7', board)
-        self.assertIn('com.apple.driver.AppleMobileFileIntegrity=0xfffffff005ab4ae0', board)
-        self.assertIn('com.apple.filesystems.apfs', board)
+        self.assertNotIn('CONFIG_XNU_SOURCE_MOCKFS=y', defconfig)
+        self.assertNotIn('CONFIG_XNU_CRYPTO_BOOTSTRAP="prelinked"', defconfig)
+        self.assertIn('"os_profile" = "ios-26.6.2-23G90"', board)
+        self.assertIn('"version" = "26.6.2"', board)
+        self.assertIn('"build" = "23G90"', board)
+        self.assertIn('"product" = "iPhone18,3"', board)
+        self.assertIn('"device_class" = "v57ap"', board)
+        self.assertIn('"source_only" = true', board)
+        self.assertNotIn('["kernel"."prelink"]', board)
+        self.assertNotIn('"build" = "21H461"', board)
+        self.assertNotIn('iPad_Pro_HFR_17.7.11_21H461', board)
+        self.assertNotIn('f18b4df865405f2a287b84977d7aca745e056d656d9fc9df1662970ce2969de7', board)
         self.assertIn('"build-arm-platform.py"', board)
         self.assertNotIn('build-mockfs-fixture.py', board)
-        self.assertNotIn('["ipsw"."sha256"]', board)
-        self.assertNotIn('CONFIG_XNU_SOURCE_MOCKFS', defconfig)
+        self.assertIn('["ipsw"."sha256"]', board)
+        self.assertIn('"kernelcache.release.v57" = "ca27ef86c6153f2dc1639fbdb7713ae3fef66b90f8466ac73fa4f6c6a4ce1da7"', board)
 
     def test_amfi_null_guard_is_bundled(self):
         bundle = (DEVICE / 'patches/unixnu-source-kernel.patch').read_text(encoding='utf-8')
@@ -82,17 +93,22 @@ class UpstreamTest(unittest.TestCase):
         test_section = bundle[bundle.index('diff --git a/drivers/NativeUfs/tests/SmmuTakeover.cpp'):]
         self.assertIn('std::array<uint32_t,0x100000/4> r{}', test_section)
 
-    def test_v18_full_config_workflow_and_userland_manifest(self):
+    def test_ios26_workflow_and_userland_manifest(self):
         workflow = (DEVICE / '.github/workflows/xnu.yml').read_text(encoding='utf-8')
         manifest = (DEVICE / 'resources/fairlady-userland-resources.json').read_text(encoding='utf-8')
-        self.assertIn('Verify full prelink configuration, NativeUfs patches and userland resources', workflow)
+        recipe = json.loads((DEVICE / 'resources/fairlady-ios26-recipe.json').read_text(encoding='utf-8'))
+        self.assertIn('Verify reference XNU 12377.121.6 source target (fail closed)', workflow)
+        self.assertIn('Verify iOS 26.6.2 target resources, NativeUfs patches and payload contract', workflow)
         self.assertIn('resources/fairlady-userland-resources.json', workflow)
-        # The old v17 probe steps must be gone from the full-config job.
-        self.assertNotIn('Verify v17 raw-exit22 mockfs fixture', workflow)
-        self.assertNotIn('Build the signed v17 raw-exit22 mockfs root fixture', workflow)
-        for needle in ('KernelCache', '21H461', 'f18b4df865405f2a287b84977d7aca745e056d656d9fc9df1662970ce2969de7',
-                       '044-76040-038.dmg', '044-76034-038.dmg', 'AMFI', 'trustcache'):
+        self.assertNotIn("board['ipsw']['build'] == '21H461'", workflow)
+        self.assertNotIn('iPad_Pro_HFR_17.7.11_21H461', workflow)
+        for needle in ('iPhone18,3', '26.6.2', '23G90', 'v57ap', '094-96558-090.dmg.aea',
+                       '094-95851-092.dmg.aea', '094-96441-094.dmg', 'a17cd978b8c20c5a1099d2bbd5a142e5cbc80f36fc85a6676d4b7fa9ea7d6165'):
             self.assertIn(needle, manifest)
+        self.assertIs(recipe['prelink']['native_apple_kext_prelink'], False)
+        self.assertIsNone(recipe['packing_parameters']['packed_data_ramdisk'])
+        self.assertIsNone(recipe['packing_parameters']['size_mib'])
+        self.assertIn('not present in the iOS 26.6.2 reference recipe', recipe['packing_parameters']['value_status'])
 
     def test_display_and_touch_config_manifest(self):
         config = json.loads((DEVICE / 'resources/fairlady-display-touch-config.json').read_text(encoding='utf-8'))

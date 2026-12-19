@@ -1,0 +1,115 @@
+{
+  "schema": 1,
+  "source_document": {
+    "path": "docs/2026-12-06-full-report.zh.md",
+    "local_reference": "/tmp/refs2/k90_full_report.zh.md",
+    "sha256": "23b8ee75ca6236b6ba38236528aa90506aeedd01296f399bfa71e4be9191cde8",
+    "upstream_repo": "https://github.com/942314336/hackios-redmi-k90-ultra-warsaw",
+    "cloned_commit": "ba9f321ca721b544e951eaac273f760f19796a33"
+  },
+  "reference_target": {
+    "device": "REDMI K90 Ultra (warsaw, SM8750)",
+    "os": "iOS 26.6.2",
+    "build": "23G90",
+    "product": "iPhone18,3",
+    "xnu": "xnu-12377.121.6",
+    "darwin": "25.6.0",
+    "arch": "arm64",
+    "annibale_kernel_pin": "8ef044f2",
+    "annibale_userland_pin": "9d1d5bcc",
+    "build_host": "macOS 27.0.1, Xcode 27.2 / iPhoneOS SDK 27.2, clang 21 (arm64e userland)",
+    "ipsw": {
+      "url": "https://updates.cdn-apple.com/2026SummerFCS/c2f9fa07-0acc-4038-99f4-d7a4b1ac9c06/iPhone18,3_26.6.2_23G90_Restore.ipsw",
+      "bytes": 11481186987,
+      "sha256": "df5557bbfb2461e77b85dc7bef660af40e431d27e9750087850852d6890e8a3a"
+    },
+    "kernel": {
+      "file": "mach.development.bcm2837",
+      "bytes": 21376520,
+      "symbols": 92410
+    },
+    "loader": {
+      "file": "loader-phone.efi",
+      "bytes": 157184,
+      "image_bytes": 100663296,
+      "apple_kexts_in_loader": 0
+    },
+    "rootfs": {
+      "source_os_dmg_aea_bytes": 8390000000,
+      "expanded_os_dmg_bytes": 9760000000,
+      "source_systemos_dmg_aea_bytes": 2010000000,
+      "expanded_systemos_dmg_bytes": 5260000000,
+      "source_appos_dmg_bytes": 14700000,
+      "expanded_rootfs": "14 G",
+      "expanded_cryptex": "5.9 G",
+      "expanded_app_cryptex": "15 M",
+      "expanded_dsc": "5.9 G",
+      "total_expanded": "21 G"
+    },
+    "root26_apfs": {
+      "bytes_after_air": 6410240,
+      "before_air_bytes": 4194304,
+      "contents": [
+        "/fw/gen80000_zap.mbn",
+        "/lib/libannibaleair.dylib"
+      ],
+      "role": "small payload overlay, not the system root"
+    },
+    "payload_bytes_after_air": 32139000,
+    "desktop_extra": {
+      "libannibaleair_bytes": 14456000,
+      "libannibaleair_sha256_prefix": "4cf3431d",
+      "gen80000_zap_bytes": 12088,
+      "gen80000_zap_sha256": "81d7416f9c8b03c9449eaebf9ed3f55d385ff4549ec82750b5cc863e9d575148",
+      "desktop1_private_workset_bytes": 51013285
+    },
+    "ufs_layout": {
+      "darwin_bytes": "16 GiB",
+      "darwin_var_bytes": "103.969 GiB",
+      "darwin_nvram_bytes": "32 MiB",
+      "notes": "created by shrinking /data (f2fs) and rewriting GPT; irreversible without backup"
+    }
+  },
+  "packing_parameters": {
+    "packed_data_ramdisk": null,
+    "size_mib": null,
+    "value_status": "not present in the iOS 26.6.2 reference recipe",
+    "note": "The referenced K90 report describes a 96 MiB boot loader image and a 32,139,000-byte overlay payload written to a 16 GiB UFS darwin partition; it does not use UniXNU packed_data_ramdisk or size_mib. Those two keys belong to the earlier UniXNU-piano 21H461 experiment cited in the report (size_mib=160, packed ramdisk, oem ramdisk). Do not copy them as if they were part of iOS 26 desktop."
+  },
+  "prelink": {
+    "native_apple_kext_prelink": false,
+    "reference_kernel_route": "source XNU 12377.121.6 built with annibale/warsaw kernel changes; final loader carries 0 Apple kexts; APFS/AMFI/display are built into the custom kernel stack. NativePrelink of the 23G90 kernelcache is NOT part of the reference recipe.",
+    "fairlady_status": "blocked: pinned UniXNU d9460eb builds XNU 10063.141.1 only; 23G90 kernelcache was decoded and pinned (72,712,192 B sha256 a17cd978...) but must not be fed to NativePrelink without a matching xnu-12377 port and relocation/ABI proofs."
+  },
+  "display_touch": {
+    "reference_device": {
+      "panel": "P12X",
+      "touch": "Goodix GT9916K",
+      "resolution": "1280x2772"
+    },
+    "fairlady_required": {
+      "panel": "AA616_P_7_A0020",
+      "resolution": "1216x2640",
+      "touch": "synaptics-s3910",
+      "note": "do not copy reference P12X/GT9916K drivers or touchscreen=2 boot-arg; fairlady-specific driver port and pin bindings required"
+    }
+  },
+  "fairlady_reuse_vs_specific": {
+    "direct_reuse": [
+      "iOS 26.6.2 / 23G90 / iPhone18,3 IPSW asset list and SHA-384/SHA-256 separation",
+      "annibale kernel/userland pins and XNU 12377 architecture as the reference direction",
+      "rootfs layout requirements: OS + SystemOS + AppOS + trust caches + root hashes + Data volume",
+      "RAM payload cannot replace the 21 G root; UFS/APFS root or no desktop",
+      "display handoff concept GOP framebuffer -> XNU BootProgress/GopFramebuffer",
+      "NativeUfs power-on/SMMU/HIBERN8 patches retained (fairlady board patches)"
+    ],
+    "fairlady_specific_todo": [
+      "port xnu-12377.121.6 build + annibale userland integration to UniXNU-fairlady",
+      "fairlady AA616_P_7_A0020 panel driver (GopFramebuffer/BootProgress wiring)",
+      "fairlady synaptics-s3910 touch driver (GeniSPI/S3910)",
+      "fairlady GPU zap/firmware and arm64e libannibaleair build",
+      "fairlady UFS GPT/LBAs, Data seed UUID/root matching, full backup/rollback and user approval before any UFS write",
+      "fairlady /memory/reg verification for dram_size/owned_memory_size"
+    ]
+  }
+}
