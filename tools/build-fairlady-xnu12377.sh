@@ -43,6 +43,11 @@ fi
 
 # Export headers, build the two open-source kernel libraries against them, then build the kernel.
 run_logged bash "$ANNIBALE_KERNEL/xnu26/build-macos.sh" exporthdrs installhdrs
+# XNU 12377 does not contain IOKit/storage headers (they come from IOStorageFamily).
+# Export them into the same tree XNU compiles against before building bsd.
+STORAGE_EXPORT="$SRC/BUILD/obj/EXPORT_HDRS/iokit/IOKit/storage"
+mkdir -p "$STORAGE_EXPORT"
+cp "$IOSTORAGE_FAMILY"/*.h "$STORAGE_EXPORT/"
 run_logged bash "$ANNIBALE_KERNEL/xnu26/deps-macos.sh" --stage2
 run_logged bash "$ANNIBALE_KERNEL/xnu26/build-macos.sh"
 
