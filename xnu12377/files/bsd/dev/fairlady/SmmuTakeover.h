@@ -37,7 +37,7 @@ static UfsSmmuPlan planUfsSmmuBank(uint16_t stream, uint64_t dma, uint64_t bytes
   unsigned banks = idr1 & 255;
   p.pages = 1U << (((idr1 >> 28) & 7) + 1);
   if ((idr1 >> 31) || !count || p.pages > 128 || banks < 2 || banks > 128 ||
-      (p.pages + banks) * 4096 > 0xd0000) {
+      (p.pages + banks) * 4096 > 0x100000) {
     p.error = "unsupported SMMU geometry"; return p;
   }
   if (count > 128) count = 128; // Firmware's reliably accessible groups only.
