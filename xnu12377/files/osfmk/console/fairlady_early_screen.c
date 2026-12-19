@@ -1,13 +1,24 @@
 /*
- * fairlady v20 ultra-early screen markers.
+ * fairlady v21 ultra-early VM screen markers (v20 S1..S7 retained).
  *
  * This file is linked into xnu-12377.121.6 for the OnePlus 15T (fairlady /
  * SM8850) and is deliberately freestanding: fairlady_early_entry_c() runs from
  * _start before the MMU and before any kernel C runtime exists.  It paints the
  * GOP framebuffer directly
  * at its physical address (boot_args.Video.v_baseAddr, 0xFC300000 on the
- * OnePlus 15T) so a v20 photo can tell whether XNU executed _start, arm_init,
- * PE_init_platform, arm_vm_init, PE_init_iokit, and vc_fairlady_boot_logo.
+ * OnePlus 15T) so a photo can tell whether XNU executed _start, arm_init,
+ * PE_init_platform, arm_vm_init (including the TTBR0/TTBR1 switch), pmap
+ * bootstrap, PE_init_iokit, and vc_fairlady_boot_logo.
+ *
+ * v21 additions (RAM-only, no UFS/GPT access):
+ *  - S4.1..S4.10 markers around/inside arm_vm_init.
+ *  - pre-switch markers use the low-PA framebuffer mapping (TTBR0 bootstrap
+ *    table patched to Normal-non-cacheable write-combining by start.s);
+ *  - post-switch markers use phystokv(fb) from the new KVA/physmap table and
+ *    clean the D-cache with dc cvac, because arm_vm_init replaces TTBR0 with
+ *    the zeroed invalid_ttep and removes the low identity mapping;
+ *  - footer keeps a persistent color trace of every stage that executed and
+ *    prints raw boot_args height vs effective height to investigate 1536/2640.
  *
  * The code uses no FP/SIMD and no external library calls (constant /10 is
  * lowered to arm64 udiv), and is built with -ffreestanding -fno-builtin
@@ -41,6 +52,19 @@ static f_u64 g_boot_args_pa;
 static f_u32 g_screen_ready;
 static f_u32 g_screen_kva;
 static f_u32 g_stage_lines;
+static f_u64 g_draw_base;      /* active framebuffer VA/PA for the current phase */
+static f_u64 g_fb_alias;       /* phystokv(fb) KVA alias after the MMU switch */
+static f_u32 g_vm_phase;       /* 1: post-TTBR0-switch alias, needs dc cvac */
+static f_u32 g_trace_count;
+static f_u32 g_trace_colors[24];
+static f_u32 g_ba_raw_width;
+static f_u32 g_ba_raw_height;
+static f_u32 g_ba_raw_rowbytes;
+
+/* Keep all v20 marker literals and add the v21 build marker in one used blob. */
+static const char fairlady_build_markers[] __attribute__((used)) =
+	"FAIRLADY XNU V20 ULTRA-EARLY SCREEN MARKER\0"
+	"FAIRLADY XNU V21 ULTRA-EARLY VM MARKER\0";
 
 /* 5x7 glyphs, five bits per row, MSB = leftmost column. */
 static const f_u8 font5x7[128][7] = {
@@ -111,7 +135,7 @@ static void fill_rect(f_u32 x, f_u32 y, f_u32 w, f_u32 h, f_u32 color)
 	if (y + h > g_fb_height) {
 		h = g_fb_height - y;
 	}
-	p = (volatile f_u32 *)(g_fb_base + (f_u64)y * g_fb_rowbytes + (f_u64)x * 4ULL);
+	p = (volatile f_u32 *)(g_draw_base + (f_u64)y * g_fb_rowbytes + (f_u64)x * 4ULL);
 	for (row = 0; row < h; row++) {
 		for (col = 0; col < w; col++) {
 			p[col] = color;
@@ -131,13 +155,13 @@ static void clear_screen(f_u32 color)
 		return;
 	}
 	if ((g_fb_rowbytes & 7U) == 0) {
-		p64 = (volatile f_u64 *)g_fb_base;
+		p64 = (volatile f_u64 *)g_draw_base;
 		words = ((f_u64)g_fb_rowbytes * (f_u64)g_fb_height) >> 3;
 		for (i = 0; i < words; i++) {
 			p64[i] = ((f_u64)color << 32) | (f_u64)color;
 		}
 	} else {
-		p32 = (volatile f_u32 *)g_fb_base;
+		p32 = (volatile f_u32 *)g_draw_base;
 		words = ((f_u64)g_fb_stride_px * (f_u64)g_fb_height);
 		for (i = 0; i < words; i++) {
 			p32[i] = color;
@@ -165,7 +189,7 @@ static void draw_char(f_u32 x, f_u32 y, char ch, f_u32 scale, f_u32 color)
 				if (py >= g_fb_height) {
 					continue;
 				}
-				p = (volatile f_u32 *)(g_fb_base + (f_u64)py * g_fb_rowbytes +
+				p = (volatile f_u32 *)(g_draw_base + (f_u64)py * g_fb_rowbytes +
 				    (f_u64)(x + col * scale) * 4ULL);
 				for (sx = 0; sx < scale; sx++) {
 					if (x + col * scale + sx < g_fb_width) {
@@ -202,13 +226,13 @@ static void draw_hex(f_u32 x, f_u32 y, f_u64 v, f_u32 digits, f_u32 scale, f_u32
 	}
 }
 
-static void draw_dec(f_u32 x, f_u32 y, f_u32 v, f_u32 scale, f_u32 color)
+static f_u32 draw_dec(f_u32 x, f_u32 y, f_u32 v, f_u32 scale, f_u32 color)
 {
 	char buf[12];
 	f_u32 n = 0, i;
 	if (v == 0) {
 		draw_char(x, y, '0', scale, color);
-		return;
+		return x + 6U * scale;
 	}
 	while (v > 0U && n < 10U) {
 		buf[n++] = (char)('0' + (v % 10U));
@@ -217,19 +241,74 @@ static void draw_dec(f_u32 x, f_u32 y, f_u32 v, f_u32 scale, f_u32 color)
 	for (i = 0; i < n; i++) {
 		draw_char(x + i * 6U * scale, y, buf[n - 1U - i], scale, color);
 	}
+	return x + n * 6U * scale;
+}
+
+static void flush_fb_cache(void)
+{
+	if (!g_vm_phase) {
+		return;
+	}
+#if defined(__aarch64__)
+	{
+		f_u64 p = g_draw_base & ~63ULL;
+		f_u64 end = g_draw_base + (f_u64)g_fb_rowbytes * (f_u64)g_fb_height;
+		while (p < end) {
+			__asm__ volatile("dc cvac, %0" : : "r"(p) : "memory");
+			p += 64ULL;
+		}
+		__asm__ volatile("dsb sy" ::: "memory");
+	}
+#endif
 }
 
 static void draw_footer(f_u32 stage, const char *label, f_u32 color)
 {
 	f_u32 y = (g_fb_height > 280U) ? (g_fb_height - 280U) : 0U;
 	f_u32 x;
+	f_u32 i;
+	f_u32 tx;
+	f_u32 ty;
+	f_u32 cell = 52U;
+
 	fill_rect(0, y, g_fb_width, 220U, 0xFF000000U);
 	fill_rect(0, y, g_fb_width, 8U, color);
 	x = 40U;
-	x = draw_text(x, y + 34U, "LAST STAGE S", 4U, 0xFFFFFFFFU);
-	draw_dec(x, y + 34U, stage, 4U, color);
+	x = draw_text(x, y + 34U, "LAST STAGE ", 4U, 0xFFFFFFFFU);
+	if (stage >= 400U) {
+		draw_text(x, y + 34U, "S4.", 4U, color);
+		draw_dec(x + 3U * 24U, y + 34U, stage - 400U, 4U, color);
+	} else if (stage >= 40U) {
+		draw_text(x, y + 34U, "S4.", 4U, color);
+		draw_dec(x + 3U * 24U, y + 34U, stage - 40U, 4U, color);
+	} else {
+		draw_text(x, y + 34U, "S", 4U, color);
+		draw_dec(x + 24U, y + 34U, stage, 4U, color);
+	}
 	x = 40U;
 	draw_text(x, y + 120U, label, 4U, 0xFFFFFFFFU);
+	/* v21: raw boot_args height vs effective/sanitized height. */
+	x = draw_text(40U, y + 168U, "BAH=", 3U, 0xFFC0C0C0U);
+	x = draw_dec(x, y + 168U, g_ba_raw_height, 3U, 0xFFFFFFFFU);
+	x = draw_text(x, y + 168U, " H=", 3U, 0xFFC0C0C0U);
+	x = draw_dec(x, y + 168U, g_fb_height, 3U, 0xFFFFFFFFU);
+	x = draw_text(x, y + 168U, " W=", 3U, 0xFFC0C0C0U);
+	x = draw_dec(x, y + 168U, g_fb_width, 3U, 0xFFFFFFFFU);
+	x = draw_text(x, y + 168U, " R=", 3U, 0xFFC0C0C0U);
+	draw_dec(x, y + 168U, g_fb_rowbytes, 3U, 0xFFFFFFFFU);
+	/* Persistent trace: every stage call appends one color square here. */
+	if (g_fb_width > 820U) {
+		tx = g_fb_width - 400U;
+		ty = y + 16U;
+		for (i = 0; i < g_trace_count && i < 24U; i++) {
+			f_u32 cx = tx + (i % 6U) * cell;
+			f_u32 cy = ty + (i / 6U) * cell;
+			if (cy + 44U >= y + 214U) {
+				break;
+			}
+			fill_rect(cx, cy, 44U, 44U, g_trace_colors[i]);
+		}
+	}
 }
 
 static void screen_stage(f_u32 stage, const char *label, f_u32 color)
@@ -237,6 +316,9 @@ static void screen_stage(f_u32 stage, const char *label, f_u32 color)
 	f_u32 line_y;
 	if (!g_screen_ready) {
 		return;
+	}
+	if (g_trace_count < 24U) {
+		g_trace_colors[g_trace_count++] = color;
 	}
 	line_y = 430U + g_stage_lines * 62U;
 	if (line_y + 50U < g_fb_height) {
@@ -247,23 +329,79 @@ static void screen_stage(f_u32 stage, const char *label, f_u32 color)
 	g_stage_lines++;
 	draw_footer(stage, label, color);
 	screen_barrier();
+	flush_fb_cache();
+}
+
+static f_u32 stage_color(f_u32 stage)
+{
+	switch (stage) {
+	case 1: return 0xFFFFFF00U;
+	case 2: return 0xFF00FFFFU;
+	case 3: return 0xFF00FF00U;
+	case 4: return 0xFFFF8000U;
+	case 41: return 0xFFFF0000U;
+	case 42: return 0xFFFF8000U;
+	case 43: return 0xFFFFFF00U;
+	case 44: return 0xFF00FF00U;
+	case 45: return 0xFF00FFFFU;
+	case 46: return 0xFF00A0FFU;
+	case 47: return 0xFFFF00FFU;
+	case 48: return 0xFFFFFFFFU;
+	case 49: return 0xFFA0FFA0U;
+	case 410: return 0xFFFF40FFU;
+	case 5: return 0xFFFF00FFU;
+	case 6: return 0xFF00A0FFU;
+	case 7: return 0xFFFFFFFFU;
+	default: return 0xFFFFFFFFU;
+	}
 }
 
 void
 fairlady_early_screen_stage(f_u32 stage, const char *label)
 {
-	f_u32 color = 0xFFFFFFFFU;
-	switch (stage) {
-	case 1: color = 0xFFFFFF00U; break;
-	case 2: color = 0xFF00FFFFU; break;
-	case 3: color = 0xFF00FF00U; break;
-	case 4: color = 0xFFFF8000U; break;
-	case 5: color = 0xFFFF00FFU; break;
-	case 6: color = 0xFF00A0FFU; break;
-	case 7: color = 0xFFFFFFFFU; break;
-	default: break;
-	}
+	f_u32 color = stage_color(stage);
+	g_draw_base = g_fb_base;
+	g_vm_phase = 0U;
 	screen_stage(stage, label, color);
+}
+
+/* v21: save the KVA framebuffer alias computed after arm_vm_physmap_init(). */
+void
+fairlady_early_set_vm_alias(f_u64 fb_kva)
+{
+	if (fb_kva >= 0xFFFF000000000000ULL) {
+		g_fb_alias = fb_kva;
+	}
+}
+
+/* v21 post-MMU-switch stage: draw through phystokv(fb) and clean D-cache. */
+void
+fairlady_early_screen_stage_vm(f_u32 stage, const char *label, f_u64 fb_kva)
+{
+	fairlady_early_set_vm_alias(fb_kva);
+	if (g_fb_alias < 0xFFFF000000000000ULL) {
+		return;
+	}
+	g_draw_base = g_fb_alias;
+	g_vm_phase = 1U;
+	screen_stage(stage, label, stage_color(stage));
+}
+
+void
+fairlady_early_screen_stage_alias(f_u32 stage, const char *label)
+{
+	if (g_fb_alias < 0xFFFF000000000000ULL) {
+		return;
+	}
+	g_draw_base = g_fb_alias;
+	g_vm_phase = 1U;
+	screen_stage(stage, label, stage_color(stage));
+}
+
+f_u64
+fairlady_early_fb_pa(void)
+{
+	return g_fb_base;
 }
 
 void
@@ -278,8 +416,18 @@ fairlady_screen_stage_kva(f_u64 base, f_u64 rowbytes, f_u32 width, f_u32 height,
 		g_fb_stride_px = g_fb_rowbytes >> 2;
 		g_screen_ready = 1U;
 		g_screen_kva = 1U;
+		g_draw_base = base;
+		g_vm_phase = 0U;
+		screen_stage(stage, label, stage_color(stage));
+		return;
 	}
-	fairlady_early_screen_stage(stage, label);
+	/* v21: if vinfo is not ready yet, keep drawing through the physmap alias
+	 * saved by arm_vm_init instead of falling back to the unmapped low PA. */
+	if (g_fb_alias >= 0xFFFF000000000000ULL) {
+		g_draw_base = g_fb_alias;
+		g_vm_phase = 1U;
+		screen_stage(stage, label, stage_color(stage));
+	}
 }
 
 /* Called from _start via fairlady_early_entry with x0 = boot_args PA. */
@@ -297,6 +445,12 @@ fairlady_early_entry_c(f_u64 boot_args_pa)
 	g_screen_ready = 0U;
 	g_screen_kva = 0U;
 	g_stage_lines = 0U;
+	g_trace_count = 0U;
+	g_vm_phase = 0U;
+	g_fb_alias = 0ULL;
+	g_ba_raw_width = 0U;
+	g_ba_raw_height = 0U;
+	g_ba_raw_rowbytes = 0U;
 	g_boot_args_pa = boot_args_pa;
 	if (boot_args_pa >= 0x100000ULL && boot_args_pa < 0x400000000ULL) {
 		fb = ba[BA_VIDEO_BASE_OFF >> 3];
@@ -304,6 +458,9 @@ fairlady_early_entry_c(f_u64 boot_args_pa)
 		width = ba[BA_VIDEO_WIDTH_OFF >> 3];
 		height = ba[BA_VIDEO_HEIGHT_OFF >> 3];
 		depth = ba[BA_VIDEO_DEPTH_OFF >> 3];
+		g_ba_raw_width = (f_u32)width;
+		g_ba_raw_height = (f_u32)height;
+		g_ba_raw_rowbytes = (f_u32)row;
 	}
 	if (fb < 0x01000000ULL || fb >= 0x8000000000ULL) {
 		fb = FB_FALLBACK_PA;
@@ -318,6 +475,7 @@ fairlady_early_entry_c(f_u64 boot_args_pa)
 		row = FB_FALLBACK_ROWBYTES;
 	}
 	g_fb_base = fb;
+	g_draw_base = fb;
 	g_fb_width = (f_u32)width;
 	g_fb_height = (f_u32)height;
 	g_fb_rowbytes = (f_u32)row;
@@ -333,7 +491,7 @@ fairlady_early_entry_c(f_u64 boot_args_pa)
 	if (g_fb_width > 148U) {
 		fill_rect(g_fb_width - 88U, 64U, 48U, 48U, 0xFFFF00FFU);
 	}
-	draw_text(40U, 64U, "FAIRLADY XNU V20", 6U, 0xFFFFFFFFU);
+	draw_text(40U, 64U, "FAIRLADY XNU V21", 6U, 0xFFFFFFFFU);
 	draw_text(40U, 196U, "ULTRA-EARLY SCREEN MARKER", 4U, 0xFF00FFFFU);
 	draw_text(40U, 300U, "BA=0X", 3U, 0xFFA0A0A0U);
 	draw_hex(40U + 7U * 18U, 300U, boot_args_pa, 8U, 3U, 0xFFFFFFFFU);
@@ -348,7 +506,7 @@ fairlady_early_entry_c(f_u64 boot_args_pa)
 	/* horizontal rule */
 	for (y = 760U; y < 768U; y++) {
 		for (x = 40U; x < g_fb_width - 40U; x++) {
-			volatile f_u32 *p = (volatile f_u32 *)(g_fb_base + (f_u64)y * g_fb_rowbytes + (f_u64)x * 4ULL);
+			volatile f_u32 *p = (volatile f_u32 *)(g_draw_base + (f_u64)y * g_fb_rowbytes + (f_u64)x * 4ULL);
 			*p = 0xFF00A0FFU;
 		}
 	}

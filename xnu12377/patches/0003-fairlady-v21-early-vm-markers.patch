@@ -1,0 +1,105 @@
+diff --git a/osfmk/arm/arm_init.c b/osfmk/arm/arm_init.c
+index 94a9983..5ac30f3 100644
+--- a/osfmk/arm/arm_init.c
++++ b/osfmk/arm/arm_init.c
+@@ -352,6 +352,7 @@ __startup_func
+ extern void loader_checkpoint(uint64_t n);
+ /* fairlady v20 ultra-early framebuffer stage markers (no console dependency). */
+ extern void fairlady_early_screen_stage(unsigned int stage, const char *label);
++extern void fairlady_early_screen_stage_alias(unsigned int stage, const char *label);
+ 
+ void
+ 
+@@ -600,6 +601,7 @@ arm_init(
+ 
+ 	fairlady_early_screen_stage(4, "S4 PRE_VM_INIT");
+ 	arm_vm_init(xmaxmem, args);
++	fairlady_early_screen_stage_alias(410, "S4.10 ARM_VM_RET");
+ 	loader_checkpoint(17);
+ 
+ 	if (debug_boot_arg) {
+diff --git a/osfmk/arm64/arm_vm_init.c b/osfmk/arm64/arm_vm_init.c
+index 756af52..9366a39 100644
+--- a/osfmk/arm64/arm_vm_init.c
++++ b/osfmk/arm64/arm_vm_init.c
+@@ -1807,9 +1807,16 @@ init_ptpages(tt_entry_t *tt, vm_map_address_t start, vm_map_address_t end, bool
+ #define ARM64_PHYSMAP_SLIDE_RANGE (1ULL << 30) // 1 GB
+ #define ARM64_PHYSMAP_SLIDE_MASK  (ARM64_PHYSMAP_SLIDE_RANGE - 1)
+ 
++/* fairlady v21 RAM-only VM stage markers (no console/UFS dependency). */
++extern void fairlady_early_screen_stage(unsigned int stage, const char *label);
++extern void fairlady_early_screen_stage_vm(unsigned int stage, const char *label, uint64_t fb_kva);
++extern void fairlady_early_set_vm_alias(uint64_t fb_kva);
++extern uint64_t fairlady_early_fb_pa(void);
++
+ void
+ arm_vm_init(uint64_t memory_size, boot_args * args)
+ {
++	fairlady_early_screen_stage(41, "S4.1 VM_INIT_ENTRY");
+ 	vm_map_address_t va_l1, va_l1_end;
+ 	tt_entry_t       *cpu_l1_tte;
+ 	vm_map_address_t va_l2, va_l2_end;
+@@ -1819,6 +1826,7 @@ arm_vm_init(uint64_t memory_size, boot_args * args)
+ 	uint64_t         mem_segments;
+ 	vm_offset_t      ptpage_vaddr;
+ 	vm_map_address_t dynamic_memory_begin;
++	uint64_t         fairlady_fb_kva;
+ 
+ 	/*
+ 	 * Get the virtual and physical kernel-managed memory base from boot_args.
+@@ -1853,6 +1861,7 @@ arm_vm_init(uint64_t memory_size, boot_args * args)
+ 		panic("Unsupported memory configuration %lx", mem_size);
+ 	}
+ #endif
++	fairlady_early_screen_stage(42, "S4.2 ARGS_OK");
+ 
+ #if defined(ARM_LARGE_MEMORY)
+ 	unsigned long physmap_l1_entries = ((real_phys_size + ARM64_PHYSMAP_SLIDE_RANGE) >> ARM_TT_L1_SHIFT) + 1;
+@@ -2161,7 +2170,11 @@ arm_vm_init(uint64_t memory_size, boot_args * args)
+ 	kasan_init();
+ #endif /* KASAN */
+ 
++	fairlady_early_screen_stage(43, "S4.3 PT_INIT_OK");
+ 	arm_vm_physmap_init(args);
++	fairlady_fb_kva = (uint64_t)phystokv((pmap_paddr_t)fairlady_early_fb_pa());
++	fairlady_early_set_vm_alias(fairlady_fb_kva);
++	fairlady_early_screen_stage(44, "S4.4 PHYSMAP_OK");
+ 	set_mmu_ttb_alternate(cpu_ttep & TTBR_BADDR_MASK);
+ 
+ 	ml_enable_monitor();
+@@ -2174,6 +2187,8 @@ arm_vm_init(uint64_t memory_size, boot_args * args)
+ 	cpu_tte = (tt_entry_t*)(phystokv(cpu_ttep));
+ 	invalid_tte = (tt_entry_t*)(phystokv(invalid_ttep));
+ 
++	fairlady_early_screen_stage_vm(45, "S4.5 MMU_SWITCHED", fairlady_fb_kva);
++
+ 	// From here on out, we're off the bootstrap translation tables.
+ 
+ 
+@@ -2265,7 +2280,9 @@ arm_vm_init(uint64_t memory_size, boot_args * args)
+     }
+ #endif
+ #endif
++	fairlady_early_screen_stage_vm(46, "S4.6 PRE_PMAP_BOOT", fairlady_fb_kva);
+ 	pmap_bootstrap(dynamic_memory_begin);
++	fairlady_early_screen_stage_vm(47, "S4.7 PMAP_BOOT_DONE", fairlady_fb_kva);
+ 
+ 	disable_preemption();
+ 
+@@ -2317,6 +2334,8 @@ arm_vm_init(uint64_t memory_size, boot_args * args)
+ 		cpu_l1_tte++;
+ 	}
+ 
++	fairlady_early_screen_stage_vm(48, "S4.8 DYN_L3_DONE", fairlady_fb_kva);
++
+ #if defined(KERNEL_INTEGRITY_KTRR) || defined(KERNEL_INTEGRITY_CTRR) || defined(KERNEL_INTEGRITY_PV_CTRR)
+ 	/*
+ 	 * In this configuration, the bootstrap mappings (arm_vm_init) and
+@@ -2391,6 +2410,7 @@ arm_vm_init(uint64_t memory_size, boot_args * args)
+ #endif
+ 	first_avail = avail_start;
+ 	patch_low_glo_static_region(args->topOfKernelData, avail_start - args->topOfKernelData);
++	fairlady_early_screen_stage_vm(49, "S4.9 VM_INIT_DONE", fairlady_fb_kva);
+ 	enable_preemption();
+ }
+ 

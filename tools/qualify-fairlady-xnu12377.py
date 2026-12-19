@@ -141,6 +141,14 @@ def main():
     marker = b'fairlady AA616_P_7_A0020 1216x2640 GOP BootProgress GopFramebuffer synaptics-s3910'
     marker_ok = marker in data
     nativeufs_markers = (b'hibernate exit' in data and b'controller map' in data)
+    v21_markers = (
+        b'FAIRLADY XNU V21', b'ULTRA-EARLY VM MARKER',
+        b'S4.1 VM_INIT_ENTRY', b'S4.2 ARGS_OK', b'S4.3 PT_INIT_OK',
+        b'S4.4 PHYSMAP_OK', b'S4.5 MMU_SWITCHED', b'S4.6 PRE_PMAP_BOOT',
+        b'S4.7 PMAP_BOOT_DONE', b'S4.8 DYN_L3_DONE', b'S4.9 VM_INIT_DONE',
+        b'S4.10 ARM_VM_RET',
+    )
+    v21_missing = [m.decode('ascii') for m in v21_markers if m not in data]
 
     loadable_checks = {
         'thin_arm64_mh_execute': info['header']['cputype'] == CPU_TYPE_ARM64 and info['header']['filetype'] == MH_EXECUTE,
@@ -160,6 +168,7 @@ def main():
         'no_apple_prelinked_kext_segments': not info['prelink_segments'],
         'fairlady_gop_logo_marker': marker_ok,
         'nativeufs_board_patch_markers': nativeufs_markers,
+        'fairlady_v21_early_vm_markers': not v21_missing,
     }
     report = {
         'schema': 'fairlady-xnu12377-source-qualification/v1',
@@ -192,7 +201,9 @@ def main():
         'checks': {'loadable': loadable_checks, 'instruction_relocation_complete': reloc_checks,
                    'runtime_qualified': runtime_checks,
                    'version_strings': version_strings, 'fairlady_marker': marker_ok,
-                   'nativeufs_markers': nativeufs_markers},
+                   'nativeufs_markers': nativeufs_markers,
+                   'fairlady_v21_early_vm_markers': not v21_missing,
+                   'v21_missing_markers': v21_missing},
         'loadable': all(loadable_checks.values()),
         'instruction_relocation_complete': all(reloc_checks.values()),
         'runtime_qualified': all(runtime_checks.values()),
