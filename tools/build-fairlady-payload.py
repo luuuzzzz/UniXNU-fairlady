@@ -11,6 +11,10 @@ What it does, in order (all inside payload-root/ except the output image):
 
   1. refuses anything that is not a thin 64-bit Mach-O (gzip, ELF, FAT, Android boot images);
   2. copies the kernel to payload-root/EFI/UniXNU/Payloads/kernel.macho;
+  2a. optionally validates a DarwinBoot version-2 trust-cache bundle, copies it to
+     payload-root/EFI/UniXNU/Payloads/kernel.macho.trustcache, and passes
+     --trust-cache to scripts/make-fairlady-adt.py so /chosen/memory-map/TrustCache
+     is emitted as a 16-byte zero placeholder (mutual sidecar/ADT contract);
   3. optionally validates a dense ramdisk, copies it to
      payload-root/EFI/UniXNU/Payloads/<ramdisk-name> (default scratch-data.img),
      and passes --ramdisk to scripts/make-fairlady-adt.py so
@@ -204,7 +208,51 @@ def check_ramdisk(path):
     }
 
 
-def regenerate_adt(board_path, adt_path, ramdisk=False):
+def check_trustcache(path):
+    """Validate a DarwinBoot version-2 trust-cache bundle (<=16 MiB sidecar)."""
+    if not path.is_file():
+        fail(f"trust cache not found: {path}")
+    data = path.read_bytes()
+    size = len(data)
+    if size < 8:
+        fail(f"{path} is too small for a DarwinBoot trust-cache bundle")
+    if size > 16 * 1024 * 1024:
+        fail(f"{path} is {size} bytes, larger than DarwinBoot's 16 MiB trust-cache bound")
+    count = struct.unpack_from("<I", data, 0)[0]
+    if count < 1 or count > 128 or count > (size - 4) // 4:
+        fail(f"{path} trust-cache module count {count} is invalid")
+    entries_total = 0
+    for index in range(count):
+        start = struct.unpack_from("<I", data, 4 + index * 4)[0]
+        end = struct.unpack_from("<I", data, 8 + index * 4)[0] if index + 1 < count else size
+        if start < 4 + count * 4 or (start & 3) or end > size or end < start or end - start < 24:
+            fail(f"{path} trust-cache module {index} has invalid range {start}..{end}")
+        version, _module_uuid, entries = struct.unpack_from("<I16sI", data, start)
+        if version != 2:
+            fail(f"{path} trust-cache module {index} version is {version}, expected 2")
+        if end - start != 24 + entries * 24:
+            fail(f"{path} trust-cache module {index} length does not match {entries} entries")
+        entries_total += entries
+        for entry in range(entries):
+            at = start + 24 + entry * 24
+            if entry and data[at - 24:at - 4] >= data[at:at + 20]:
+                fail(f"{path} trust-cache hashes are not strictly ascending")
+            if not 1 <= data[at + 20] <= 4:
+                fail(f"{path} trust-cache entry {entry} has invalid hash type {data[at + 20]}")
+    digest = sha256(path)
+    print(f"trustcache: {path} {size} bytes sha256 {digest} format=trustcache-v2-bundle modules={count} entries={entries_total}")
+    return {
+        "source": str(path),
+        "bytes": size,
+        "sha256": digest,
+        "format": "trustcache-v2-bundle",
+        "modules": count,
+        "entries": entries_total,
+        "installed_path": "EFI/UniXNU/Payloads/kernel.macho.trustcache",
+    }
+
+
+def regenerate_adt(board_path, adt_path, ramdisk=False, trust_cache=False):
     board = tomllib.loads(board_path.read_text(encoding="utf-8"))
     payload = board.get("payload", {})
     adt = payload.get("adt", {})
@@ -220,6 +268,8 @@ def regenerate_adt(board_path, adt_path, ramdisk=False):
         command += ["--dram-base", str(adt["dram_base"])]
     if ramdisk:
         command.append("--ramdisk")
+    if trust_cache:
+        command.append("--trust-cache")
     print("run:", " ".join(command))
     subprocess.run(command, check=True)
 
@@ -248,9 +298,16 @@ def regenerate_adt(board_path, adt_path, ramdisk=False):
         fail("ADT is missing /chosen/memory-map/RAMDisk placeholder for --ramdisk")
     if not ramdisk and (has_ramdisk or "PackedRAMDisk" in memory_map):
         fail("ADT has a RAMDisk placeholder but --ramdisk was not supplied")
+    has_trust_cache = "TrustCache" in memory_map
+    if has_trust_cache and memory_map["TrustCache"] != bytes(16):
+        fail(f"ADT TrustCache placeholder must be 16 zero bytes, got {len(memory_map['TrustCache'])} bytes")
+    if trust_cache and not has_trust_cache:
+        fail("ADT is missing /chosen/memory-map/TrustCache placeholder for --trust-cache")
+    if not trust_cache and has_trust_cache:
+        fail("ADT has a TrustCache placeholder but --trust-cache was not supplied")
     print(f"ADT u32 tables: {', '.join(expected) or 'none'}")
-    print(f"ADT memory-map: RAMDisk={'16 zero bytes' if has_ramdisk else 'absent'}")
-    return adt_path.stat().st_size, sha256(adt_path), has_ramdisk
+    print(f"ADT memory-map: RAMDisk={'16 zero bytes' if has_ramdisk else 'absent'}, TrustCache={'16 zero bytes' if has_trust_cache else 'absent'}")
+    return adt_path.stat().st_size, sha256(adt_path), has_ramdisk, has_trust_cache
 
 
 def check_unixnu_toml(config_path, ramdisk_name=None):
@@ -324,6 +381,8 @@ def main():
                         help="dense raw root/Data ramdisk; installed as Payloads/<ramdisk-name> and ADT --ramdisk")
     parser.add_argument("--ramdisk-name", default=DEFAULT_RAMDISK_NAME,
                         help="basename under Payloads/ (default: scratch-data.img)")
+    parser.add_argument("--trust-cache", type=Path, default=None,
+                        help="DarwinBoot version-2 trust-cache bundle; installed as Payloads/kernel.macho.trustcache and ADT --trust-cache")
     parser.add_argument("--diagnostic-label", default=None,
                         help="mark the manifest as a diagnostic kernel with this exact label")
     parser.add_argument("--diagnostic-notice", default=None,
@@ -343,12 +402,22 @@ def main():
         fail("tools/mkfat16-image.py not found next to this script's repository")
     if options.ramdisk is None and (payloads / options.ramdisk_name).exists():
         fail(f"stale ramdisk exists at {payloads / options.ramdisk_name}; pass --ramdisk or clean payload-root")
+    if options.trust_cache is None and (payloads / "kernel.macho.trustcache").exists():
+        fail("stale kernel.macho.trustcache exists; pass --trust-cache or clean payload-root")
 
     # 1-2. validate and install the kernel
     size, kernel_sha, _cputype, _filetype = check_kernel(options.kernel.resolve())
     target = payloads / "kernel.macho"
     shutil.copyfile(options.kernel.resolve(), target)
     print(f"installed {target} ({size} bytes)")
+
+    # 2a. validate and install the optional DarwinBoot trust-cache sidecar
+    trust_cache_info = None
+    if options.trust_cache is not None:
+        trust_cache_info = check_trustcache(options.trust_cache.resolve())
+        trust_target = payloads / "kernel.macho.trustcache"
+        shutil.copyfile(options.trust_cache.resolve(), trust_target)
+        print(f"installed {trust_target} ({trust_cache_info['bytes']} bytes)")
 
     # 2b. validate and install the optional dense ramdisk
     ramdisk_info = None
@@ -362,8 +431,9 @@ def main():
 
     # 3. regenerate the ADT sidecar
     adt_path = payloads / "kernel.macho.adt"
-    adt_size, adt_sha, has_ramdisk_property = regenerate_adt(
-        REPO / "board.toml", adt_path, ramdisk=options.ramdisk is not None)
+    adt_size, adt_sha, has_ramdisk_property, has_trust_cache_property = regenerate_adt(
+        REPO / "board.toml", adt_path, ramdisk=options.ramdisk is not None,
+        trust_cache=options.trust_cache is not None)
     print(f"kernel.macho.adt: {adt_size} bytes sha256 {adt_sha}")
 
     # 4. unixnu.toml checks
@@ -407,6 +477,8 @@ def main():
             "RAMDisk": has_ramdisk_property,
             "placeholder_bytes": 16 if has_ramdisk_property else 0,
             "PackedRAMDisk": False,
+            "TrustCache": has_trust_cache_property,
+            "TrustCache_placeholder_bytes": 16 if has_trust_cache_property else 0,
         },
         "unixnu_toml_sha256": toml_sha,
         "kernel_args": args,
@@ -414,6 +486,8 @@ def main():
     }
     if ramdisk_info is not None:
         summary["ramdisk"] = ramdisk_info
+    if trust_cache_info is not None:
+        summary["trust_cache"] = trust_cache_info
     if options.diagnostic_label:
         summary["diagnostic_kernel"] = True
         summary["official_fairlady_build"] = False

@@ -95,6 +95,15 @@ class AdtTest(unittest.TestCase):
         self.assertEqual(nodes['/device-tree/chosen/memory-map']['RAMDisk'], bytes(16))
         self.assertEqual(nodes['/device-tree/chosen/memory-map']['TrustCache'], bytes(16))
 
+    def test_trustcache_placeholder_is_opt_in(self):
+        plain = decode(adt.make_tree(0x10000000, bytes(64)))
+        self.assertEqual(list(plain['/device-tree/chosen/memory-map']), ['name'])
+        ramdisk = decode(adt.make_tree(0x10000000, bytes(64), ramdisk=True))
+        self.assertEqual(list(ramdisk['/device-tree/chosen/memory-map']), ['name', 'RAMDisk'])
+        trust = decode(adt.make_tree(0x10000000, bytes(64), trust_cache=True))
+        self.assertEqual(list(trust['/device-tree/chosen/memory-map']), ['name', 'TrustCache'])
+        self.assertEqual(trust['/device-tree/chosen/memory-map']['TrustCache'], bytes(16))
+
 
 if __name__ == '__main__':
     unittest.main()

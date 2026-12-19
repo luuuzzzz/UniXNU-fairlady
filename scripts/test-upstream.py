@@ -59,6 +59,21 @@ class UpstreamTest(unittest.TestCase):
         self.assertIn('if (amfi == NULL) {', bundle)
         self.assertIn('CODE SIGNING: AMFI bridge absent, skipping entitlement acceleration', bundle)
 
+    def test_v16_observable_fixture_and_trustcache_contract(self):
+        source = (DEVICE / 'tools/fairlady-userland-probe.S').read_text(encoding='utf-8')
+        builder = (DEVICE / 'tools/build-fairlady-observable-fixture.py').read_text(encoding='utf-8')
+        workflow = (DEVICE / '.github/workflows/xnu.yml').read_text(encoding='utf-8')
+        payload = (DEVICE / 'tools/build-fairlady-payload.py').read_text(encoding='utf-8')
+        for needle in ('V16-USERLAND-OK', '/dev/console', 'mov x16, #5', 'mov x16, #4', 'mov x16, #1', 'mov x0, #22'):
+            self.assertIn(needle, source)
+        self.assertIn('V16-USERLAND-OK', builder)
+        self.assertIn('trustcache.bundle', builder)
+        self.assertIn('trustcache.json', builder)
+        self.assertIn('build-fairlady-observable-fixture.py', workflow)
+        self.assertIn('Verify v16 observable mockfs fixture', workflow)
+        self.assertIn('--trust-cache', payload)
+        self.assertIn('TrustCache', payload)
+
 
 if __name__ == '__main__':
     unittest.main()

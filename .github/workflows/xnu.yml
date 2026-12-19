@@ -163,11 +163,49 @@ jobs:
           python3 drivers/BootProgress/Test/panic-entry.py out/fairlady/tree/.cache/xnu-work \
             --font "$UNIXNU_TREE/drivers/DarwinBoot/DarwinBootPkg/Driver"
 
-      - name: Build the signed mockfs diagnostic root fixture
+      - name: Build the signed v16 observable mockfs root fixture
         run: |
-          python3 "$UNIXNU_TREE/scripts/build-native-user-fixture.py" \
+          python3 tools/build-fairlady-observable-fixture.py \
             --output "$PWD/out/fairlady/mockfs-fixture"
           ls -l out/fairlady/mockfs-fixture
+
+      - name: Verify v16 observable mockfs fixture
+        run: |
+          python3 - <<'PY'
+          import hashlib, json, struct
+          from pathlib import Path
+          fixture = Path('out/fairlady/mockfs-fixture')
+          image = (fixture / 'launchd.macho').read_bytes()
+          assert b'V16-USERLAND-OK\n' in image, 'fixture lacks V16-USERLAND-OK marker'
+          assert b'/dev/console\0' in image, 'fixture lacks /dev/console path'
+          meta = json.loads((fixture / 'trustcache.json').read_text())
+          fixture_meta = json.loads((fixture / 'fixture.json').read_text())
+          digest = hashlib.sha256(image).hexdigest()
+          assert meta['process_sha256'] == digest == fixture_meta['process_sha256'], 'trustcache process hash mismatch'
+          assert meta['observable_marker'] == 'V16-USERLAND-OK', 'trustcache.json lacks v16 marker'
+          assert meta['expected_exit_status'] == 22, 'trustcache.json lacks exit status 22'
+          bundle = (fixture / 'trustcache.bundle').read_bytes()
+          assert hashlib.sha256(bundle).hexdigest() == meta['bundle_sha256'], 'bundle hash mismatch'
+          count, start = struct.unpack_from('<II', bundle, 0)
+          assert count == 1 and start == 8, f'unexpected trustcache header {count}/{start}'
+          version, _uuid, entries = struct.unpack_from('<I16sI', bundle, start)
+          assert (version, entries) == (2, 1), 'trustcache module must be version 2 with one entry'
+          assert bundle[start + 24:start + 44].hex() == meta['cdhash'], 'trustcache cdhash mismatch'
+          addresses = json.loads((fixture / 'addresses.json').read_text())
+          magic, _cpu, _sub, _type, ncmds = struct.unpack_from('<IiiII', image, 0)
+          assert magic == 0xfeedfacf
+          off = 32
+          pc = None
+          for _ in range(ncmds):
+              cmd, size = struct.unpack_from('<II', image, off)
+              if cmd == 0x5:
+                  pc = struct.unpack_from('<34Q', image, off + 16)[32]
+              off += size
+          assert pc == addresses['_start'], f'entry {pc:#x} != _start {addresses["_start"]:#x}'
+          assert fixture_meta['marker'] == 'V16-USERLAND-OK' and fixture_meta['expected_exit_status'] == 22
+          assert fixture_meta['entry_point'] == hex(pc)
+          print(f'v16 fixture: marker present, entry {pc:#x}, cdhash {meta["cdhash"]}, exit 22')
+          PY
 
       - name: Upload the kernel, payload and logs
         if: always()

@@ -272,9 +272,20 @@ LC_ALL=C grep -a -q 'CODE SIGNING: AMFI bridge absent, skipping entitlement acce
 say "8. Check the native panic argument path"
 "$PYTHON" drivers/BootProgress/Test/panic-entry.py out/fairlady/tree/.cache/xnu-work \
   --font "$TREE/drivers/DarwinBoot/DarwinBootPkg/Driver"
-"$PYTHON" "$TREE/scripts/build-native-user-fixture.py" \
+"$PYTHON" tools/build-fairlady-observable-fixture.py \
   --output "$PWD/out/fairlady/mockfs-fixture"
 ls -l out/fairlady/mockfs-fixture
+LC_ALL=C grep -a -q 'V16-USERLAND-OK' out/fairlady/mockfs-fixture/launchd.macho || \
+  die "v16 launchd.macho lacks the V16-USERLAND-OK observable marker"
+"$PYTHON" - <<'PY'
+import hashlib, json
+from pathlib import Path
+fixture = Path('out/fairlady/mockfs-fixture')
+meta = json.loads((fixture / 'trustcache.json').read_text())
+assert meta['process_sha256'] == hashlib.sha256((fixture / 'launchd.macho').read_bytes()).hexdigest()
+assert meta['observable_marker'] == 'V16-USERLAND-OK' and meta['expected_exit_status'] == 22
+print('v16 fixture: marker and trustcache process hash verified')
+PY
 
 # ---------------------------------------------------------------------------
 # 9. Collect the local equivalent of the fairlady-xnu-<run> artifact
