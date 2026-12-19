@@ -12,7 +12,17 @@ export XNU26_ROOT="$ANNIBALE_KERNEL"
 export XNU26_SRC="$SRC"
 export XNU26_DEPS=${XNU26_DEPS:-$WORK/deps/26}
 LOG=$REPO/out/fairlady/logs/actions-xnu12377-build.log
-mkdir -p "$(dirname "$LOG")" "$REPO/out/fairlady/kernel"
+mkdir -p "$(dirname "$LOG")" "$REPO/out/fairlady/kernel" "$WORK/bin"
+
+# annibale's xnu26 Makefile calls nproc (Linux utility absent on macOS).
+if ! command -v nproc >/dev/null 2>&1; then
+  cat > "$WORK/bin/nproc" <<'SH'
+#!/bin/sh
+sysctl -n hw.ncpu
+SH
+  chmod +x "$WORK/bin/nproc"
+  export PATH="$WORK/bin:$PATH"
+fi
 
 run_logged() {
   echo "+ $*" | tee -a "$LOG"
