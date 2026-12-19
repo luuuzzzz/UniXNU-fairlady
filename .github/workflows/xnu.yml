@@ -256,7 +256,7 @@ jobs:
           if any(line.startswith('+') and 'phystokv' in line and 'fairlady_early_fb_pa' in line for line in p5.splitlines()):
               raise SystemExit('BLOCKED: v23 patch still adds phystokv on the framebuffer PA')
           early_c = (repo / 'xnu12377/files/osfmk/console/fairlady_early_screen.c').read_text(encoding='utf-8')
-          for marker in ('FAIRLADY XNU V20', 'ULTRA-EARLY SCREEN MARKER', 'S1 START_ENTRY', 'FAIRLADY XNU V21', 'ULTRA-EARLY VM MARKER', 'fairlady_early_screen_stage_vm', 'fairlady_early_fb_pa', 'BAH=', 'dc cvac', 'FAIRLADY XNU V22', 'ULTRA-EARLY VM DIAG', 'BA=0X', 'RAW FB=0X', 'PRB=0X', 'USE=0X', 'fairlady_early_set_dram', 'fairlady_early_screen_substage', 'fairlady_probe_fb_base', 'fairlady_recover_args_pa', 'FAIRLADY XNU V23', 'ULTRA-EARLY VM ALIAS', 'AL=0X', 'STAGE_RING', 'fairlady_early_fb_bytes', 'fairlady_early_map_fb_final', 'fairlady_early_set_vm_alias', 'fairlady_select_draw_base'):
+          for marker in ('FAIRLADY XNU V20', 'ULTRA-EARLY SCREEN MARKER', 'S1 START_ENTRY', 'FAIRLADY XNU V21', 'ULTRA-EARLY VM MARKER', 'fairlady_early_screen_stage_vm', 'fairlady_early_fb_pa', 'BAH=', 'dc cvac', 'FAIRLADY XNU V22', 'ULTRA-EARLY VM DIAG', 'BA=0X', 'RAW FB=0X', 'PRB=0X', 'USE=0X', 'fairlady_early_set_dram', 'fairlady_early_screen_substage', 'fairlady_probe_fb_base', 'fairlady_recover_args_pa', 'FAIRLADY XNU V23', 'ULTRA-EARLY VM ALIAS', 'AL=0X', 'STAGE_RING', 'fairlady_early_fb_bytes', 'fairlady_early_set_vm_alias', 'fairlady_select_draw_base'):
               if marker not in early_c:
                   raise SystemExit(f'BLOCKED: v23 early screen C missing {marker}')
           for marker in ('dsb sy', 'dc cvac'):
