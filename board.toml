@@ -28,20 +28,21 @@
 "os_profile" = "ios-26.6.2-23G90"
 
 ["userdata"]
-# Live read-only capture on Flyme 12.7.0.0A (PLZ110, slot _a, 2026-12-19, uid 2000 shell):
-# /dev/block/by-name/userdata -> /dev/block/sda15; df -k /data:
-#   1K-blocks=477027372 used=271613828 available=205282472 (57% used, ~454.9 GiB total).
+# Live read-only captures on Flyme 12.7.0.0A (PLZ110, slot _a, 2026-12-19T12:15:55Z and
+# 2026-12-19T13:19:01Z, uid 2000 shell):
+# /dev/block/by-name/userdata -> /dev/block/sda15; latest df -k /data:
+#   1K-blocks=477027372 used=272246564 available=204649736 (58% used, ~454.9 GiB total).
 # The raw GPT/partition table (sgdisk/gpt header, blockdev --getsize64, /sys/block/sda*/size)
-# is root-only and was denied for uid 2000; therefore the real first_lba/last_lba/UUID are
-# NOT captured yet. The old sheng 256 GiB placeholder values were removed and must not be
-# used for any UFS write, repartition or set_active operation. Do not infer LBA/UUID here;
-# fill these fields only from a verified live GPT capture.
+# is root-only and was denied for uid 2000 on both captures; fastboot getvar all only gave
+# partition-size/type/slot, not first_lba/last_lba/UUID. The old sheng 256 GiB placeholder
+# values were removed and must not be used for any UFS write, repartition or set_active
+# operation. Do not infer LBA/UUID here; fill these fields only from a verified live GPT capture.
 "status" = "unresolved-live-gpt-permission-denied"
-"source" = "Flyme 12.7.0.0A adb read-only capture 2026-12-19 (uid 2000, no root)"
+"source" = "Flyme 12.7.0.0A adb read-only capture 2026-12-19T13:19:01Z (uid 2000, no root; second capture; see v20/live-gpt-readonly-20261219-2.json)"
 "by_name" = "/dev/block/by-name/userdata -> /dev/block/sda15"
 "df_1k_blocks" = 477027372
-"df_used_1k_blocks" = 271613828
-"df_available_1k_blocks" = 205282472
+"df_used_1k_blocks" = 272246564
+"df_available_1k_blocks" = 204649736
 "lba_bytes" = 4096
 
 ["kernel"]

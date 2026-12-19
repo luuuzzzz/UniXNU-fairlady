@@ -1,7 +1,7 @@
 # fairlady（OnePlus 15T / PLZ110）UFS 双系统写入方案（待批，不执行）
 
-日期：2026-12-19（VM + Windows 只读静态核查；**未写任何内置存储、未改 GPT、未 flash/erase**）
-设备状态：`adb devices -l` 本次返回空（设备未连接），因此**没有新增运行期 UFS/GPT 读取**；以下是已知静态事实、参考方案对照和待执行清单，不把未读取的内容当既成事实。
+日期：2026-12-19（VM + Windows 只读核查；**未写任何内置存储、未改 GPT、未 flash/erase**）
+设备状态：最新更新见 **§10（Flyme 12.7 adb 只读采集、fastboot getvar all、v20 RAM-only 到 S4）**。§1–§9 保留此前静态/受限采集历史；本文所有分区方案仍为待批、未执行，真实 GPT LBA/UUID 仍未取得。
 
 ## 1. 已确认的 15T/PLZ110 存储事实（仅静态）
 
@@ -16,7 +16,7 @@
 | `boot_a` / `boot_b` | 各 100,663,296 B | `fastboot getvar partition-size:boot_a = 0x6000000`；当前 `current-slot=a`、`slot-count=2` |
 | `vendor_boot` / `dtbo` / `init_boot` / `recovery` | 100,663,296 B / 25,165,824 B / 8,388,608 B / 104,857,600 B | BoardConfig 与 PLZ110 OTA 成员对应 |
 | 文件系统 | `userdata` F2FS；`metadata` F2FS；动态分区 ext4/erofs；boot 等为 raw emmc | 参考 K90 的 `/data` 经 dm-default-key 加密，裸分区读不到 f2fs 超级块；fairlady 是否加密待只读核对 |
-| 当前 GPT 全表 | **未采集** | 仓库中 `board.toml [userdata]` 的 LBA 仍是从 sheng 复制的占位，不可用于写入 |
+| 当前 GPT 全表 | **未采集** | `board.toml [userdata]` 已删除 sheng 占位并标 unresolved；不得写入 |
 
 只读采集命令（设备连上后执行；**不写设备**）：`adb shell lsblk -b -o NAME,SIZE,TYPE,FSTYPE,PARTN,START`、`adb shell cat /proc/partitions`、`adb shell 'ls -l /dev/block/by-name /dev/block/platform/*/*/by-name 2>/dev/null'`、必要时只读 `dd` 主/备 GPT 头（512 B×34 + 末尾 33 扇区）存到 PC 供解析；不执行 `dd` 写分区。
 
@@ -83,9 +83,9 @@
 - `tools/read_live_gpt_readonly.py`：只通过 adb 只读命令读取 `getprop`（model/build/slot）、`/proc/partitions`、`/dev/block/by-name`、`userdata` symlink、`/sys/block/*/size`、`df -k /data`、`lsblk`、`blockdev --getsize64`，并尝试只读 `dd if=<block> bs=512 count=34` 解析主 GPT（含 CRC32/GUID/分区名/LBA/字节数）。不调用 fastboot、不运行任何写命令；若权限不足在 JSON 记录限制，不伪造 LBA/UUID。成功并人工复核前，`board.toml [userdata]` 保持 sheng 占位值并继续禁止用于写入。
 - `tools/analyze_v19_capture.py`：只读本地捕获目录，解析 `v19_oem_log_*.txt` 的最后非空行、panic/寄存器/启动 marker、`fastboot_v19.log` 与 BMP 截图统计，输出 JSON；不会推断设备已运行。`oem screenshot` 只是 UEFI GOP 缓冲快照，XNU 苹果标/panic 必须以实体屏照片为准。
 
-### 7.2 当前未执行项
+### 7.2 当时未执行项（历史；设备已于 §10 重新枚举并只读执行）
 
-- 设备未连接，未读取 live GPT/分区表/容量/剩余空间/slot；`board.toml [userdata]` 未改为真实 LBA/UUID。
+- 设备当时未连接，未读取 live GPT/分区表/容量/剩余空间/slot；`board.toml [userdata]` 未改为真实 LBA/UUID。
 - 未运行 `v19/run-v19.ps1` 或任何 fastboot/adb 设备命令；未写 UFS。
 
 
@@ -96,3 +96,21 @@
 - 权限拒绝：`blockdev --getsize64 /dev/block/sda15`、`/sys/block/sda/size`、`/sys/class/block/sda15/size`、`/proc/partitions`、`/proc/device-tree/memory/reg`、`/sys/firmware/devicetree/base/memory/reg`；`/dev/block/sda15` 为 `brw------- root root`；`su` 与只读 `dd` 尝试全部权限错误，`gpt_entries=0`、`raw-gpt` 未生成。**真实 GPT LBA/UUID 仍未取得。**
 - `board.toml ["userdata"]` 已删除 sheng 的 `first_lba=3094592/last_lba=64007162` 占位，改为 `status="unresolved-live-gpt-permission-denied"` + 上述可读事实（by-name、df 计数、lba_bytes=4096），不再包含伪造 LBA/UUID。后续需 root 或可读主 GPT 的只读方式；在取得并校验真实 LBA/UUID、完成备份与二次确认前，禁止 UFS 写入/重分区/`set_active` 持久化。
 - 恢复包核验仍维持 §7：Flyme 12.7 两个 zip 是第三方移植 ROM（非完整恢复包），PLZ110 官方完整 EDL/fastboot 回滚包未就绪；未写任何内置存储。
+
+## 9. 2026-12-19 只读 payload manifest 分区大小补充（设备未枚举；仍禁止写）
+
+§9 记录当时（设备一度停在 v19 画面）的只读 payload manifest 补充；随后设备重新枚举，`fastboot getvar all` 与第二次 live GPT 只读采集见 §10。真实 LBA/UUID 仍未知，`board.toml [userdata]` 保持 `status="unresolved-live-gpt-permission-denied"`，无 first_lba/last_lba/uuid。
+
+- 新增只读工具 `tools/read_plz110_ota_manifests_readonly.py` 与快照 `resources/fairlady-plz110-ota-manifests-20261219.json`（25,554 B，SHA-256 `507a2d004c163cc6979fa0e4c9ba896dc86fed8e16a43cbfe534bf1cb3fea0a5`），只读 zip 内 `payload.bin` 的 CrAU 头/manifest protobuf（不提取镜像、不碰设备）。
+- 两份 ColorOS OTA manifest 的分区镜像字节大小（完整含 SHA-256 清单见 JSON）：ColorOS 17 `PLZ110_17.0.1.200(CN01)`（67 分区，zip 9,588,647,825 B）system 1,048,903,680 / system_ext 934,305,792 / product 168,960,000 / vendor 463,626,240 / odm 3,113,709,568 / boot 100,663,296 / init_boot 8,388,608 / vendor_boot 100,663,296 / recovery 104,857,600 / dtbo 25,165,824 / vbmeta 8,192 / vbmeta_system 4,096 / vbmeta_vendor 4,096 / xbl 1,183,744 / xbl_config 409,600 / uefi 2,797,568 / modem 367,001,600 / system_dlkm 14,503,936 / vendor_dlkm 52,613,120 / my_product 1,298,513,920 / my_stock 4,765,442,048 / my_region 7,258,112 / my_manifest 667,648 / vm-bootsys 284,999,680 / qtvm_dtbo 5,242,880；ColorOS 16 `PLZ110_16.0.9.400(CN01)`（69 分区，ozip 11,331,157,142 B，wipe=1）system 991,662,080 / system_ext 862,744,576 / product 9,207,808 / vendor 467,705,856 / odm 2,978,332,672 / boot 100,663,296 / init_boot 8,388,608 / vendor_boot 100,663,296 / recovery 104,857,600 / dtbo 25,165,824 / vbmeta 12,288 / vbmeta_system 4,096 / vbmeta_vendor 4,096 / xbl 1,183,744 / xbl_config 393,216 / uefi 2,797,568 / modem 367,001,600 / system_dlkm 14,221,312 / vendor_dlkm 146,305,024 / my_product 1,432,023,040 / my_stock 4,454,256,640 / my_region 7,053,312 / my_manifest 700,416 / vm-bootsys 284,999,680 / qtvm_dtbo 5,242,880。
+- Flyme ROM manifest（只读 zip 内 manifest）：V3-1213（11,647,148,085 B，firmware_included=false）逻辑镜像 system 5,377,110,016 / system_ext 709,824,512 / product 1,870,835,712 / vendor 506,511,360 / odm 3,136,290,816，非逻辑/引导 vendor_boot 27,557,888 / init_boot 8,388,608 / vbmeta 65,536；V2-1204（11,640,911,437 B，firmware_included=false）system 5,381,292,032 / system_ext 709,885,952 / product 1,870,835,712 / vendor 506,511,360 / odm 3,136,290,816 / vendor_boot 27,557,888 / init_boot 8,388,608 / vbmeta 65,536，并引用 base firmware 的 boot 100,663,296 / dtbo 25,165,824 / system_dlkm 14,503,936 / vendor_dlkm 52,613,120 等保留分区。
+- 注意：这些是 payload/manifest 中镜像文件大小与哈希，**不是 block 设备物理分区容量**，不给出 GPT LBA/UUID 或 userdata 物理几何；仅用于补全备份/回滚清单的最小镜像尺寸依据。两份 Flyme 包仍非完整恢复包（无底层固件），PLZ110 官方完整 EDL/firehose/fastboot 回滚包仍未找到/未核验；在完整备份+二次确认前禁止任何 UFS 写入/重分区/`set_active` 持久化。
+
+
+## 10. 2026-12-19 13:19Z Flyme 只读采集、fastboot getvar all 与 v20 RAM-only S4 结果（仍禁止写）
+
+- 设备重新枚举回 Flyme 12.7.0.0A（Android 16，slot `_a`，`3B164G01TZH00000`，PLZ110）；第二次只读采集 `v20/live-gpt-readonly-20261219-2.json`（16,244 B，SHA-256 `386f90e11856b668d10b04e10b40e07793742f064f2c57b2e9c6653c2a99e1ab`）仍为 `gpt_error=GPT read unavailable/permission denied`、`gpt_entries=0`、`userdata=null`、`slot_suffix=_a`；可读 `/dev/block/by-name/userdata -> /dev/block/sda15`，`df -k /data` 为 1K-blocks=477,027,372、Used=272,246,564、Available=204,649,736（58%）。**无真实 GPT LBA/UUID**。
+- `adb reboot bootloader` 后 `fastboot getvar all` 成功（只读，359 行，16,162 B，SHA-256 `7678249a9ff534f600287eefec2f64caabc4dc4ce27e3f9dbc8fb3566aa97d19`，归档 `v20/fastboot-getvar-all.txt`）：`current-slot:a`、`slot-successful:a:yes`、`slot-unbootable:a:no`、`slot-retry-count:a:7`、`slot-successful:b:no`、`slot-unbootable:b:no`、`slot-retry-count:b:7`、`slot-count:2`、`product:canoe`、`variant:SM8 UFS`、`unlocked:yes`、`erase-block-size:0x1000`、`logical-block-size:0x1000`、`partition-size:userdata:0x71BB90F000`、`partition-type:userdata:f2fs`、`partition-size:super:0x439000000`、`partition-size:boot_a:0x6000000`、`partition-size:boot_b:0x6000000`。`fastboot getvar` 不返回 GPT 起始/结束 LBA、分区 UUID 或物理盘总容量；这些字段不得猜测/伪造。
+- 同一 bootloader 会话完成一次 v20 RAM-only 诊断（`v20/fastboot_v20.log`，3,128 B，SHA-256 `dcfc33b580698d1da34b88587548d55672241d1fe59b437160e77b76e9ddf2bb`）：校验 v11 `Mu-fairlady.img` SHA-256 `91974f65...c494` 后 `fastboot boot` OKAY，30.6 s 见 `fairlady-uefi`；`fastboot stage` Windows 打包的 v20 payload 188,743,680 B SHA-256 `b4a49bc4...1156`（184,320 KB OKAY [5.090 s]），`fastboot oem ramdisk` OKAY [0.035 s]；随后 USB 消失，所有定时 `oem log`/`oem screenshot` 均 skipped，最终 fastboot/adb 空。**全程无 flash/erase/format/写 UFS/重分区/`set_active` 持久化**。
+- 用户实机照片归档 `v20/v20_photo_real_device_20261219.webp`（SHA-256 `81058422...06123`）显示上半屏深蓝清屏、橙线、黑色 footer `LAST STAGE S4` / `S4 PRE_VM_INIT`，下半屏仍为旧 UniXNU 帧；无 S5/S6/S7、无苹果标、无 XNU panic。几何反推 `g_fb_height≈1536` 与静态 boot_args 2640 不一致为未解释观察（详见 `docs/2026-12-19-v20-early-screen-static-audit.zh.md` §2.6）。
+- 设备运行后 USB 消失，需用户物理重启回 Flyme/fastboot；不重复跑 v19。`board.toml [userdata]` 继续保持 `status="unresolved-live-gpt-permission-denied"`，不含 first_lba/last_lba/uuid；恢复包/备份结论仍按 §7–§9，PLZ110 官方完整 EDL/fastboot 回滚包仍未就绪；在完整备份与用户二次确认前继续禁止任何 UFS 写入/重分区/`set_active` 持久化。
