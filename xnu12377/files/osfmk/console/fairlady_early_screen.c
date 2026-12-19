@@ -1,6 +1,6 @@
 /*
- * fairlady v23 ultra-early VM diagnosis (v20 S1..S7, v21 S4.1..S4.10 and
- * v22 diagnostics retained).
+ * fairlady v24 post-VM early diagnosis (v20 S1..S7, v21 S4.1..S4.10,
+ * v22 diagnostics and v23 high-VA FB alias retained).
  *
  * This file is linked into xnu-12377.121.6 for the OnePlus 15T (fairlady /
  * SM8850) and is deliberately freestanding: fairlady_early_entry_c() runs from
@@ -31,6 +31,14 @@
  *    TTBR0 switch (no phystokv() on the low framebuffer PA);
  *  - a rolling 12-row stage list (PGRAN/PHELP calls only update SUB), so
  *    S4.5..S4.10 remain visible in the final photo.
+ * v24 additions:
+ *  - S4.11..S4.99 and S5.xx markers are drawn only through g_fb_alias (the
+ *    verified high-VA FB alias mapped in arm_vm_init), never through vinfo or
+ *    a low physical address after the TTBR0 switch;
+ *  - early EL1 synchronous faults and panics paint ESR/ELR/FAR/SPSR plus the
+ *    last stage into the header band via g_fb_alias (dc cvac + dsb sy), so a
+ *    silent stop after S4.10 becomes a visible FAULT/PANIC banner;
+ *  - a watchdog SUB line identifies the last kernel_startup subsystem entry.
  *
  * The code uses no FP/SIMD and no external library calls (constant /10 is
  * lowered to arm64 udiv), and is built with -ffreestanding -fno-builtin
@@ -109,13 +117,17 @@ static f_u64 g_dram_base;
 static f_u64 g_dram_size;
 static f_u32 g_fb_use;
 static f_u32 g_sub_count;
+static f_u32 g_last_stage;
+static const char *g_last_label;
+static f_u32 g_banner_done;
 
 /* Keep all v20/v21/v22 marker literals and add the v23 build marker in one used blob. */
 static const char fairlady_build_markers[] __attribute__((used)) =
 	"FAIRLADY XNU V20 ULTRA-EARLY SCREEN MARKER\0"
 	"FAIRLADY XNU V21 ULTRA-EARLY VM MARKER\0"
 	"FAIRLADY XNU V22 ULTRA-EARLY VM DIAG\0"
-	"FAIRLADY XNU V23 ULTRA-EARLY VM ALIAS\0";
+	"FAIRLADY XNU V23 ULTRA-EARLY VM ALIAS\0"
+	"FAIRLADY XNU V24 POST_VM_MARKERS FAULT_BANNER\0";
 
 static f_u32 stage_color(f_u32 stage);
 f_u64 fairlady_early_fb_bytes(void);
@@ -429,7 +441,10 @@ static void draw_footer(f_u32 stage, const char *label, f_u32 color)
 	fill_rect(0, y, g_fb_width, 8U, color);
 	x = 40U;
 	x = draw_text(x, y + 32U, "LAST STAGE ", 4U, 0xFFFFFFFFU);
-	if (stage >= 400U) {
+	if (stage >= 500U && stage < 600U) {
+		draw_text(x, y + 32U, "S5.", 4U, color);
+		draw_dec(x + 3U * 24U, y + 32U, stage - 500U, 4U, color);
+	} else if (stage >= 400U) {
 		draw_text(x, y + 32U, "S4.", 4U, color);
 		draw_dec(x + 3U * 24U, y + 32U, stage - 400U, 4U, color);
 	} else if (stage >= 40U) {
@@ -475,6 +490,8 @@ static void screen_stage(f_u32 stage, const char *label, f_u32 color)
 	if (!g_screen_ready) {
 		return;
 	}
+	g_last_stage = stage;
+	g_last_label = label;
 	if (g_trace_count < 40U) {
 		g_trace_colors[g_trace_count++] = color;
 	}
@@ -531,8 +548,188 @@ fairlady_early_screen_substage(f_u32 stage, const char *label)
 	flush_fb_rows(1314U, 40U);
 }
 
+static f_u64
+fairlady_read_esr_el1(void)
+{
+	f_u64 v = 0;
+#if defined(__aarch64__)
+	__asm__ volatile("mrs %0, esr_el1" : "=r"(v));
+#endif
+	return v;
+}
+
+static f_u64
+fairlady_read_elr_el1(void)
+{
+	f_u64 v = 0;
+#if defined(__aarch64__)
+	__asm__ volatile("mrs %0, elr_el1" : "=r"(v));
+#endif
+	return v;
+}
+
+static f_u64
+fairlady_read_far_el1(void)
+{
+	f_u64 v = 0;
+#if defined(__aarch64__)
+	__asm__ volatile("mrs %0, far_el1" : "=r"(v));
+#endif
+	return v;
+}
+
+static f_u64
+fairlady_read_spsr_el1(void)
+{
+	f_u64 v = 0;
+#if defined(__aarch64__)
+	__asm__ volatile("mrs %0, spsr_el1" : "=r"(v));
+#endif
+	return v;
+}
+
+static f_u32
+draw_stage_id(f_u32 x, f_u32 y, f_u32 stage, f_u32 scale, f_u32 color)
+{
+	if (stage >= 500U && stage < 600U) {
+		x = draw_text(x, y, "S5.", scale, color);
+		return draw_dec(x, y, stage - 500U, scale, color);
+	}
+	if (stage >= 400U) {
+		x = draw_text(x, y, "S4.", scale, color);
+		return draw_dec(x, y, stage - 400U, scale, color);
+	}
+	if (stage >= 40U) {
+		x = draw_text(x, y, "S4.", scale, color);
+		return draw_dec(x, y, stage - 40U, scale, color);
+	}
+	x = draw_text(x, y, "S", scale, color);
+	return draw_dec(x, y, stage, scale, color);
+}
+
+static void
+draw_reason_text(f_u32 x, f_u32 y, const char *s, f_u32 scale, f_u32 color, f_u32 max_chars)
+{
+	f_u32 i = 0U;
+	if (s == (const char *)0 || *s == '\0') {
+		s = "NO REASON";
+	}
+	while (i < max_chars && s[i] != '\0') {
+		char c = s[i++];
+		if (c >= 'a' && c <= 'z') {
+			c = (char)(c - 'a' + 'A');
+		}
+		if (!((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+		    c == ' ' || c == '.' || c == '-' || c == '_' || c == '=' ||
+		    c == ':' || c == '/' || c == '!')) {
+			c = ' ';
+		}
+		draw_char(x + (i - 1U) * 6U * scale, y, c, scale, color);
+	}
+}
+
+/* v24: visible FAULT/PANIC banner through the v23-verified g_fb_alias only.
+ * It deliberately overwrites only rows 0..429, keeping the 12-row stage
+ * window (430+), diagnostic band and footer intact for a single photo. */
+static void
+fairlady_early_banner(const char *title, const char *reason,
+    f_u64 esr, f_u64 elr, f_u64 far, f_u64 spsr)
+{
+	f_u32 x, y;
+	if (g_banner_done != 0U || g_screen_ready == 0U ||
+	    g_fb_alias < 0xFFFF000000000000ULL || g_fb_width < 640U ||
+	    g_fb_height < 1400U) {
+		return;
+	}
+	g_banner_done = 1U;
+	g_draw_base = g_fb_alias;
+	g_vm_phase = 1U;
+	fill_rect(0U, 0U, g_fb_width, 430U, 0xFF300000U);
+	fill_rect(0U, 0U, g_fb_width, 14U, 0xFFFFFFFFU);
+	fill_rect(0U, 14U, g_fb_width, 6U, 0xFFFF0000U);
+	draw_text(40U, 36U, title, 6U, 0xFFFFFFFFU);
+
+	x = 40U;
+	y = 120U;
+	x = draw_text(x, y, "STG=", 3U, 0xFFA0A0A0U);
+	x = draw_stage_id(x, y, g_last_stage, 3U, 0xFFFFFF00U);
+	draw_text(x + 18U, y, (g_last_label != (const char *)0) ? g_last_label : "?",
+	    3U, 0xFFFFFFFFU);
+
+	x = 40U;
+	y = 176U;
+	x = draw_text(x, y, "ESR=0X", 3U, 0xFFA0A0A0U);
+	x = draw_hex(x, y, esr, 16U, 3U, 0xFFFFFFFFU);
+	x = draw_text(x, y, " ELR=0X", 3U, 0xFFA0A0A0U);
+	draw_hex(x, y, elr, 16U, 3U, 0xFFFFFFFFU);
+
+	x = 40U;
+	y = 226U;
+	x = draw_text(x, y, "FAR=0X", 3U, 0xFFA0A0A0U);
+	x = draw_hex(x, y, far, 16U, 3U, 0xFFFFFFFFU);
+	x = draw_text(x, y, " SPSR=0X", 3U, 0xFFA0A0A0U);
+	draw_hex(x, y, spsr, 8U, 3U, 0xFFFFFFFFU);
+
+	draw_text(40U, 286U, "REASON ", 3U, 0xFFA0A0A0U);
+	draw_reason_text(40U + 7U * 18U, 290U, reason, 2U, 0xFFFFFFFFU, 78U);
+
+	x = 40U;
+	y = 350U;
+	x = draw_text(x, y, "ALIAS=0X", 2U, 0xFFA0A0A0U);
+	x = draw_hex(x, y, g_fb_alias, 16U, 2U, 0xFF00FFFFU);
+	draw_text(x + 12U, y, " STAGE=0X", 2U, 0xFFA0A0A0U);
+	draw_hex(x + 12U + 9U * 12U, y, (f_u64)g_last_stage, 4U, 2U, 0xFFFFFFFFU);
+	draw_text(40U, 384U, "EARLY DIAGNOSTIC V24 ALIAS-ONLY FB WRITE", 2U, 0xFFFFC0C0U);
+
+	screen_barrier();
+	flush_fb_rows(0U, 430U);
+}
+
+/* Called from sleh_synchronous() before current_thread()/panic paths. */
+void
+fairlady_early_fault_report(f_u64 esr, f_u64 far)
+{
+	f_u64 spsr = fairlady_read_spsr_el1();
+	if ((spsr & 0xFULL) == 0ULL) {
+		/* EL0t user fault: do not overwrite the kernel bring-up screen. */
+		return;
+	}
+	if (!((g_last_stage >= 41U && g_last_stage < 600U) ||
+	    (g_last_stage >= 5U && g_last_stage <= 7U))) {
+		/* Before S4.1 or long after early boot: leave normal handling alone. */
+		return;
+	}
+	if (esr == 0ULL && far == 0ULL) {
+		esr = fairlady_read_esr_el1();
+		far = fairlady_read_far_el1();
+	}
+	fairlady_early_banner("FAULT SYNC", "EL1 SYNCHRONOUS EXCEPTION",
+	    esr, fairlady_read_elr_el1(), far, spsr);
+}
+
+/* Called from boot_progress_panic() before loader_panic_log(). */
+void
+fairlady_early_panic_report(const char *reason)
+{
+	fairlady_early_banner("PANIC", reason,
+	    fairlady_read_esr_el1(), fairlady_read_elr_el1(),
+	    fairlady_read_far_el1(), fairlady_read_spsr_el1());
+}
+
 static f_u32 stage_color(f_u32 stage)
 {
+	if (stage >= 411U && stage <= 420U) {
+		return 0xFF00FFFFU;
+	}
+	if (stage >= 421U && stage <= 430U) {
+		return 0xFFFFFF00U;
+	}
+	if (stage >= 480U && stage <= 499U) {
+		return 0xFF80FF80U;
+	}
+	if (stage >= 500U && stage < 600U) {
+		return 0xFFFFA000U;
+	}
 	switch (stage) {
 	case 1: return 0xFFFFFF00U;
 	case 2: return 0xFF00FFFFU;
@@ -759,27 +956,14 @@ void
 fairlady_screen_stage_kva(f_u64 base, f_u64 rowbytes, f_u32 width, f_u32 height,
     f_u32 stage, const char *label)
 {
-	/* v23: all post-switch rendering (including vc_fairlady_screen_stage)
-	 * goes through the kernel high-VA alias, never a stale low PA from vinfo. */
-	if (g_fb_alias >= 0xFFFF000000000000ULL) {
-		fairlady_select_draw_base();
-		screen_stage(stage, label, stage_color(stage));
-		return;
-	}
-	/* Legacy fallback only accepts an already-high kernel VA, never a PA. */
-	if (base >= 0xFFFF000000000000ULL && width >= 320U && height >= 320U &&
-	    rowbytes >= (f_u64)width * 4ULL) {
-		g_fb_base = base;
-		g_fb_width = width;
-		g_fb_height = height;
-		g_fb_rowbytes = (f_u32)rowbytes;
-		g_fb_stride_px = g_fb_rowbytes >> 2;
-		g_screen_ready = 1U;
-		g_screen_kva = 1U;
-		g_draw_base = base;
-		g_vm_phase = 1U;
-		screen_stage(stage, label, stage_color(stage));
-	}
+	/* v24: post-switch rendering (including vc_fairlady_screen_stage) is
+	 * strictly g_fb_alias-only.  Never adopt vinfo.v_baseaddr or any legacy
+	 * low PA fallback after arm_vm_init switched TTBR0 to invalid_ttep. */
+	(void)base;
+	(void)rowbytes;
+	(void)width;
+	(void)height;
+	fairlady_early_screen_stage_alias(stage, label);
 }
 
 /* Called from _start via fairlady_early_entry with x0 = boot_args PA. */
@@ -915,7 +1099,7 @@ fairlady_early_entry_c(f_u64 boot_args_pa)
 	if (g_fb_width > 148U) {
 		fill_rect(g_fb_width - 88U, 64U, 48U, 48U, 0xFFFF00FFU);
 	}
-	draw_text(40U, 64U, "FAIRLADY XNU V23", 6U, 0xFFFFFFFFU);
+	draw_text(40U, 64U, "FAIRLADY XNU V24", 6U, 0xFFFFFFFFU);
 	draw_text(40U, 196U, "ULTRA-EARLY SCREEN MARKER", 4U, 0xFF00FFFFU);
 	draw_text(40U, 300U, "BA=0X", 3U, 0xFFA0A0A0U);
 	draw_hex(40U + 7U * 18U, 300U, boot_args_pa, 8U, 3U, 0xFFFFFFFFU);

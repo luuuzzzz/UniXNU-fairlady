@@ -255,10 +255,25 @@ jobs:
                   raise SystemExit(f'BLOCKED: v23 early-VM alias patch missing {marker}')
           if any(line.startswith('+') and 'phystokv' in line and 'fairlady_early_fb_pa' in line for line in p5.splitlines()):
               raise SystemExit('BLOCKED: v23 patch still adds phystokv on the framebuffer PA')
+          patch6 = (repo / 'xnu12377/patches/0006-fairlady-v24-post-vm-markers.patch')
+          if not patch6.is_file():
+              raise SystemExit('BLOCKED: v24 post-VM marker patch missing')
+          p6 = patch6.read_text(encoding='utf-8')
+          for marker in ('S4.11 POST_VM_RET', 'S4.27 PE_PLATFORM_ENTER', 'S4.50 PRE_IO_MAP', 'S4.58 PE_INTR_ENTER', 'S5.01 MACHINE_STARTUP', 'S5.04 KERNEL_BOOTSTRAP', 'S5.51 PE_IOKIT_ENTER', 'fairlady_early_screen_stage_alias', 'fairlady_early_fault_report', 'fairlady_early_screen_substage'):
+              if marker not in p6:
+                  raise SystemExit(f'BLOCKED: v24 post-VM marker patch missing {marker}')
+          if any(line.startswith('+') and 'phystokv' in line for line in p6.splitlines()):
+              raise SystemExit('BLOCKED: v24 patch adds a phystokv call after the MMU switch')
           early_c = (repo / 'xnu12377/files/osfmk/console/fairlady_early_screen.c').read_text(encoding='utf-8')
           for marker in ('FAIRLADY XNU V20', 'ULTRA-EARLY SCREEN MARKER', 'S1 START_ENTRY', 'FAIRLADY XNU V21', 'ULTRA-EARLY VM MARKER', 'fairlady_early_screen_stage_vm', 'fairlady_early_fb_pa', 'BAH=', 'dc cvac', 'FAIRLADY XNU V22', 'ULTRA-EARLY VM DIAG', 'BA=0X', 'RAW FB=0X', 'PRB=0X', 'USE=0X', 'fairlady_early_set_dram', 'fairlady_early_screen_substage', 'fairlady_probe_fb_base', 'fairlady_recover_args_pa', 'FAIRLADY XNU V23', 'ULTRA-EARLY VM ALIAS', 'AL=0X', 'STAGE_RING', 'fairlady_early_fb_bytes', 'fairlady_early_set_vm_alias', 'fairlady_select_draw_base'):
               if marker not in early_c:
                   raise SystemExit(f'BLOCKED: v23 early screen C missing {marker}')
+          for marker in ('FAIRLADY XNU V24', 'FAIRLADY XNU V24 POST_VM_MARKERS FAULT_BANNER', 'FAULT SYNC', 'PANIC', 'fairlady_early_fault_report', 'fairlady_early_panic_report', 'fairlady_early_banner', 'ESR=0X', 'ELR=0X', 'FAR=0X', 'SPSR=0X', 'S5.'):
+              if marker not in early_c:
+                  raise SystemExit(f'BLOCKED: v24 early screen C missing {marker}')
+          panic_bridge = (repo / 'xnu12377/files/bsd/dev/fairlady/fairlady_panic.c').read_text(encoding='utf-8')
+          if 'fairlady_early_panic_report' not in panic_bridge or 'vsnprintf' not in panic_bridge:
+              raise SystemExit('BLOCKED: v24 panic bridge does not route to fairlady_early_panic_report')
           for marker in ('dsb sy', 'dc cvac'):
               if marker not in early_c:
                   raise SystemExit(f'BLOCKED: v23 early screen C missing cache barrier {marker}')
@@ -319,6 +334,23 @@ jobs:
               assert marker in kernel, f'fairlady v22 early-VM diagnostic marker missing from kernel: {marker!r}'
           for marker in (b'FAIRLADY XNU V23', b'ULTRA-EARLY VM ALIAS', b'S4.39 FB_ALIAS_MAP', b'AL=0X', b'fairlady_early_map_fb_final', b'fairlady_early_fb_bytes', b'fairlady_early_screen_stage_alias'):
               assert marker in kernel, f'fairlady v23 early-VM alias marker missing from kernel: {marker!r}'
+          for marker in (b'FAIRLADY XNU V24', b'FAIRLADY XNU V24 POST_VM_MARKERS FAULT_BANNER',
+                         b'S4.11 POST_VM_RET', b'S4.12 PRE_CDI', b'S4.13 CDI_DONE', b'S4.14 PRE_SERIAL', b'S4.15 SERIAL_DONE',
+                         b'S4.16 PRE_STARTUP_KP', b'S4.17 STARTUP_KP_DONE', b'S4.18 PRE_KPRINTF', b'S4.19 KPRINTF_DONE',
+                         b'S4.20 PRE_PE_CONSOLE', b'S4.21 PE_CONSOLE_DONE', b'S4.22 PRE_INIT_PRINTF', b'S4.23 INIT_PRINTF_DONE',
+                         b'S4.24 PRE_MACH_IDLE', b'S4.25 MACH_IDLE_DONE', b'S4.26 PRE_PE_PLATFORM', b'S4.27 PE_PLATFORM_ENTER',
+                         b'S4.28 PE_PLATFORM_DONE', b'S4.29 PRE_PE_DEBUG', b'S4.30 PE_DEBUG_DONE',
+                         b'S4.75 CHK_PANIC_IN', b'S4.76 CHK_PANIC_DONE', b'S4.77 INIT_SCREEN_CALL', b'S4.78 INIT_SCREEN_DONE',
+                         b'S4.79 INIT_SCREEN_IN', b'S4.50 PRE_IO_MAP', b'S4.55 IO_MAP_DONE', b'S4.56 PRE_GC_INIT', b'S4.57 GC_INIT_DONE',
+                         b'S4.58 PE_INTR_ENTER', b'S4.59 PRE_GIC_MAP', b'S4.60 GIC_MAP_DONE', b'S4.64 PRE_TIMER_MAP', b'S4.65 TIMER_MAP_DONE',
+                         b'S4.80 CPU_CFG_CHECK', b'S4.81 CPU_CFG_OK', b'S4.82 PRE_MAP_PIO', b'S4.83 MAP_PIO_DONE',
+                         b'S4.84 PRE_TIMEBASE', b'S4.85 TIMEBASE_DONE', b'S4.86 KPTIMER_DONE', b'S4.87 PRE_PE_CPU', b'S4.88 PE_CPU_DONE',
+                         b'S4.89 PRE_FIQ', b'S4.90 FIQ_DONE', b'S4.91 PRE_EARLY_RANDOM', b'S4.92 EARLY_RANDOM_DONE', b'S4.93 PRE_MACHINE_STARTUP',
+                         b'FAULT SYNC', b'ESR=0X', b'ELR=0X', b'FAR=0X', b'SPSR=0X', b'fairlady_early_fault_report', b'fairlady_early_panic_report',
+                         b'S5.01 MACHINE_STARTUP', b'S5.04 KERNEL_BOOTSTRAP', b'S5.05 PRE_VM_MEM_BOOT', b'S5.06 VM_MEM_BOOT_DONE',
+                         b'S5.33 PRE_PE_IOKIT', b'S5.34 PE_IOKIT_DONE', b'S5.51 PE_IOKIT_ENTER', b'S5.60 VC_LOGO_ENTER', b'S5.65 CONFIGURE_IOKIT_DONE',
+                         b'S5.66 PRE_PE_LOCKDOWN_IOKIT', b'S5.67 PE_LOCKDOWN_IOKIT_DONE'):
+              assert marker in kernel, f'fairlady v24 post-VM marker missing from kernel: {marker!r}'
           assert b'hibernate exit' in kernel and b'controller map' in kernel, 'NativeUfs source markers missing from kernel'
           q = json.loads(Path('out/fairlady/kernel/kernel.json').read_text(encoding='utf-8'))
           assert q['loadable'] is True and q['runtime_qualified'] is True and q['instruction_relocation_complete'] is True, q['checks']
@@ -326,6 +358,7 @@ jobs:
           assert q['kernel_sha256'] == hashlib.sha256(kernel).hexdigest()
           assert q['checks']['fairlady_v22_early_vm_diag'] is True and q['checks']['v22_missing_markers'] == [], q['checks']
           assert q['checks']['fairlady_v23_early_vm_alias'] is True and q['checks']['v23_missing_markers'] == [], q['checks']
+          assert q['checks']['fairlady_v24_post_vm_markers'] is True and q['checks']['v24_missing_markers'] == [], q['checks']
           assert q['provenance']['xnu_tag'] == 'xnu-12377.121.6'
           assert q['provenance']['xnu_commit'] == json.loads(Path('resources/fairlady-xnu12377-source.json').read_text())['pins']['apple_xnu']['commit']
           payload = Path('out/fairlady/payload/payload.img')
@@ -333,7 +366,7 @@ jobs:
           report = json.loads(Path('out/fairlady/payload/payload.json').read_text(encoding='utf-8'))
           assert report['payload_bytes'] == payload.stat().st_size
           assert report.get('hardware_tested') is False
-          print(f'iOS26 target verify: xnu=12377.121.6 Darwin=25.6.0 kernel={len(kernel)} bytes, payload={payload.stat().st_size} bytes, loadable/runtime_qualified/instruction_relocation_complete true, NativeUfs and v21/v22/v23 VM markers present, ADT dram-base/dram-size zero sentinel')
+          print(f'iOS26 target verify: xnu=12377.121.6 Darwin=25.6.0 kernel={len(kernel)} bytes, payload={payload.stat().st_size} bytes, loadable/runtime_qualified/instruction_relocation_complete true, NativeUfs and v21/v22/v23/v24 post-VM markers present, ADT dram-base/dram-size zero sentinel')
           PY
 
       - name: Check the native panic argument path

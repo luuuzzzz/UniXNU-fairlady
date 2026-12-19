@@ -1,0 +1,659 @@
+diff --git a/osfmk/arm/arm_init.c b/osfmk/arm/arm_init.c
+index a63a91a..c19a6d7 100644
+--- a/osfmk/arm/arm_init.c
++++ b/osfmk/arm/arm_init.c
+@@ -605,6 +605,7 @@ arm_init(
+ 	fairlady_early_screen_stage(4, "S4 PRE_VM_INIT");
+ 	arm_vm_init(xmaxmem, args);
+ 	fairlady_early_screen_stage_alias(410, "S4.10 ARM_VM_RET");
++	fairlady_early_screen_stage_alias(411, "S4.11 POST_VM_RET");
+ 	loader_checkpoint(17);
+ 
+ 	if (debug_boot_arg) {
+@@ -615,14 +616,22 @@ arm_init(
+ 	sleep_token_buffer_init();
+ #endif
+ 
++	fairlady_early_screen_stage_alias(412, "S4.12 PRE_CDI");
+ 	PE_consistent_debug_inherit();
++	fairlady_early_screen_stage_alias(413, "S4.13 CDI_DONE");
+ 
+ 	/* Setup debugging output. */
++	fairlady_early_screen_stage_alias(414, "S4.14 PRE_SERIAL");
+ 	const unsigned int serial_exists = serial_init();
++	fairlady_early_screen_stage_alias(415, "S4.15 SERIAL_DONE");
+ 	loader_checkpoint(18);
++	fairlady_early_screen_stage_alias(416, "S4.16 PRE_STARTUP_KP");
+ 	kernel_startup_initialize_upto(STARTUP_SUB_KPRINTF);
++	fairlady_early_screen_stage_alias(417, "S4.17 STARTUP_KP_DONE");
+ 	loader_checkpoint(19);
++	fairlady_early_screen_stage_alias(418, "S4.18 PRE_KPRINTF");
+ 	kprintf("kprintf initialized\n");
++	fairlady_early_screen_stage_alias(419, "S4.19 KPRINTF_DONE");
+ 
+ 	serialmode = 0;
+ 	if (PE_parse_boot_argn("serial", &serialmode, sizeof(serialmode))) {
+@@ -662,11 +671,15 @@ arm_init(
+ 		(void)switch_to_serial_console(); /* Switch into serial mode from video console */
+ 		disableConsoleOutput = FALSE;     /* Allow printfs to happen */
+ 	}
++	fairlady_early_screen_stage_alias(420, "S4.20 PRE_PE_CONSOLE");
+ 	PE_create_console();
++	fairlady_early_screen_stage_alias(421, "S4.21 PE_CONSOLE_DONE");
+ 	loader_checkpoint(20);
+ 
+ 	/* setup console output */
++	fairlady_early_screen_stage_alias(422, "S4.22 PRE_INIT_PRINTF");
+ 	PE_init_printf(FALSE);
++	fairlady_early_screen_stage_alias(423, "S4.23 INIT_PRINTF_DONE");
+ 
+ #if __arm64__
+ #if DEBUG
+@@ -674,20 +687,30 @@ arm_init(
+ #endif
+ #endif
+ 
++	fairlady_early_screen_stage_alias(424, "S4.24 PRE_MACH_IDLE");
+ 	cpu_machine_idle_init(TRUE);
++	fairlady_early_screen_stage_alias(425, "S4.25 MACH_IDLE_DONE");
+ 
++	fairlady_early_screen_stage_alias(426, "S4.26 PRE_PE_PLATFORM");
+ 	PE_init_platform(TRUE, &BootCpuData);
++	fairlady_early_screen_stage_alias(428, "S4.28 PE_PLATFORM_DONE");
+ 
+ 	/* Initialize the debug infrastructure system-wide and on the local core. */
++	fairlady_early_screen_stage_alias(429, "S4.29 PRE_PE_DEBUG");
+ 	pe_arm_debug_init_early(&BootCpuData);
++	fairlady_early_screen_stage_alias(430, "S4.30 PE_DEBUG_DONE");
+ 
+ #if __arm64__
+ 	extern bool cpu_config_correct;
++	fairlady_early_screen_stage_alias(480, "S4.80 CPU_CFG_CHECK");
+ 	if (!cpu_config_correct) {
+ 		panic("The cpumask=N boot arg cannot be used together with cpus=N, and the boot CPU must be enabled");
+ 	}
++	fairlady_early_screen_stage_alias(481, "S4.81 CPU_CFG_OK");
+ 
++	fairlady_early_screen_stage_alias(482, "S4.82 PRE_MAP_PIO");
+ 	ml_map_cpu_pio();
++	fairlady_early_screen_stage_alias(483, "S4.83 MAP_PIO_DONE");
+ 
+ #if APPLE_ARM64_ARCH_FAMILY
+ 	configure_late_apple_regs(true);
+@@ -695,19 +718,26 @@ arm_init(
+ 
+ #endif
+ 
++	fairlady_early_screen_stage_alias(484, "S4.84 PRE_TIMEBASE");
+ 	cpu_timebase_init(TRUE);
++	fairlady_early_screen_stage_alias(485, "S4.85 TIMEBASE_DONE");
+ 
+ #if KPERF
+ 	/* kptimer_curcpu_up() must be called after cpu_timebase_init */
+ 	kptimer_curcpu_up();
+ #endif /* KPERF */
++	fairlady_early_screen_stage_alias(486, "S4.86 KPTIMER_DONE");
+ 
++	fairlady_early_screen_stage_alias(487, "S4.87 PRE_PE_CPU");
+ 	PE_init_cpu();
++	fairlady_early_screen_stage_alias(488, "S4.88 PE_CPU_DONE");
+ #if __arm64__
+ 	apt_msg_init();
+ 	apt_msg_init_cpu();
+ #endif
++	fairlady_early_screen_stage_alias(489, "S4.89 PRE_FIQ");
+ 	fiq_context_init(TRUE);
++	fairlady_early_screen_stage_alias(490, "S4.90 FIQ_DONE");
+ 
+ 
+ #if HIBERNATION
+@@ -721,12 +751,15 @@ arm_init(
+ 	 * function, we do not risk failing the check even though
+ 	 * we mutate the guard word during execution.
+ 	 */
++	fairlady_early_screen_stage_alias(491, "S4.91 PRE_EARLY_RANDOM");
+ 	__stack_chk_guard = (unsigned long)early_random();
+ 	/* Zero a byte of the protector to guard
+ 	 * against string vulnerabilities
+ 	 */
+ 	__stack_chk_guard &= ~(0xFFULL << 8);
++	fairlady_early_screen_stage_alias(492, "S4.92 EARLY_RANDOM_DONE");
+ 	loader_checkpoint(21);
++	fairlady_early_screen_stage_alias(493, "S4.93 PRE_MACHINE_STARTUP");
+ 	machine_startup(args);
+ }
+ 
+diff --git a/osfmk/arm64/machine_routines.c b/osfmk/arm64/machine_routines.c
+index 9d46663..4136ef8 100644
+--- a/osfmk/arm64/machine_routines.c
++++ b/osfmk/arm64/machine_routines.c
+@@ -1,3 +1,4 @@
++extern void fairlady_early_screen_stage_alias(unsigned int stage, const char *label);
+ /*
+  * Copyright (c) 2007-2017 Apple Inc. All rights reserved.
+  *
+@@ -518,15 +519,16 @@ user_timebase_type(void)
+ void
+ machine_startup(__unused boot_args * args)
+ {
++	fairlady_early_screen_stage_alias(501, "S5.01 MACHINE_STARTUP");
+ #if defined(HAS_IPI) && (DEVELOPMENT || DEBUG)
+ 	if (!PE_parse_boot_argn("fastipi", &gFastIPI, sizeof(gFastIPI))) {
+ 		gFastIPI = 1;
+ 	}
+ #endif /* defined(HAS_IPI) && (DEVELOPMENT || DEBUG)*/
+ 
+-
++	fairlady_early_screen_stage_alias(502, "S5.02 PRE_MACHINE_CONF");
+ 	machine_conf();
+-
++	fairlady_early_screen_stage_alias(503, "S5.03 MACHINE_CONF_DONE");
+ 
+ 	/*
+ 	 * Kick off the kernel bootstrap.
+diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
+index c5f2639..dbb7e02 100644
+--- a/osfmk/arm64/sleh.c
++++ b/osfmk/arm64/sleh.c
+@@ -84,6 +84,9 @@
+ 
+ #include <arm64/platform_error_handler.h>
+ 
++/* fairlady v24: visible early EL1 synchronous fault banner via g_fb_alias. */
++extern void fairlady_early_fault_report(unsigned long esr, unsigned long far);
++
+ #if KASAN_TBI
+ #include <san/kasan.h>
+ #endif /* KASAN_TBI */
+@@ -674,6 +677,7 @@ panic_with_thread_kernel_state(const char *msg, arm_saved_state_t *ss)
+ void
+ sleh_synchronous_sp1(arm_context_t *context, uint64_t esr, vm_offset_t far __unused)
+ {
++	fairlady_early_fault_report((unsigned long)esr, (unsigned long)far);
+ 	esr_exception_class_t  class = ESR_EC(esr);
+ 	arm_saved_state_t    * state = &context->ss;
+ 
+@@ -775,6 +779,7 @@ is_platform_error(uint64_t esr)
+ void
+ sleh_synchronous(arm_context_t *context, uint64_t esr, vm_offset_t far, __unused bool did_initiate_panic_lockdown)
+ {
++	fairlady_early_fault_report((unsigned long)esr, (unsigned long)far);
+ 	esr_exception_class_t  class   = ESR_EC(esr);
+ 	arm_saved_state_t    * state   = &context->ss;
+ 	thread_t               thread  = current_thread();
+diff --git a/osfmk/console/video_console.c b/osfmk/console/video_console.c
+index 4adb183..95635c4 100644
+--- a/osfmk/console/video_console.c
++++ b/osfmk/console/video_console.c
+@@ -2439,19 +2439,19 @@ vc_display_icon( vc_progress_element * desc,
+ static const char fairlady_build_marker[] =
+     "fairlady AA616_P_7_A0020 1216x2640 GOP BootProgress GopFramebuffer synaptics-s3910";
+ 
+-extern void fairlady_screen_stage_kva(unsigned long base, unsigned long rowbytes,
+-    unsigned int width, unsigned int height, unsigned int stage, const char *label);
++extern void fairlady_early_screen_stage_alias(unsigned int stage, const char *label);
+ 
+ void
+ vc_fairlady_screen_stage(uint32_t stage, const char *label)
+ {
+-	fairlady_screen_stage_kva(vinfo.v_baseaddr, (unsigned long)vinfo.v_rowbytes,
+-	    vinfo.v_width, vinfo.v_height, stage, label);
++	/* v24: all post-switch markers use only the g_fb_alias path. */
++	fairlady_early_screen_stage_alias(stage, label);
+ }
+ 
+ void
+ vc_fairlady_boot_logo(uint32_t progress)
+ {
++	fairlady_early_screen_stage_alias(560, "S5.60 VC_LOGO_ENTER");
+ 	if (progress == 0xFFFFFFFFU) {
+ 		kprintf("%s\n", fairlady_build_marker);
+ 	}
+@@ -2880,6 +2880,7 @@ vc_initialize(__unused struct vc_info * vinfo_p)
+ void
+ initialize_screen(PE_Video * boot_vinfo, unsigned int op)
+ {
++	fairlady_early_screen_stage_alias(479, "S4.79 INIT_SCREEN_IN");
+ 	unsigned int newMapSize = 0;
+ 	vm_offset_t newVideoVirt = 0;
+ 	boolean_t graphics_now;
+@@ -2965,7 +2966,9 @@ initialize_screen(PE_Video * boot_vinfo, unsigned int op)
+ 				} else {
+ 					newMapSize = (unsigned int) round_page(new_vinfo.v_height * new_vinfo.v_rowbytes);                      /* Remember size */
+ 				}
++				fairlady_early_screen_stage_alias(450, "S4.50 PRE_IO_MAP");
+ 				newVideoVirt = ml_io_map_unmappable((vm_map_offset_t)new_vinfo.v_physaddr, newMapSize, flags);   /* Allocate address space for framebuffer */
++				fairlady_early_screen_stage_alias(455, "S4.55 IO_MAP_DONE");
+ 			}
+ 			new_vinfo.v_baseaddr = newVideoVirt + boot_vinfo->v_offset;                     /* Set the new framebuffer address */
+ 		}
+@@ -3014,7 +3017,9 @@ initialize_screen(PE_Video * boot_vinfo, unsigned int op)
+ 			gc_ops.hide_cursor  = vc_reverse_cursor;
+ 			gc_ops.show_cursor  = vc_reverse_cursor;
+ 			gc_ops.update_color = vc_update_color;
++			fairlady_early_screen_stage_alias(456, "S4.56 PRE_GC_INIT");
+ 			gc_initialize(&vinfo);
++			fairlady_early_screen_stage_alias(457, "S4.57 GC_INIT_DONE");
+ 		}
+ 	}
+ 
+diff --git a/osfmk/kern/startup.c b/osfmk/kern/startup.c
+index d9267e5..af703f8 100644
+--- a/osfmk/kern/startup.c
++++ b/osfmk/kern/startup.c
+@@ -176,6 +176,9 @@ extern void minimac_policy_init(void);
+ 
+ /* fairlady v20 ultra-early screen stage marker before PE_init_iokit. */
+ extern void vc_fairlady_screen_stage(unsigned int stage, const char *label);
++/* fairlady v24 post-S4.10 alias-only markers and startup watchdog. */
++extern void fairlady_early_screen_stage_alias(unsigned int stage, const char *label);
++extern void fairlady_early_screen_substage(unsigned int stage, const char *label);
+ 
+ #include <i386/pmCPU.h>
+ static void             kernel_bootstrap_thread(void);
+@@ -481,6 +484,18 @@ kernel_startup_initialize_upto(startup_subsystem_id_t upto)
+ #endif /* __BUILDING_XNU_LIB_UNITTEST__ */
+ 		startup_phase = cur->subsystem - 1;
+ 		kernel_startup_log(cur->subsystem);
++		{
++			static const char *const fairlady_startup_tags[] = {
++				"NONE", "TUN", "TIME", "LOCK", "KPRT", "PMAP",
++				"KMEM", "ZALLOC", "KTRACE", "PERCPU", "SCHED",
++				"EVENT", "CSIGN", "OSLOG", "IPC", "TCALL",
++				"SYSCTL", "EXCLAVES", "EARLY"
++			};
++			if (cur->subsystem <= STARTUP_SUB_EARLY_BOOT) {
++				fairlady_early_screen_substage(90000U + (unsigned int)cur->subsystem,
++				    fairlady_startup_tags[cur->subsystem]);
++			}
++		}
+ 		cur->func(cur->arg);
+ 		startup_entry_cur = ++cur;
+ 	}
+@@ -530,6 +545,7 @@ kernel_bootstrap(void)
+ 
+ 	code_signing_config_t cs_config;
+ 
++	fairlady_early_screen_stage_alias(504, "S5.04 KERNEL_BOOTSTRAP");
+ 	printf("%s\n", version); /* log kernel version */
+ 
+ #if HAS_UPSI_FAILURE_INJECTION
+@@ -538,8 +554,10 @@ kernel_bootstrap(void)
+ 
+ 	scale_setup();
+ 
++	fairlady_early_screen_stage_alias(505, "S5.05 PRE_VM_MEM_BOOT");
+ 	kernel_bootstrap_log("vm_mem_bootstrap");
+ 	vm_mem_bootstrap();
++	fairlady_early_screen_stage_alias(506, "S5.06 VM_MEM_BOOT_DONE");
+ 
+ 	machine_info.memory_size = (uint32_t)mem_size;
+ #if XNU_TARGET_OS_OSX
+@@ -555,7 +573,9 @@ kernel_bootstrap(void)
+ 	kernel_bootstrap_log("atm_init");
+ 	atm_init();
+ #endif
++	fairlady_early_screen_stage_alias(507, "S5.07 PRE_STARTUP_OSLOG");
+ 	kernel_startup_initialize_upto(STARTUP_SUB_OSLOG);
++	fairlady_early_screen_stage_alias(508, "S5.08 STARTUP_OSLOG_DONE");
+ 
+ #if CONFIG_UBSAN_MINIMAL
+ 	kernel_bootstrap_log("UBSan minimal runtime init");
+@@ -582,18 +602,24 @@ kernel_bootstrap(void)
+ 		}
+ 	}
+ 
++	fairlady_early_screen_stage_alias(509, "S5.09 PRE_CONSOLE_INIT");
+ 	kernel_bootstrap_log("console_init");
+ 	console_init();
++	fairlady_early_screen_stage_alias(510, "S5.10 CONSOLE_INIT_DONE");
+ 
+ 	kernel_bootstrap_log("stackshot_init");
+ 	stackshot_init();
+ 
+ #if CONFIG_MACF
++	fairlady_early_screen_stage_alias(511, "S5.11 PRE_MAC_POLICY");
+ 	kernel_bootstrap_log("mac_policy_init");
+ 	mac_policy_init();
++	fairlady_early_screen_stage_alias(512, "S5.12 MAC_POLICY_DONE");
+ #endif
+ 
++	fairlady_early_screen_stage_alias(513, "S5.13 PRE_STARTUP_IPC");
+ 	kernel_startup_initialize_upto(STARTUP_SUB_MACH_IPC);
++	fairlady_early_screen_stage_alias(514, "S5.14 STARTUP_IPC_DONE");
+ 
+ 	/*
+ 	 * As soon as the virtual memory system is up, we record
+@@ -605,8 +631,10 @@ kernel_bootstrap(void)
+ 	kernel_bootstrap_log("mapping_free_prime");
+ 	mapping_free_prime();                                           /* Load up with temporary mapping blocks */
+ 
++	fairlady_early_screen_stage_alias(515, "S5.15 PRE_MACHINE_INIT");
+ 	kernel_bootstrap_log("machine_init");
+ 	machine_init();
++	fairlady_early_screen_stage_alias(516, "S5.16 MACHINE_INIT_DONE");
+ 
+ 	kernel_bootstrap_log("thread_machine_init_template");
+ 	thread_machine_init_template();
+@@ -663,8 +691,10 @@ kernel_bootstrap(void)
+ 	host_statistics_init();
+ 
+ 	/* initialize exceptions */
++	fairlady_early_screen_stage_alias(517, "S5.17 PRE_EXCEPTION_INIT");
+ 	kernel_bootstrap_log("exception_init");
+ 	exception_init();
++	fairlady_early_screen_stage_alias(518, "S5.18 EXCEPTION_INIT_DONE");
+ 
+ #if CONFIG_SCHED_SFI
+ 	kernel_bootstrap_log("sfi_init");
+@@ -675,12 +705,14 @@ kernel_bootstrap(void)
+ 	 *	Create a kernel thread to execute the kernel bootstrap.
+ 	 */
+ 
++	fairlady_early_screen_stage_alias(519, "S5.19 PRE_THREAD_CREATE");
+ 	kernel_bootstrap_log("kernel_thread_create");
+ 	result = kernel_thread_create((thread_continue_t)kernel_bootstrap_thread, NULL, MAXPRI_KERNEL, &thread);
+ 
+ 	if (result != KERN_SUCCESS) {
+ 		panic("kernel_bootstrap: result = %08X", result);
+ 	}
++	fairlady_early_screen_stage_alias(520, "S5.20 THREAD_CREATED");
+ 
+ 	/* TODO: do a proper thread_start() (without the thread_setrun()) */
+ 	thread->state = TH_RUN;
+@@ -689,6 +721,7 @@ kernel_bootstrap(void)
+ 
+ 	thread_deallocate(thread);
+ 
++	fairlady_early_screen_stage_alias(521, "S5.21 LOAD_CONTEXT_CALL");
+ 	kernel_bootstrap_log("load_context - done");
+ 	load_context(thread);
+ 	/*NOTREACHED*/
+@@ -709,6 +742,8 @@ kernel_bootstrap_thread(void)
+ {
+ 	processor_t processor = current_processor();
+ 
++	fairlady_early_screen_stage_alias(522, "S5.22 KBOOT_THREAD_ENTER");
++
+ #if HAS_UPSI_FAILURE_INJECTION
+ 	check_for_failure_injection(XNU_STAGE_SCHEDULER_START);
+ #endif
+@@ -725,8 +760,10 @@ kernel_bootstrap_thread(void)
+ 	 *
+ 	 * Start up the scheduler services.
+ 	 */
++	fairlady_early_screen_stage_alias(523, "S5.23 PRE_SCHED_STARTUP");
+ 	kernel_bootstrap_thread_log("sched_startup");
+ 	sched_startup();
++	fairlady_early_screen_stage_alias(524, "S5.24 SCHED_STARTUP_DONE");
+ 
+ 	/*
+ 	 * Thread lifecycle maintenance (teardown, stack allocation)
+@@ -737,7 +774,9 @@ kernel_bootstrap_thread(void)
+ 	/*
+ 	 * Thread callout service.
+ 	 */
++	fairlady_early_screen_stage_alias(525, "S5.25 PRE_STARTUP_TCALL");
+ 	kernel_startup_initialize_upto(STARTUP_SUB_THREAD_CALL);
++	fairlady_early_screen_stage_alias(526, "S5.26 STARTUP_TCALL_DONE");
+ 
+ 	/*
+ 	 * Remain on current processor as
+@@ -750,8 +789,10 @@ kernel_bootstrap_thread(void)
+ 	/*
+ 	 * Kick off memory mapping adjustments.
+ 	 */
++	fairlady_early_screen_stage_alias(527, "S5.27 PRE_MAP_ADJUST");
+ 	kernel_bootstrap_thread_log("mapping_adjust");
+ 	mapping_adjust();
++	fairlady_early_screen_stage_alias(528, "S5.28 MAP_ADJUST_DONE");
+ 
+ 	/*
+ 	 *	Create the clock service.
+@@ -762,7 +803,9 @@ kernel_bootstrap_thread(void)
+ 	/*
+ 	 *	Create the device service.
+ 	 */
++	fairlady_early_screen_stage_alias(529, "S5.29 PRE_DEV_SERVICE");
+ 	device_service_create();
++	fairlady_early_screen_stage_alias(530, "S5.30 DEV_SERVICE_DONE");
+ 
+ 	phys_carveout_init();
+ 
+@@ -786,7 +829,9 @@ kernel_bootstrap_thread(void)
+ 	hv_support_init();
+ #endif
+ 
++	fairlady_early_screen_stage_alias(531, "S5.31 PRE_STARTUP_SYSCTL");
+ 	kernel_startup_initialize_upto(STARTUP_SUB_SYSCTL);
++	fairlady_early_screen_stage_alias(532, "S5.32 STARTUP_SYSCTL_DONE");
+ 
+ 	/*
+ 	 * Initialize the globals used for permuting kernel
+@@ -802,29 +847,38 @@ kernel_bootstrap_thread(void)
+ 	vm_kernel_addrhash_salt_ext = early_random();
+ 
+ #ifdef  IOKIT
++	fairlady_early_screen_stage_alias(533, "S5.33 PRE_PE_IOKIT");
+ 	kernel_bootstrap_log("PE_init_iokit");
+ 	vc_fairlady_screen_stage(5, "S5 PE_IOKIT");
+ 	PE_init_iokit();
++	fairlady_early_screen_stage_alias(534, "S5.34 PE_IOKIT_DONE");
+ #endif
+ 
+ 	assert(ml_get_interrupts_enabled() == FALSE);
++	fairlady_early_screen_stage_alias(535, "S5.35 POST_IOKIT_ASSERT");
+ 
+ 	/*
+ 	 * Past this point, kernel subsystems that expect to operate with
+ 	 * interrupts or preemption enabled may begin enforcement.
+ 	 */
++	fairlady_early_screen_stage_alias(536, "S5.36 PRE_STARTUP_EARLY");
+ 	kernel_startup_initialize_upto(STARTUP_SUB_EARLY_BOOT);
++	fairlady_early_screen_stage_alias(537, "S5.37 STARTUP_EARLY_DONE");
+ 
+ #if SCHED_HYGIENE_DEBUG
+ 	// Reset interrupts masked timeout before we enable interrupts
+ 	ml_spin_debug_clear_self();
+ #endif
++	fairlady_early_screen_stage_alias(538, "S5.38 PRE_SPLLO");
+ 	(void) spllo();         /* Allow interruptions */
++	fairlady_early_screen_stage_alias(539, "S5.39 SPLLO_DONE");
+ 
+ 	/*
+ 	 * This will start displaying progress to the user, start as early as possible
+ 	 */
++	fairlady_early_screen_stage_alias(540, "S5.40 PRE_ACQUIRE_SCREEN");
+ 	initialize_screen(NULL, kPEAcquireScreen);
++	fairlady_early_screen_stage_alias(541, "S5.41 ACQUIRE_SCREEN_DONE");
+ 
+ 	/*
+ 	 *	Initialize the shared region module.
+@@ -833,15 +887,19 @@ kernel_bootstrap_thread(void)
+ 	vm_commpage_text_init();
+ 
+ #if CONFIG_MACF
++	fairlady_early_screen_stage_alias(542, "S5.42 PRE_MAC_POLICY_MACH");
+ 	kernel_bootstrap_log("mac_policy_initmach");
+ 	mac_policy_initmach();
++	fairlady_early_screen_stage_alias(543, "S5.43 MAC_POLICY_MACH_DONE");
+ #if CONFIG_VNGUARD
+ 	kernel_bootstrap_log("vnguard_policy_init");
+ 	vnguard_policy_init();
+ #endif
++	fairlady_early_screen_stage_alias(544, "S5.44 PRE_MINIMAC");
+ 	/* stand-ins for the AMFI and Sandbox policies (bsd/kern/kern_minimac.c) */
+ 	kernel_bootstrap_log("minimac_policy_init");
+ 	minimac_policy_init();
++	fairlady_early_screen_stage_alias(545, "S5.45 MINIMAC_DONE");
+ #endif
+ 
+ #if CONFIG_DTRACE
+@@ -879,7 +937,9 @@ kernel_bootstrap_thread(void)
+ 	load_static_trust_cache();
+ #endif
+ 
++	fairlady_early_screen_stage_alias(546, "S5.46 PRE_STARTUP_LOCKDOWN");
+ 	kernel_startup_initialize_upto(STARTUP_SUB_LOCKDOWN);
++	fairlady_early_screen_stage_alias(547, "S5.47 STARTUP_LOCKDOWN_DONE");
+ 
+ 	/*
+ 	 * Get rid of segments used to bootstrap kext loading. This removes
+@@ -898,8 +958,10 @@ kernel_bootstrap_thread(void)
+ #endif
+ 
+ 	/* No changes to kernel text and rodata beyond this point. */
++	fairlady_early_screen_stage_alias(548, "S5.48 PRE_MACHINE_LOCKDOWN");
+ 	kernel_bootstrap_log("machine_lockdown");
+ 	machine_lockdown();
++	fairlady_early_screen_stage_alias(549, "S5.49 MACHINE_LOCKDOWN_DONE");
+ 
+ #ifdef CONFIG_XNUPOST
+ 	kern_return_t result = kernel_list_tests();
+@@ -911,8 +973,10 @@ kernel_bootstrap_thread(void)
+ #endif /* CONFIG_XNUPOST */
+ 
+ #ifdef  IOKIT
++	fairlady_early_screen_stage_alias(566, "S5.66 PRE_PE_LOCKDOWN_IOKIT");
+ 	kernel_bootstrap_log("PE_lockdown_iokit");
+ 	PE_lockdown_iokit();
++	fairlady_early_screen_stage_alias(567, "S5.67 PE_LOCKDOWN_IOKIT_DONE");
+ #endif
+ 	/*
+ 	 * max_cpus must be nailed down by the time PE_lockdown_iokit() finishes,
+diff --git a/pexpert/arm/pe_identify_machine.c b/pexpert/arm/pe_identify_machine.c
+index b3dcdc0..105d198 100644
+--- a/pexpert/arm/pe_identify_machine.c
++++ b/pexpert/arm/pe_identify_machine.c
+@@ -189,6 +189,8 @@ pe_arm_get_soc_base_phys(void)
+ 	return 0;
+ }
+ 
++extern void     fairlady_early_screen_stage_alias(unsigned int stage, const char *label);
++
+ extern void     fleh_fiq_generic(void);
+ 
+ vm_offset_t     gPicBase;
+@@ -214,7 +216,9 @@ pe_arm_map_interrupt_controller(void)
+ 	if (SecureDTFindEntry("interrupt-controller", "master", &entryP) == kSuccess) {
+ 		kprintf("pe_arm_map_interrupt_controller: found interrupt-controller\n");
+ 		SecureDTGetProperty(entryP, "reg", (void const **)&reg_prop, &prop_size);
++		fairlady_early_screen_stage_alias(459, "S4.59 PRE_GIC_MAP");
+ 		gPicBase = ml_io_map(soc_phys + *reg_prop, *(reg_prop + 1));
++		fairlady_early_screen_stage_alias(460, "S4.60 GIC_MAP_DONE");
+ 		kprintf("pe_arm_map_interrupt_controller: gPicBase: 0x%lx\n", (unsigned long)gPicBase);
+ 	}
+ 	if (gPicBase == 0) {
+@@ -225,7 +229,9 @@ pe_arm_map_interrupt_controller(void)
+ 	if (SecureDTFindEntry("device_type", "timer", &entryP) == kSuccess) {
+ 		kprintf("pe_arm_map_interrupt_controller: found timer\n");
+ 		SecureDTGetProperty(entryP, "reg", (void const **)&reg_prop, &prop_size);
++		fairlady_early_screen_stage_alias(464, "S4.64 PRE_TIMER_MAP");
+ 		gTimerBase = ml_io_map(soc_phys + *reg_prop, *(reg_prop + 1));
++		fairlady_early_screen_stage_alias(465, "S4.65 TIMER_MAP_DONE");
+ 		kprintf("pe_arm_map_interrupt_controller: gTimerBase: 0x%lx\n", (unsigned long)gTimerBase);
+ 	}
+ 	if (gTimerBase == 0) {
+@@ -239,6 +245,7 @@ pe_arm_map_interrupt_controller(void)
+ uint32_t
+ pe_arm_init_interrupts(void *args)
+ {
++	fairlady_early_screen_stage_alias(458, "S4.58 PE_INTR_ENTER");
+ 	kprintf("pe_arm_init_interrupts: args: %p\n", args);
+ 
+ 	/* Set up mappings for interrupt controller and possibly timers (if they haven't been set up already) */
+diff --git a/pexpert/arm/pe_init.c b/pexpert/arm/pe_init.c
+index 1ce639c..4078466 100644
+--- a/pexpert/arm/pe_init.c
++++ b/pexpert/arm/pe_init.c
+@@ -30,6 +30,7 @@
+ extern void     pe_identify_machine(boot_args *bootArgs);
+ extern void     vc_fairlady_boot_logo(uint32_t progress);
+ extern void     vc_fairlady_screen_stage(uint32_t stage, const char *label);
++extern void     fairlady_early_screen_stage_alias(unsigned int stage, const char *label);
+ 
+ /* static references */
+ static void     pe_prepare_images(void);
+@@ -130,6 +131,7 @@ pe_init_fill_buffer_from_property(DTEntry entry, const char *property_name, char
+ static void
+ check_for_panic_log(void)
+ {
++	fairlady_early_screen_stage_alias(475, "S4.75 CHK_PANIC_IN");
+ #ifdef PLATFORM_PANIC_LOG_PADDR
+ 	gPanicBase = ml_io_map_wcomb(PLATFORM_PANIC_LOG_PADDR, PLATFORM_PANIC_LOG_SIZE);
+ 	panic_text_len = PLATFORM_PANIC_LOG_SIZE - sizeof(struct embedded_panic_header);
+@@ -284,13 +286,17 @@ PE_init_iokit(void)
+ 	uint32_t        load_kernel_start_value = 0;
+ 	uint32_t        populate_registry_time_value = 0;
+ 
++	fairlady_early_screen_stage_alias(551, "S5.51 PE_IOKIT_ENTER");
++	fairlady_early_screen_stage_alias(552, "S5.52 PRE_PE_PRINTF_TRUE");
+ 	PE_init_printf(TRUE);
++	fairlady_early_screen_stage_alias(553, "S5.53 PE_PRINTF_TRUE_DONE");
+ 
+ 	printf("iBoot version: %s\n", iBoot_version);
+ #if defined(TARGET_OS_OSX) && defined(__arm64__)
+ 	printf("iBoot Stage 2 version: %s\n", iBoot_Stage_2_version);
+ #endif /* defined(TARGET_OS_OSX) && defined(__arm64__) */
+ 
++	fairlady_early_screen_stage_alias(554, "S5.54 PRE_MEMORY_MAP");
+ 	if (kSuccess == SecureDTLookupEntry(0, "/chosen/memory-map", &entry)) {
+ 		boot_progress_element const *bootPict;
+ 
+@@ -308,11 +314,16 @@ PE_init_iokit(void)
+ 		}
+ 	}
+ 
++	fairlady_early_screen_stage_alias(555, "S5.55 MEMORY_MAP_DONE");
++	fairlady_early_screen_stage_alias(556, "S5.56 PRE_PREPARE_IMAGES");
+ 	pe_prepare_images();
++	fairlady_early_screen_stage_alias(557, "S5.57 PREPARE_IMAGES_DONE");
+ 
+ 	/* Fairlady milestone: Apple logo + early progress on the GOP framebuffer. */
++	fairlady_early_screen_stage_alias(558, "S5.58 PRE_LOGO_CALL");
+ 	vc_fairlady_screen_stage(6, "S6 LOGO_CALL");
+ 	vc_fairlady_boot_logo(18);
++	fairlady_early_screen_stage_alias(561, "S5.61 LOGO_DONE");
+ 
+ 	scale = PE_state.video.v_scale;
+ 	flip = 1;
+@@ -407,8 +418,12 @@ PE_init_iokit(void)
+ #endif
+ 	}
+ 
++	fairlady_early_screen_stage_alias(562, "S5.62 PRE_INIT_IOKIT");
+ 	InitIOKit(PE_state.deviceTreeHead);
++	fairlady_early_screen_stage_alias(563, "S5.63 INIT_IOKIT_DONE");
++	fairlady_early_screen_stage_alias(564, "S5.64 PRE_CONFIGURE_IOKIT");
+ 	ConfigureIOKit();
++	fairlady_early_screen_stage_alias(565, "S5.65 CONFIGURE_IOKIT_DONE");
+ }
+ 
+ void
+@@ -446,6 +461,10 @@ PE_init_platform(boolean_t vm_initialized, void *args)
+ 	void * const    *prop;
+ 	boot_args      *boot_args_ptr = (boot_args *) args;
+ 
++	if (vm_initialized) {
++		fairlady_early_screen_stage_alias(427, "S4.27 PE_PLATFORM_ENTER");
++	}
++
+ 	if (PE_state.initialized == FALSE) {
+ 		page_protection_type = ml_page_protection_type();
+ 		PE_state.initialized = TRUE;
+@@ -557,12 +576,15 @@ PE_create_console(void)
+ 	 * Do this before the VRAM is trashed.
+ 	 */
+ 	check_for_panic_log();
++	fairlady_early_screen_stage_alias(476, "S4.76 CHK_PANIC_DONE");
+ 
++	fairlady_early_screen_stage_alias(477, "S4.77 INIT_SCREEN_CALL");
+ 	if (PE_state.video.v_display) {
+ 		PE_initialize_console(&PE_state.video, kPEGraphicsMode);
+ 	} else {
+ 		PE_initialize_console(&PE_state.video, kPETextMode);
+ 	}
++	fairlady_early_screen_stage_alias(478, "S4.78 INIT_SCREEN_DONE");
+ }
+ 
+ int
