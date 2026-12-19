@@ -236,11 +236,11 @@ jobs:
           if not patch3.is_file():
               raise SystemExit('BLOCKED: v21 early-VM marker patch missing')
           p3 = patch3.read_text(encoding='utf-8')
-          for marker in ('arm_vm_physmap_init', 'fairlady_early_screen_stage_vm', 'S4.4 PHYSMAP_OK', 'S4.5 MMU_SWITCHED', 'S4.10 ARM_VM_RET'):
+          for marker in ('arm_vm_physmap_init', 'fairlady_early_screen_stage_vm', 'S4.1 VM_INIT_ENTRY', 'S4.2 ARGS_OK', 'S4.3 PT_INIT_OK', 'S4.4 PHYSMAP_OK', 'S4.5 MMU_SWITCHED', 'S4.6 PRE_PMAP_BOOT', 'S4.7 PMAP_BOOT_DONE', 'S4.8 DYN_L3_DONE', 'S4.9 VM_INIT_DONE', 'S4.10 ARM_VM_RET'):
               if marker not in p3:
                   raise SystemExit(f'BLOCKED: v21 early-VM patch missing {marker}')
           early_c = (repo / 'xnu12377/files/osfmk/console/fairlady_early_screen.c').read_text(encoding='utf-8')
-          for marker in ('FAIRLADY XNU V20', 'ULTRA-EARLY SCREEN MARKER', 'S1 START_ENTRY', 'FAIRLADY XNU V21', 'ULTRA-EARLY VM MARKER', 'S4.1 VM_INIT_ENTRY', 'S4.10 ARM_VM_RET', 'dc cvac'):
+          for marker in ('FAIRLADY XNU V20', 'ULTRA-EARLY SCREEN MARKER', 'S1 START_ENTRY', 'FAIRLADY XNU V21', 'ULTRA-EARLY VM MARKER', 'fairlady_early_screen_stage_vm', 'fairlady_early_fb_pa', 'BAH=', 'dc cvac'):
               if marker not in early_c:
                   raise SystemExit(f'BLOCKED: v21 early screen C missing {marker}')
           print('XNU 12377.121.6 source lock satisfied: Apple tag pinned, annibale kernel/userland pinned, IOStorageFamily pinned, fairlady overlay present')
