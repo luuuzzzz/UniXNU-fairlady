@@ -1732,6 +1732,282 @@ index 7c2c25e..23b6177 100644
  ### [bootimg.image]
  
  | 键 | 类型 | 含义 |
+diff --git a/drivers/ArmCpu/ArmCpu.cpp b/drivers/ArmCpu/ArmCpu.cpp
+index a1f7bc6..72cdd28 100644
+--- a/drivers/ArmCpu/ArmCpu.cpp
++++ b/drivers/ArmCpu/ArmCpu.cpp
+@@ -311,13 +311,19 @@ bool ArmCpu::wakeRedistributor (bool local)
+ 
+ bool ArmCpu::prepareGic (void)
+ {
+-  if (!mapGic () || !initDistributor () || !wakeRedistributor (true)) { return false; }
++  kprintf ("ArmCpu: map GICv3\n");
++  if (!mapGic ()) { kprintf ("ArmCpu: GIC mapping failed\n"); return false; }
++  kprintf ("ArmCpu: initialize distributor\n");
++  if (!initDistributor ()) { kprintf ("ArmCpu: distributor initialization failed\n"); return false; }
++  kprintf ("ArmCpu: wake boot redistributor\n");
++  if (!wakeRedistributor (true)) { kprintf ("ArmCpu: redistributor wake failed\n"); return false; }
+   gGicShared = 1;
+   return true;
+ }
+ 
+ void ArmCpu::enableGic (void)
+ {
++  kprintf ("ArmCpu: enable CPU GIC interface\n");
+   uint64_t value;
+   __asm__ volatile ("mrs %0, icc_sre_el1" : "=r" (value));
+   value |= 1;
+@@ -353,11 +359,16 @@ void ArmCpu::enableGic (void)
+     armcpu_gic_boot[7] = static_cast<uint32_t> (sre);
+   }
+   armcpu_gic_ready = 1;
++  if (!secondary) {
++    kprintf ("ArmCpu: GIC ready PPI=%08x PMR=%x IGRPEN1=%x SRE=%x\n",
++             armcpu_gic_boot[1], armcpu_gic_boot[5], armcpu_gic_boot[6], armcpu_gic_boot[7]);
++  }
+ }
+ 
+ 
+ bool ArmCpu::start (IOService *provider)
+ {
++  kprintf ("ArmCpu: start\n");
+   unsigned skip = 0;
+   PE_parse_boot_argn ("armcpu-skip-gic", &skip, sizeof (skip));
+   skipGic = skip != 0;
+@@ -724,6 +735,11 @@ void ArmCpu::enableCPUTimeBase (bool enabled)
+ {
+   uint64_t value = enabled ? 1 : 2;
+   __asm__ volatile ("msr cntv_ctl_el0, %0; isb" :: "r" (value) : "memory");
++  if (enabled && !secondary) {
++    uint64_t frequency, control;
++    __asm__ volatile ("mrs %0, cntfrq_el0; mrs %1, cntv_ctl_el0" : "=r" (frequency), "=r" (control));
++    kprintf ("ArmCpu: virtual timer Hz=%llu CTL=%llx, PPI 27\n", frequency, control);
++  }
+ }
+ 
+ void ArmCpu::quiesceCPU (void)
+diff --git a/drivers/ArmDTPlatform/ArmDTPlatform.cpp b/drivers/ArmDTPlatform/ArmDTPlatform.cpp
+index fdafc43..a36187f 100644
+--- a/drivers/ArmDTPlatform/ArmDTPlatform.cpp
++++ b/drivers/ArmDTPlatform/ArmDTPlatform.cpp
+@@ -122,6 +122,7 @@ static void platformStageReset (void)
+ 
+ bool ArmDTPlatform::configure (IOService *provider)
+ {
++  kprintf ("ArmDTPlatform: configure\n");
+   IORegistryEntry *cpus = provider->childFromPath ("cpus", gIODTPlane);
+   IORegistryEntry *bus = provider->childFromPath ("arm-io", gIODTPlane);
+   IORegistryEntry *defaults = provider->childFromPath ("defaults", gIODTPlane);
+@@ -186,6 +187,7 @@ bool ArmDTPlatform::configure (IOService *provider)
+   armdt_platform_defaults_count = defaultsCount;
+   armdt_platform_nvram_proxy = 1;
+   armdt_platform_configured = 1;
++  kprintf ("ArmDTPlatform: CPU nubs=%u bus nubs=%u, NVRAM proxy ready\n", cpuCount, busCount);
+   // Publish the bus child devices (interrupt controller, VirtIO MMIO, ...)
+   // as real IOPlatformDevice nubs. No driver is started here.
+   if (!createDeviceNubs (provider)) {
+diff --git a/drivers/DarwinBoot/DarwinBootPkg/Driver/DarwinBoot.c b/drivers/DarwinBoot/DarwinBootPkg/Driver/DarwinBoot.c
+index 109479e..56bbd64 100644
+--- a/drivers/DarwinBoot/DarwinBootPkg/Driver/DarwinBoot.c
++++ b/drivers/DarwinBoot/DarwinBootPkg/Driver/DarwinBoot.c
+@@ -182,7 +182,7 @@ ParseKernel (CONST UINT8 *Data, UINTN Size, KERNEL *Kernel)
+ 
+ STATIC
+ BOOLEAN
+-AdtNode (CONST UINT8 *Data, UINTN Size, UINTN *Offset, UINTN Depth, UINTN ParentPath, UINTN *RamdiskOffset, UINTN *TrustCacheOffset, UINT64 *WindowSize, BOOLEAN *KeepPacked)
++AdtNode (CONST UINT8 *Data, UINTN Size, UINTN *Offset, UINTN Depth, UINTN ParentPath, UINTN *RamdiskOffset, UINTN *TrustCacheOffset, UINT64 *WindowSize, BOOLEAN *KeepPacked, UINTN DramOffsets[2])
+ {
+   UINT32 Properties;
+   UINT32 Children;
+@@ -192,6 +192,8 @@ AdtNode (CONST UINT8 *Data, UINTN Size, UINTN *Offset, UINTN Depth, UINTN Parent
+   UINTN  Candidate;
+   UINTN  TrustCandidate;
+   UINTN  MemoryCandidate;
++  UINTN  DramCandidate[2];
++  UINTN  Field;
+   CONST UINT8 *Name;
+   UINTN  NameLength;
+ 
+@@ -200,6 +202,7 @@ AdtNode (CONST UINT8 *Data, UINTN Size, UINTN *Offset, UINTN Depth, UINTN Parent
+   Candidate = MAX_UINTN;
+   TrustCandidate = MAX_UINTN;
+   MemoryCandidate = MAX_UINTN;
++  DramCandidate[0] = DramCandidate[1] = MAX_UINTN;
+   if ((Depth > 64) || (Size - *Offset < 8)) { return FALSE; }
+   Properties = U32 (Data + *Offset);
+   Children = U32 (Data + *Offset + 4);
+@@ -233,6 +236,12 @@ AdtNode (CONST UINT8 *Data, UINTN Size, UINTN *Offset, UINTN Depth, UINTN Parent
+       if ((MemoryCandidate != MAX_UINTN) || (Length != 8)) { return FALSE; }
+       MemoryCandidate = *Offset;
+     }
++    for (Field = 0; Field < 2; Field++) {
++      if (AsciiStrCmp ((CONST CHAR8 *)(Data + *Offset - 36), Field == 0 ? "dram-base" : "dram-size") == 0) {
++        if ((DramCandidate[Field] != MAX_UINTN) || (Length != 8)) { return FALSE; }
++        DramCandidate[Field] = *Offset;
++      }
++    }
+     *Offset += Length;
+     if (ALIGN_VALUE (*Offset, 4) > Size) { return FALSE; }
+     *Offset = ALIGN_VALUE (*Offset, 4);
+@@ -254,9 +263,15 @@ AdtNode (CONST UINT8 *Data, UINTN Size, UINTN *Offset, UINTN Depth, UINTN Parent
+     *WindowSize = U64 (Data + MemoryCandidate);
+     if (!DarwinWindowSizeValid (*WindowSize)) { return FALSE; }
+   }
++  for (Field = 0; Field < 2; Field++) {
++    if (DramCandidate[Field] != MAX_UINTN) {
++      if ((Path != 1) || (DramOffsets[Field] != MAX_UINTN)) { return FALSE; }
++      DramOffsets[Field] = DramCandidate[Field];
++    }
++  }
+   if (Children > (Size - *Offset) / 8) { return FALSE; }
+   for (Index = 0; Index < Children; Index++) {
+-    if (!AdtNode (Data, Size, Offset, Depth + 1, Path, RamdiskOffset, TrustCacheOffset, WindowSize, KeepPacked)) { return FALSE; }
++    if (!AdtNode (Data, Size, Offset, Depth + 1, Path, RamdiskOffset, TrustCacheOffset, WindowSize, KeepPacked, DramOffsets)) { return FALSE; }
+   }
+   return TRUE;
+ }
+@@ -470,6 +485,7 @@ Boot (
+   UINT64                          WindowSize;
+   UINT64                          RamdiskAddress;
+   UINTN                           RamdiskOffset;
++  UINTN                           DramOffsets[2];
+   UINTN                           RamdiskBytes;
+   UINTN                           RamdiskExpandedSize;
+   BOOLEAN                         RamdiskPacked;
+@@ -529,10 +545,13 @@ Boot (
+   if (EFI_ERROR (Status)) { goto Fail; }
+   Offset = 0;
+   RamdiskOffset = MAX_UINTN;
++  DramOffsets[0] = DramOffsets[1] = MAX_UINTN;
+   TrustCacheOffset = MAX_UINTN;
+   WindowSize = 0;
+   KeepPacked = FALSE;
+-  if (!AdtNode (Tree, TreeSize, &Offset, 0, 3, &RamdiskOffset, &TrustCacheOffset, &WindowSize, &KeepPacked) || (Offset != TreeSize)) { Status = EFI_COMPROMISED_DATA; goto Fail; }
++  if (!AdtNode (Tree, TreeSize, &Offset, 0, 3, &RamdiskOffset, &TrustCacheOffset, &WindowSize, &KeepPacked, DramOffsets) || (Offset != TreeSize)) { Status = EFI_COMPROMISED_DATA; goto Fail; }
++  if ((DramOffsets[0] == MAX_UINTN) != (DramOffsets[1] == MAX_UINTN)) { Status = EFI_COMPROMISED_DATA; goto Fail; }
++  if ((DramOffsets[0] != MAX_UINTN) && ((U64 ((UINT8 *)Tree + DramOffsets[0]) == 0) != (U64 ((UINT8 *)Tree + DramOffsets[1]) == 0))) { Status = EFI_COMPROMISED_DATA; goto Fail; }
+   if (KeepPacked && (!RamdiskPacked || (RamdiskOffset == MAX_UINTN))) { Status = EFI_COMPROMISED_DATA; goto Fail; }
+   if (WindowSize == 0) { WindowSize = WINDOW_SIZE; }
+   if (Kernel.Base > MAX_UINT64 - WindowSize) { Status = EFI_LOAD_ERROR; goto Fail; }
+@@ -586,6 +605,11 @@ Boot (
+   Args->DeviceTreeLength = (UINT32)TreeSize;
+   CopyMem (Args->CommandLine, CommandLine, sizeof (CommandLine));
+   CopyMem ((VOID *)(UINTN)TreeAddress, Tree, TreeSize);
++  // Zero placeholders request the XNU-visible RAM range actually owned by this boot.
++  if ((DramOffsets[0] != MAX_UINTN) && (U64 ((UINT8 *)Tree + DramOffsets[0]) == 0)) {
++    WriteUnaligned64 ((UINT64 *)(UINTN)(TreeAddress + DramOffsets[0]), Address);
++    WriteUnaligned64 ((UINT64 *)(UINTN)(TreeAddress + DramOffsets[1]), WindowSize);
++  }
+   if (Request->Ramdisk != NULL) {
+     if (KeepPacked) { CopyMem ((VOID *)(UINTN)RamdiskAddress, Request->Ramdisk, Request->RamdiskSize); }
+     else { CopyRamdisk ((VOID *)(UINTN)RamdiskAddress, Request->Ramdisk, Request->RamdiskSize, RamdiskPacked); }
+@@ -629,7 +653,8 @@ Boot (
+   DEBUG ((DEBUG_ERROR, "ID_AA64MMFR0_EL1 0x%lx  (PARange %lu, 4 KiB granule %a)\n", READ_SYSREG (id_aa64mmfr0_el1),
+           READ_SYSREG (id_aa64mmfr0_el1) & 0xF, (((READ_SYSREG (id_aa64mmfr0_el1) >> 28) & 0xF) == 0xF) ? "NOT supported" : "supported"));
+   DEBUG ((DEBUG_ERROR, "ID_AA64PFR0_EL1  0x%lx\n", READ_SYSREG (id_aa64pfr0_el1)));
+-  DEBUG ((DEBUG_ERROR, "\nExiting boot services. A green bar across the top\nmeans the kernel entry code ran.\n"));
++  DEBUG ((DEBUG_ERROR, "CNTFRQ_EL0 %lu Hz  MPIDR_EL1 0x%lx\n", READ_SYSREG (cntfrq_el0), READ_SYSREG (mpidr_el1)));
++  DEBUG ((DEBUG_ERROR, "\nExiting boot services. Green marks the loader trampoline.\nXNU prints its own S1 entry checkpoint.\n"));
+   for (Attempt = 0; Attempt < 3; Attempt++) {
+     MapSize = Capacity;
+     Status = gBS->GetMemoryMap (&MapSize, Map, &Key, &Stride, &Version);
+diff --git a/drivers/NativeUfs/NativeUfs.cpp b/drivers/NativeUfs/NativeUfs.cpp
+index bdf3df5..d1d3934 100644
+--- a/drivers/NativeUfs/NativeUfs.cpp
++++ b/drivers/NativeUfs/NativeUfs.cpp
+@@ -1306,11 +1306,13 @@ bool NativeUfsBlock::configure (const char *name, uint64_t absoluteOffset, uint6
+ #endif
+ }
+ 
++volatile uint64_t native_ufs_read_ticks = 0;
++static inline uint64_t timerTicks (void) {uint64_t v; __asm__ volatile ("isb\n\tmrs %0, cntpct_el0" : "=r" (v)); return v;}
++
+ #if defined(NATIVE_VERIFIED_BLOCK) && NATIVE_VERIFIED_BLOCK
+ volatile uint64_t native_ufs_verified_blocks = 0;
+ // Time spent hashing/verifying and reading from the UFS transport, in generic-timer ticks (diagnostic only).
+-volatile uint64_t native_ufs_verify_ticks = 0, native_ufs_read_ticks = 0;
+-static inline uint64_t timerTicks (void) {uint64_t v; __asm__ volatile ("isb\n\tmrs %0, cntpct_el0" : "=r" (v)); return v;}
++volatile uint64_t native_ufs_verify_ticks = 0;
+ volatile uint32_t native_ufs_integrity_failures = 0;
+ 
+ bool NativeUfsBlock::configureVerification ()
+diff --git a/drivers/NativeUfs/RootLayout.h b/drivers/NativeUfs/RootLayout.h
+index 4a596c8..21b87ca 100644
+--- a/drivers/NativeUfs/RootLayout.h
++++ b/drivers/NativeUfs/RootLayout.h
+@@ -103,8 +103,11 @@ static bool findRootLayout (RootLayout *layout, const char **why)
+     *why = "GPT entries CRC";
+     return false;
+   }
+-  static const char wanted[] = "userdata";
+-  bool found = false;
++  static const char wantedUnixnu[] = "unixnu";
++  static const char wantedUserdata[] = "userdata";
++  bool foundUnixnu = false, foundUserdata = false;
++  uint64_t unixnuFirst = 0, unixnuLast = 0;
++  uint64_t userdataFirst = 0, userdataLast = 0;
+   for (uint32_t index = 0; index < count; index++) {
+     const uint8_t *entry = gScratch + index * 128;
+     if (!rootEntryUsed (entry)) continue;
+@@ -120,25 +123,47 @@ static bool findRootLayout (RootLayout *layout, const char **why)
+         return false;
+       }
+     }
+-    bool match = true;
+-    for (unsigned c = 0; c < sizeof (wanted); c++) {
+-      if (entry[56 + 2 * c] != static_cast<uint8_t> (wanted[c]) || entry[57 + 2 * c] != 0) {
+-        match = false;
++    bool matchUnixnu = true;
++    for (unsigned c = 0; c < sizeof (wantedUnixnu); c++) {
++      if (entry[56 + 2 * c] != static_cast<uint8_t> (wantedUnixnu[c]) || entry[57 + 2 * c] != 0) {
++        matchUnixnu = false;
+         break;
+       }
+     }
+-    if (match) {
+-      if (found) {
++    if (matchUnixnu) {
++      if (foundUnixnu) {
++        *why = "duplicate unixnu partition";
++        return false;
++      }
++      unixnuFirst = entryFirst;
++      unixnuLast = entryLast;
++      foundUnixnu = true;
++    }
++    bool matchUserdata = true;
++    for (unsigned c = 0; c < sizeof (wantedUserdata); c++) {
++      if (entry[56 + 2 * c] != static_cast<uint8_t> (wantedUserdata[c]) || entry[57 + 2 * c] != 0) {
++        matchUserdata = false;
++        break;
++      }
++    }
++    if (matchUserdata) {
++      if (foundUserdata) {
+         *why = "duplicate userdata partition";
+         return false;
+       }
+-      layout->userdataFirst = le64 (entry + 32);
+-      layout->userdataLast = le64 (entry + 40);
+-      found = true;
++      userdataFirst = entryFirst;
++      userdataLast = entryLast;
++      foundUserdata = true;
+     }
+   }
+-  if (!found || layout->userdataLast < layout->userdataFirst) {
+-    *why = "no userdata partition";
++  if (foundUnixnu) {
++    layout->userdataFirst = unixnuFirst;
++    layout->userdataLast = unixnuLast;
++  } else if (foundUserdata) {
++    layout->userdataFirst = userdataFirst;
++    layout->userdataLast = userdataLast;
++  } else {
++    *why = "no unixnu or userdata partition";
+     return false;
+   }
+   gRootDiagnostic.first = layout->userdataFirst;
 diff --git a/package/UniXNUPkg/Driver/UniXNUDxe/UniXNUDxe.c b/package/UniXNUPkg/Driver/UniXNUDxe/UniXNUDxe.c
 index 213602a..4a1b15d 100644
 --- a/package/UniXNUPkg/Driver/UniXNUDxe/UniXNUDxe.c
@@ -2391,9 +2667,169 @@ index 0000000..0cce1f6
 + 	IOService::setRootMedia(service);
 + 
 + 	if ((gIOKitDebug & (kIOLogDTree | kIOLogServiceTree | kIOLogMemory)) && !debugInfoPrintedOnce) {
+diff --git a/patches/xnu/zzzzzz-fairlady-amfi-null-guard.patch b/patches/xnu/zzzzzz-fairlady-amfi-null-guard.patch
+new file mode 100644
+index 0000000..e6211de
+--- /dev/null
++++ b/patches/xnu/zzzzzz-fairlady-amfi-null-guard.patch
+@@ -0,0 +1,96 @@
++diff --git a/bsd/kern/kern_cs.c b/bsd/kern/kern_cs.c
++index 3e62618..fe67e61 100644
++--- a/bsd/kern/kern_cs.c
+++++ b/bsd/kern/kern_cs.c
++@@ -510,7 +510,7 @@ csblob_invalidate_flags(struct cs_blob *csblob)
++ 		csblob->csb_flags = updated_flags;
++ 	}
++ 
++-	if (csblob->csb_entitlements != NULL) {
+++	if (csblob->csb_entitlements != NULL && amfi != NULL) {
++ 		amfi->OSEntitlements_invalidate(csblob->csb_entitlements);
++ 	}
++ 
++diff --git a/bsd/kern/ubc_subr.c b/bsd/kern/ubc_subr.c
++index 22c5bf1..1da853b 100644
++--- a/bsd/kern/ubc_subr.c
+++++ b/bsd/kern/ubc_subr.c
++@@ -3941,7 +3941,9 @@ cs_blob_cleanup(struct cs_blob *blob)
++ 		blob->csb_native4k_hash_count = 0;
++ 	}
++ 	if (blob->csb_entitlements != NULL) {
++-		amfi->OSEntitlements_invalidate(blob->csb_entitlements);
+++		if (amfi != NULL) {
+++			amfi->OSEntitlements_invalidate(blob->csb_entitlements);
+++		}
++ 		osobject_release(blob->csb_entitlements);
++ 		blob->csb_entitlements = NULL;
++ 	}
++@@ -4369,6 +4371,19 @@ accelerate_entitlement_queries(
++ {
++ 	kern_return_t ret = KERN_NOT_SUPPORTED;
++ 
+++	/*
+++	 * Source-only fairlady builds do not contain the prelinked
+++	 * AppleMobileFileIntegrity kext, so amfi_interface_register() is never
+++	 * called and amfi stays NULL.  There is no OSEntitlements object or
+++	 * monitor to accelerate in that configuration; leave the validated blob
+++	 * usable without an entitlement dictionary and let the normal
+++	 * csb_entitlements == NULL paths report no entitlements.
+++	 */
+++	if (amfi == NULL) {
+++		printf("CODE SIGNING: AMFI bridge absent, skipping entitlement acceleration\n");
+++		return 0;
+++	}
+++
++ #if CODE_SIGNING_MONITOR
++ 	CEQueryContext_t ce_ctx = NULL;
++ 	const char *signing_id = NULL;
++diff --git a/iokit/Kernel/IOUserClient.cpp b/iokit/Kernel/IOUserClient.cpp
++index 5d99754..546e3ed 100644
++--- a/iokit/Kernel/IOUserClient.cpp
+++++ b/iokit/Kernel/IOUserClient.cpp
++@@ -1555,6 +1555,9 @@ IOUserClient::copyClientEntitlement( task_t task,
++ 	if (task == kernel_task || entitlement == NULL) {
++ 		return NULL;
++ 	}
+++	if (amfi == NULL) {
+++		return NULL;
+++	}
++ 	proc_t proc = (proc_t)get_bsdtask_info(task);
++ 
++ 	kern_return_t ret = amfi->OSEntitlements.copyEntitlementAsOSObjectWithProc(
++diff --git a/iokit/bsddev/IOKitBSDInit.cpp b/iokit/bsddev/IOKitBSDInit.cpp
++index fcb58b1..6546b7a 100644
++--- a/iokit/bsddev/IOKitBSDInit.cpp
+++++ b/iokit/bsddev/IOKitBSDInit.cpp
++@@ -1595,6 +1595,9 @@ IOTaskHasStringEntitlement(task_t task, const char *entitlement, const char *val
++ 	if (task == kernel_task || entitlement == NULL || value == NULL) {
++ 		return false;
++ 	}
+++	if (amfi == NULL) {
+++		return false;
+++	}
++ 	proc_t proc = (proc_t)get_bsdtask_info(task);
++ 
++ 	kern_return_t ret = amfi->OSEntitlements.queryEntitlementStringWithProc(
++@@ -1626,6 +1629,9 @@ IOTaskHasEntitlement(task_t task, const char *entitlement)
++ 	if (task == kernel_task || entitlement == NULL) {
++ 		return false;
++ 	}
+++	if (amfi == NULL) {
+++		return false;
+++	}
++ 	proc_t proc = (proc_t)get_bsdtask_info(task);
++ 
++ 	kern_return_t ret = amfi->OSEntitlements.queryEntitlementBooleanWithProc(
++@@ -1659,6 +1665,9 @@ IOTaskGetEntitlement(task_t task, const char *entitlement)
++ 	if (task == kernel_task || entitlement == NULL) {
++ 		return NULL;
++ 	}
+++	if (amfi == NULL) {
+++		return NULL;
+++	}
++ 	proc_t proc = (proc_t)get_bsdtask_info(task);
++ 
++ 	kern_return_t ret = amfi->OSEntitlements.copyEntitlementAsOSObjectWithProc(
+diff --git a/patches/xnu/zzzzzzz-fairlady-userland-return-trace.patch b/patches/xnu/zzzzzzz-fairlady-userland-return-trace.patch
+new file mode 100644
+index 0000000..7247dd3
+--- /dev/null
++++ b/patches/xnu/zzzzzzz-fairlady-userland-return-trace.patch
+@@ -0,0 +1,52 @@
++diff --git a/bsd/kern/bsd_init.c b/bsd/kern/bsd_init.c
++index 1041975..8baf47a 100644
++--- a/bsd/kern/bsd_init.c
+++++ b/bsd/kern/bsd_init.c
++@@ -1287,6 +1287,7 @@ bsdinit_task(void)
++ 	bsd_init_kprintf("bsd_do_post - done");
++ 
++ 	load_init_program(p);
+++	boot_progress_stage("v17 load_init_program returned");
++ 	lock_trace = 1;
++ }
++ 
++diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
++index 9cd6d36..bc19cb7 100644
++--- a/osfmk/arm64/sleh.c
+++++ b/osfmk/arm64/sleh.c
++@@ -547,6 +547,7 @@ thread_exception_return()
++ #if KASAN_TBI
++ 	kasan_unpoison_curstack(true);
++ #endif /* KASAN_TBI */
+++	boot_progress_stage("v17 thread_exception_return enter");
++ 	arm64_thread_exception_return();
++ 	__builtin_unreachable();
++ }
++diff --git a/osfmk/kern/ast.c b/osfmk/kern/ast.c
++index f72e412..c78036b 100644
++--- a/osfmk/kern/ast.c
+++++ b/osfmk/kern/ast.c
++@@ -55,6 +55,7 @@
++  */
++ 
++ #include <kern/ast.h>
+++#include <kern/boot_progress.h>
++ #include <kern/counter.h>
++ #include <kern/misc_protos.h>
++ #include <kern/queue.h>
++@@ -222,6 +223,7 @@ ast_taken_user(void)
++ 	if (reasons & AST_BSD) {
++ 		thread_ast_clear(thread, AST_BSD);
++ 		bsd_ast(thread);
+++		boot_progress_stage("v17 ast_taken_user bsd_ast returned");
++ 	}
++ #endif
++ 
++@@ -380,6 +382,7 @@ ast_taken_user(void)
++ 	    TH_SFLAG_FLOOR_PROMOTED |
++ 	    TH_SFLAG_PROMOTED |
++ 	    TH_SFLAG_DEPRESS));
+++	boot_progress_stage("v17 ast_taken_user return_to_user");
++ }
++ 
++ /*
 diff --git a/scripts/build-arm-platform.py b/scripts/build-arm-platform.py
 new file mode 100644
-index 0000000..0000000
+index 0000000..1ee4824
 --- /dev/null
 +++ b/scripts/build-arm-platform.py
 @@ -0,0 +1,83 @@
@@ -2481,7 +2917,7 @@ index 0000000..0000000
 +if __name__ == '__main__':
 +    main()
 diff --git a/scripts/build-xnu-4k-baseline.sh b/scripts/build-xnu-4k-baseline.sh
-index c0404ad..54a266f 100755
+index c0404ad..fb1b407 100755
 --- a/scripts/build-xnu-4k-baseline.sh
 +++ b/scripts/build-xnu-4k-baseline.sh
 @@ -35,7 +35,7 @@ fi
@@ -2489,7 +2925,7 @@ index c0404ad..54a266f 100755
  # The same holds for the boot-time GPU addon mount (zzy), which edits the owner Data mount function inside the systemos patch.
  # Reverse newest first; the loop below re-applies them in name order.
 -for LATE_PATCH in "$ROOT/patches/xnu/zzz-boot-progress.patch" "$ROOT/patches/xnu/zzy-native-gpu-addon-mount.patch"; do
-+for LATE_PATCH in "$ROOT/patches/xnu/zzzzzz-fairlady-amfi-null-guard.patch" "$ROOT/patches/xnu/zzzzz-root-panic-progress.patch" "$ROOT/patches/xnu/zzzz-early-boot-progress.patch" "$ROOT/patches/xnu/zzz-boot-progress.patch" "$ROOT/patches/xnu/zzy-native-gpu-addon-mount.patch"; do
++for LATE_PATCH in "$ROOT/patches/xnu/zzzzzzz-fairlady-userland-return-trace.patch" "$ROOT/patches/xnu/zzzzzz-fairlady-amfi-null-guard.patch" "$ROOT/patches/xnu/zzzzz-root-panic-progress.patch" "$ROOT/patches/xnu/zzzz-early-boot-progress.patch" "$ROOT/patches/xnu/zzz-boot-progress.patch" "$ROOT/patches/xnu/zzy-native-gpu-addon-mount.patch"; do
    if git -C .cache/xnu-work apply --reverse --check "$LATE_PATCH" >/dev/null 2>&1; then
      git -C .cache/xnu-work apply --reverse "$LATE_PATCH"
    fi
@@ -3108,185 +3544,25 @@ index 65e52bc..e4626d5 100644
  def prelink(ctx):
      """Produce out/<device>/kernel/kernel.macho from the XNU build and the original kernelcache."""
      log('kernel: prelink')
-diff --git a/drivers/ArmCpu/ArmCpu.cpp b/drivers/ArmCpu/ArmCpu.cpp
-index a1f7bc6..72cdd28 100644
---- a/drivers/ArmCpu/ArmCpu.cpp
-+++ b/drivers/ArmCpu/ArmCpu.cpp
-@@ -311,13 +311,19 @@ bool ArmCpu::wakeRedistributor (bool local)
- 
- bool ArmCpu::prepareGic (void)
- {
--  if (!mapGic () || !initDistributor () || !wakeRedistributor (true)) { return false; }
-+  kprintf ("ArmCpu: map GICv3\n");
-+  if (!mapGic ()) { kprintf ("ArmCpu: GIC mapping failed\n"); return false; }
-+  kprintf ("ArmCpu: initialize distributor\n");
-+  if (!initDistributor ()) { kprintf ("ArmCpu: distributor initialization failed\n"); return false; }
-+  kprintf ("ArmCpu: wake boot redistributor\n");
-+  if (!wakeRedistributor (true)) { kprintf ("ArmCpu: redistributor wake failed\n"); return false; }
-   gGicShared = 1;
-   return true;
- }
- 
- void ArmCpu::enableGic (void)
- {
-+  kprintf ("ArmCpu: enable CPU GIC interface\n");
-   uint64_t value;
-   __asm__ volatile ("mrs %0, icc_sre_el1" : "=r" (value));
-   value |= 1;
-@@ -353,11 +359,16 @@ void ArmCpu::enableGic (void)
-     armcpu_gic_boot[7] = static_cast<uint32_t> (sre);
-   }
-   armcpu_gic_ready = 1;
-+  if (!secondary) {
-+    kprintf ("ArmCpu: GIC ready PPI=%08x PMR=%x IGRPEN1=%x SRE=%x\n",
-+             armcpu_gic_boot[1], armcpu_gic_boot[5], armcpu_gic_boot[6], armcpu_gic_boot[7]);
-+  }
- }
+diff --git a/scripts/unixnu/payload.py b/scripts/unixnu/payload.py
+index cb34e63..c48361f 100644
+--- a/scripts/unixnu/payload.py
++++ b/scripts/unixnu/payload.py
+@@ -45,11 +45,10 @@ def check_native_root(kernel, arguments):
+             values.setdefault(key, []).append(value)
+     if '1' not in values.get('native-ufs-root', []):
+         return
+-    if values.get('sheng-pmgr') != ['2']:
+-        raise Error('native UFS root boot needs exactly one sheng-pmgr=2; the unchanged target AMFI otherwise panics with No PMGR')
+     symbols = run([tool('llvm-nm', 'brew install llvm'), '--defined-only', kernel], capture=True)
+-    if not any(line.split()[-1:] == ['_sheng_pmgr_run'] for line in symbols.splitlines()):
+-        raise Error('the native UFS root kernel lacks the linked sheng PMGR integration')
++    if any(line.split()[-1:] == ['_sheng_pmgr_run'] for line in symbols.splitlines()):
++        if values.get('sheng-pmgr') != ['2']:
++            raise Error('native UFS root boot needs exactly one sheng-pmgr=2; the unchanged target AMFI otherwise panics with No PMGR')
  
  
- bool ArmCpu::start (IOService *provider)
- {
-+  kprintf ("ArmCpu: start\n");
-   unsigned skip = 0;
-   PE_parse_boot_argn ("armcpu-skip-gic", &skip, sizeof (skip));
-   skipGic = skip != 0;
-@@ -724,6 +735,11 @@ void ArmCpu::enableCPUTimeBase (bool enabled)
- {
-   uint64_t value = enabled ? 1 : 2;
-   __asm__ volatile ("msr cntv_ctl_el0, %0; isb" :: "r" (value) : "memory");
-+  if (enabled && !secondary) {
-+    uint64_t frequency, control;
-+    __asm__ volatile ("mrs %0, cntfrq_el0; mrs %1, cntv_ctl_el0" : "=r" (frequency), "=r" (control));
-+    kprintf ("ArmCpu: virtual timer Hz=%llu CTL=%llx, PPI 27\n", frequency, control);
-+  }
- }
- 
- void ArmCpu::quiesceCPU (void)
-diff --git a/drivers/ArmDTPlatform/ArmDTPlatform.cpp b/drivers/ArmDTPlatform/ArmDTPlatform.cpp
-index fdafc43..a36187f 100644
---- a/drivers/ArmDTPlatform/ArmDTPlatform.cpp
-+++ b/drivers/ArmDTPlatform/ArmDTPlatform.cpp
-@@ -122,6 +122,7 @@ static void platformStageReset (void)
- 
- bool ArmDTPlatform::configure (IOService *provider)
- {
-+  kprintf ("ArmDTPlatform: configure\n");
-   IORegistryEntry *cpus = provider->childFromPath ("cpus", gIODTPlane);
-   IORegistryEntry *bus = provider->childFromPath ("arm-io", gIODTPlane);
-   IORegistryEntry *defaults = provider->childFromPath ("defaults", gIODTPlane);
-@@ -186,6 +187,7 @@ bool ArmDTPlatform::configure (IOService *provider)
-   armdt_platform_defaults_count = defaultsCount;
-   armdt_platform_nvram_proxy = 1;
-   armdt_platform_configured = 1;
-+  kprintf ("ArmDTPlatform: CPU nubs=%u bus nubs=%u, NVRAM proxy ready\n", cpuCount, busCount);
-   // Publish the bus child devices (interrupt controller, VirtIO MMIO, ...)
-   // as real IOPlatformDevice nubs. No driver is started here.
-   if (!createDeviceNubs (provider)) {
-diff --git a/drivers/DarwinBoot/DarwinBootPkg/Driver/DarwinBoot.c b/drivers/DarwinBoot/DarwinBootPkg/Driver/DarwinBoot.c
-index 109479e..56bbd64 100644
---- a/drivers/DarwinBoot/DarwinBootPkg/Driver/DarwinBoot.c
-+++ b/drivers/DarwinBoot/DarwinBootPkg/Driver/DarwinBoot.c
-@@ -182,7 +182,7 @@ ParseKernel (CONST UINT8 *Data, UINTN Size, KERNEL *Kernel)
- 
- STATIC
- BOOLEAN
--AdtNode (CONST UINT8 *Data, UINTN Size, UINTN *Offset, UINTN Depth, UINTN ParentPath, UINTN *RamdiskOffset, UINTN *TrustCacheOffset, UINT64 *WindowSize, BOOLEAN *KeepPacked)
-+AdtNode (CONST UINT8 *Data, UINTN Size, UINTN *Offset, UINTN Depth, UINTN ParentPath, UINTN *RamdiskOffset, UINTN *TrustCacheOffset, UINT64 *WindowSize, BOOLEAN *KeepPacked, UINTN DramOffsets[2])
- {
-   UINT32 Properties;
-   UINT32 Children;
-@@ -192,6 +192,8 @@ AdtNode (CONST UINT8 *Data, UINTN Size, UINTN *Offset, UINTN Depth, UINTN Parent
-   UINTN  Candidate;
-   UINTN  TrustCandidate;
-   UINTN  MemoryCandidate;
-+  UINTN  DramCandidate[2];
-+  UINTN  Field;
-   CONST UINT8 *Name;
-   UINTN  NameLength;
- 
-@@ -200,6 +202,7 @@ AdtNode (CONST UINT8 *Data, UINTN Size, UINTN *Offset, UINTN Depth, UINTN Parent
-   Candidate = MAX_UINTN;
-   TrustCandidate = MAX_UINTN;
-   MemoryCandidate = MAX_UINTN;
-+  DramCandidate[0] = DramCandidate[1] = MAX_UINTN;
-   if ((Depth > 64) || (Size - *Offset < 8)) { return FALSE; }
-   Properties = U32 (Data + *Offset);
-   Children = U32 (Data + *Offset + 4);
-@@ -233,6 +236,12 @@ AdtNode (CONST UINT8 *Data, UINTN Size, UINTN *Offset, UINTN Depth, UINTN Parent
-       if ((MemoryCandidate != MAX_UINTN) || (Length != 8)) { return FALSE; }
-       MemoryCandidate = *Offset;
-     }
-+    for (Field = 0; Field < 2; Field++) {
-+      if (AsciiStrCmp ((CONST CHAR8 *)(Data + *Offset - 36), Field == 0 ? "dram-base" : "dram-size") == 0) {
-+        if ((DramCandidate[Field] != MAX_UINTN) || (Length != 8)) { return FALSE; }
-+        DramCandidate[Field] = *Offset;
-+      }
-+    }
-     *Offset += Length;
-     if (ALIGN_VALUE (*Offset, 4) > Size) { return FALSE; }
-     *Offset = ALIGN_VALUE (*Offset, 4);
-@@ -254,9 +263,15 @@ AdtNode (CONST UINT8 *Data, UINTN Size, UINTN *Offset, UINTN Depth, UINTN Parent
-     *WindowSize = U64 (Data + MemoryCandidate);
-     if (!DarwinWindowSizeValid (*WindowSize)) { return FALSE; }
-   }
-+  for (Field = 0; Field < 2; Field++) {
-+    if (DramCandidate[Field] != MAX_UINTN) {
-+      if ((Path != 1) || (DramOffsets[Field] != MAX_UINTN)) { return FALSE; }
-+      DramOffsets[Field] = DramCandidate[Field];
-+    }
-+  }
-   if (Children > (Size - *Offset) / 8) { return FALSE; }
-   for (Index = 0; Index < Children; Index++) {
--    if (!AdtNode (Data, Size, Offset, Depth + 1, Path, RamdiskOffset, TrustCacheOffset, WindowSize, KeepPacked)) { return FALSE; }
-+    if (!AdtNode (Data, Size, Offset, Depth + 1, Path, RamdiskOffset, TrustCacheOffset, WindowSize, KeepPacked, DramOffsets)) { return FALSE; }
-   }
-   return TRUE;
- }
-@@ -470,6 +485,7 @@ Boot (
-   UINT64                          WindowSize;
-   UINT64                          RamdiskAddress;
-   UINTN                           RamdiskOffset;
-+  UINTN                           DramOffsets[2];
-   UINTN                           RamdiskBytes;
-   UINTN                           RamdiskExpandedSize;
-   BOOLEAN                         RamdiskPacked;
-@@ -529,10 +545,13 @@ Boot (
-   if (EFI_ERROR (Status)) { goto Fail; }
-   Offset = 0;
-   RamdiskOffset = MAX_UINTN;
-+  DramOffsets[0] = DramOffsets[1] = MAX_UINTN;
-   TrustCacheOffset = MAX_UINTN;
-   WindowSize = 0;
-   KeepPacked = FALSE;
--  if (!AdtNode (Tree, TreeSize, &Offset, 0, 3, &RamdiskOffset, &TrustCacheOffset, &WindowSize, &KeepPacked) || (Offset != TreeSize)) { Status = EFI_COMPROMISED_DATA; goto Fail; }
-+  if (!AdtNode (Tree, TreeSize, &Offset, 0, 3, &RamdiskOffset, &TrustCacheOffset, &WindowSize, &KeepPacked, DramOffsets) || (Offset != TreeSize)) { Status = EFI_COMPROMISED_DATA; goto Fail; }
-+  if ((DramOffsets[0] == MAX_UINTN) != (DramOffsets[1] == MAX_UINTN)) { Status = EFI_COMPROMISED_DATA; goto Fail; }
-+  if ((DramOffsets[0] != MAX_UINTN) && ((U64 ((UINT8 *)Tree + DramOffsets[0]) == 0) != (U64 ((UINT8 *)Tree + DramOffsets[1]) == 0))) { Status = EFI_COMPROMISED_DATA; goto Fail; }
-   if (KeepPacked && (!RamdiskPacked || (RamdiskOffset == MAX_UINTN))) { Status = EFI_COMPROMISED_DATA; goto Fail; }
-   if (WindowSize == 0) { WindowSize = WINDOW_SIZE; }
-   if (Kernel.Base > MAX_UINT64 - WindowSize) { Status = EFI_LOAD_ERROR; goto Fail; }
-@@ -586,6 +605,11 @@ Boot (
-   Args->DeviceTreeLength = (UINT32)TreeSize;
-   CopyMem (Args->CommandLine, CommandLine, sizeof (CommandLine));
-   CopyMem ((VOID *)(UINTN)TreeAddress, Tree, TreeSize);
-+  // Zero placeholders request the XNU-visible RAM range actually owned by this boot.
-+  if ((DramOffsets[0] != MAX_UINTN) && (U64 ((UINT8 *)Tree + DramOffsets[0]) == 0)) {
-+    WriteUnaligned64 ((UINT64 *)(UINTN)(TreeAddress + DramOffsets[0]), Address);
-+    WriteUnaligned64 ((UINT64 *)(UINTN)(TreeAddress + DramOffsets[1]), WindowSize);
-+  }
-   if (Request->Ramdisk != NULL) {
-     if (KeepPacked) { CopyMem ((VOID *)(UINTN)RamdiskAddress, Request->Ramdisk, Request->RamdiskSize); }
-     else { CopyRamdisk ((VOID *)(UINTN)RamdiskAddress, Request->Ramdisk, Request->RamdiskSize, RamdiskPacked); }
-@@ -629,7 +653,8 @@ Boot (
-   DEBUG ((DEBUG_ERROR, "ID_AA64MMFR0_EL1 0x%lx  (PARange %lu, 4 KiB granule %a)\n", READ_SYSREG (id_aa64mmfr0_el1),
-           READ_SYSREG (id_aa64mmfr0_el1) & 0xF, (((READ_SYSREG (id_aa64mmfr0_el1) >> 28) & 0xF) == 0xF) ? "NOT supported" : "supported"));
-   DEBUG ((DEBUG_ERROR, "ID_AA64PFR0_EL1  0x%lx\n", READ_SYSREG (id_aa64pfr0_el1)));
--  DEBUG ((DEBUG_ERROR, "\nExiting boot services. A green bar across the top\nmeans the kernel entry code ran.\n"));
-+  DEBUG ((DEBUG_ERROR, "CNTFRQ_EL0 %lu Hz  MPIDR_EL1 0x%lx\n", READ_SYSREG (cntfrq_el0), READ_SYSREG (mpidr_el1)));
-+  DEBUG ((DEBUG_ERROR, "\nExiting boot services. Green marks the loader trampoline.\nXNU prints its own S1 entry checkpoint.\n"));
-   for (Attempt = 0; Attempt < 3; Attempt++) {
-     MapSize = Capacity;
-     Status = gBS->GetMemoryMap (&MapSize, Map, &Key, &Stride, &Version);
+ def write_volume(stage, image, label, size_mib):
 diff --git a/drivers/DarwinBoot/Test/test-adt.py b/drivers/DarwinBoot/Test/test-adt.py
 new file mode 100644
 index 0000000..4438159
@@ -3386,221 +3662,3 @@ index 0000000..4438159
 +if __name__ == '__main__':
 +    unittest.main()
 
-diff --git a/scripts/unixnu/payload.py b/scripts/unixnu/payload.py
-index cb34e63..c48361f 100644
---- a/scripts/unixnu/payload.py
-+++ b/scripts/unixnu/payload.py
-@@ -45,11 +45,10 @@ def check_native_root(kernel, arguments):
-             values.setdefault(key, []).append(value)
-     if '1' not in values.get('native-ufs-root', []):
-         return
--    if values.get('sheng-pmgr') != ['2']:
--        raise Error('native UFS root boot needs exactly one sheng-pmgr=2; the unchanged target AMFI otherwise panics with No PMGR')
-     symbols = run([tool('llvm-nm', 'brew install llvm'), '--defined-only', kernel], capture=True)
--    if not any(line.split()[-1:] == ['_sheng_pmgr_run'] for line in symbols.splitlines()):
--        raise Error('the native UFS root kernel lacks the linked sheng PMGR integration')
-+    if any(line.split()[-1:] == ['_sheng_pmgr_run'] for line in symbols.splitlines()):
-+        if values.get('sheng-pmgr') != ['2']:
-+            raise Error('native UFS root boot needs exactly one sheng-pmgr=2; the unchanged target AMFI otherwise panics with No PMGR')
- 
- 
- def write_volume(stage, image, label, size_mib):
-diff --git a/drivers/NativeUfs/NativeUfs.cpp b/drivers/NativeUfs/NativeUfs.cpp
-index bdf3df5..d1d3934 100644
---- a/drivers/NativeUfs/NativeUfs.cpp
-+++ b/drivers/NativeUfs/NativeUfs.cpp
-@@ -1306,11 +1306,13 @@ bool NativeUfsBlock::configure (const char *name, uint64_t absoluteOffset, uint6
- #endif
- }
- 
-+volatile uint64_t native_ufs_read_ticks = 0;
-+static inline uint64_t timerTicks (void) {uint64_t v; __asm__ volatile ("isb\n\tmrs %0, cntpct_el0" : "=r" (v)); return v;}
-+
- #if defined(NATIVE_VERIFIED_BLOCK) && NATIVE_VERIFIED_BLOCK
- volatile uint64_t native_ufs_verified_blocks = 0;
- // Time spent hashing/verifying and reading from the UFS transport, in generic-timer ticks (diagnostic only).
--volatile uint64_t native_ufs_verify_ticks = 0, native_ufs_read_ticks = 0;
--static inline uint64_t timerTicks (void) {uint64_t v; __asm__ volatile ("isb\n\tmrs %0, cntpct_el0" : "=r" (v)); return v;}
-+volatile uint64_t native_ufs_verify_ticks = 0;
- volatile uint32_t native_ufs_integrity_failures = 0;
- 
- bool NativeUfsBlock::configureVerification ()
-diff --git a/drivers/NativeUfs/RootLayout.h b/drivers/NativeUfs/RootLayout.h
-index 4a596c8..21b87ca 100644
---- a/drivers/NativeUfs/RootLayout.h
-+++ b/drivers/NativeUfs/RootLayout.h
-@@ -103,8 +103,11 @@ static bool findRootLayout (RootLayout *layout, const char **why)
-     *why = "GPT entries CRC";
-     return false;
-   }
--  static const char wanted[] = "userdata";
--  bool found = false;
-+  static const char wantedUnixnu[] = "unixnu";
-+  static const char wantedUserdata[] = "userdata";
-+  bool foundUnixnu = false, foundUserdata = false;
-+  uint64_t unixnuFirst = 0, unixnuLast = 0;
-+  uint64_t userdataFirst = 0, userdataLast = 0;
-   for (uint32_t index = 0; index < count; index++) {
-     const uint8_t *entry = gScratch + index * 128;
-     if (!rootEntryUsed (entry)) continue;
-@@ -120,25 +123,47 @@ static bool findRootLayout (RootLayout *layout, const char **why)
-         return false;
-       }
-     }
--    bool match = true;
--    for (unsigned c = 0; c < sizeof (wanted); c++) {
--      if (entry[56 + 2 * c] != static_cast<uint8_t> (wanted[c]) || entry[57 + 2 * c] != 0) {
--        match = false;
-+    bool matchUnixnu = true;
-+    for (unsigned c = 0; c < sizeof (wantedUnixnu); c++) {
-+      if (entry[56 + 2 * c] != static_cast<uint8_t> (wantedUnixnu[c]) || entry[57 + 2 * c] != 0) {
-+        matchUnixnu = false;
-         break;
-       }
-     }
--    if (match) {
--      if (found) {
-+    if (matchUnixnu) {
-+      if (foundUnixnu) {
-+        *why = "duplicate unixnu partition";
-+        return false;
-+      }
-+      unixnuFirst = entryFirst;
-+      unixnuLast = entryLast;
-+      foundUnixnu = true;
-+    }
-+    bool matchUserdata = true;
-+    for (unsigned c = 0; c < sizeof (wantedUserdata); c++) {
-+      if (entry[56 + 2 * c] != static_cast<uint8_t> (wantedUserdata[c]) || entry[57 + 2 * c] != 0) {
-+        matchUserdata = false;
-+        break;
-+      }
-+    }
-+    if (matchUserdata) {
-+      if (foundUserdata) {
-         *why = "duplicate userdata partition";
-         return false;
-       }
--      layout->userdataFirst = le64 (entry + 32);
--      layout->userdataLast = le64 (entry + 40);
--      found = true;
-+      userdataFirst = entryFirst;
-+      userdataLast = entryLast;
-+      foundUserdata = true;
-     }
-   }
--  if (!found || layout->userdataLast < layout->userdataFirst) {
--    *why = "no userdata partition";
-+  if (foundUnixnu) {
-+    layout->userdataFirst = unixnuFirst;
-+    layout->userdataLast = unixnuLast;
-+  } else if (foundUserdata) {
-+    layout->userdataFirst = userdataFirst;
-+    layout->userdataLast = userdataLast;
-+  } else {
-+    *why = "no unixnu or userdata partition";
-     return false;
-   }
-   gRootDiagnostic.first = layout->userdataFirst;
-diff --git a/patches/xnu/zzzzzz-fairlady-amfi-null-guard.patch b/patches/xnu/zzzzzz-fairlady-amfi-null-guard.patch
-new file mode 100644
-index 0000000..e6211de
---- /dev/null
-+++ b/patches/xnu/zzzzzz-fairlady-amfi-null-guard.patch
-@@ -0,0 +1,96 @@
-+diff --git a/bsd/kern/kern_cs.c b/bsd/kern/kern_cs.c
-+index 3e62618..fe67e61 100644
-+--- a/bsd/kern/kern_cs.c
-++++ b/bsd/kern/kern_cs.c
-+@@ -510,7 +510,7 @@ csblob_invalidate_flags(struct cs_blob *csblob)
-+ 		csblob->csb_flags = updated_flags;
-+ 	}
-+ 
-+-	if (csblob->csb_entitlements != NULL) {
-++	if (csblob->csb_entitlements != NULL && amfi != NULL) {
-+ 		amfi->OSEntitlements_invalidate(csblob->csb_entitlements);
-+ 	}
-+ 
-+diff --git a/bsd/kern/ubc_subr.c b/bsd/kern/ubc_subr.c
-+index 22c5bf1..1da853b 100644
-+--- a/bsd/kern/ubc_subr.c
-++++ b/bsd/kern/ubc_subr.c
-+@@ -3941,7 +3941,9 @@ cs_blob_cleanup(struct cs_blob *blob)
-+ 		blob->csb_native4k_hash_count = 0;
-+ 	}
-+ 	if (blob->csb_entitlements != NULL) {
-+-		amfi->OSEntitlements_invalidate(blob->csb_entitlements);
-++		if (amfi != NULL) {
-++			amfi->OSEntitlements_invalidate(blob->csb_entitlements);
-++		}
-+ 		osobject_release(blob->csb_entitlements);
-+ 		blob->csb_entitlements = NULL;
-+ 	}
-+@@ -4369,6 +4371,19 @@ accelerate_entitlement_queries(
-+ {
-+ 	kern_return_t ret = KERN_NOT_SUPPORTED;
-+ 
-++	/*
-++	 * Source-only fairlady builds do not contain the prelinked
-++	 * AppleMobileFileIntegrity kext, so amfi_interface_register() is never
-++	 * called and amfi stays NULL.  There is no OSEntitlements object or
-++	 * monitor to accelerate in that configuration; leave the validated blob
-++	 * usable without an entitlement dictionary and let the normal
-++	 * csb_entitlements == NULL paths report no entitlements.
-++	 */
-++	if (amfi == NULL) {
-++		printf("CODE SIGNING: AMFI bridge absent, skipping entitlement acceleration\n");
-++		return 0;
-++	}
-++
-+ #if CODE_SIGNING_MONITOR
-+ 	CEQueryContext_t ce_ctx = NULL;
-+ 	const char *signing_id = NULL;
-+diff --git a/iokit/Kernel/IOUserClient.cpp b/iokit/Kernel/IOUserClient.cpp
-+index 5d99754..546e3ed 100644
-+--- a/iokit/Kernel/IOUserClient.cpp
-++++ b/iokit/Kernel/IOUserClient.cpp
-+@@ -1555,6 +1555,9 @@ IOUserClient::copyClientEntitlement( task_t task,
-+ 	if (task == kernel_task || entitlement == NULL) {
-+ 		return NULL;
-+ 	}
-++	if (amfi == NULL) {
-++		return NULL;
-++	}
-+ 	proc_t proc = (proc_t)get_bsdtask_info(task);
-+ 
-+ 	kern_return_t ret = amfi->OSEntitlements.copyEntitlementAsOSObjectWithProc(
-+diff --git a/iokit/bsddev/IOKitBSDInit.cpp b/iokit/bsddev/IOKitBSDInit.cpp
-+index fcb58b1..6546b7a 100644
-+--- a/iokit/bsddev/IOKitBSDInit.cpp
-++++ b/iokit/bsddev/IOKitBSDInit.cpp
-+@@ -1595,6 +1595,9 @@ IOTaskHasStringEntitlement(task_t task, const char *entitlement, const char *val
-+ 	if (task == kernel_task || entitlement == NULL || value == NULL) {
-+ 		return false;
-+ 	}
-++	if (amfi == NULL) {
-++		return false;
-++	}
-+ 	proc_t proc = (proc_t)get_bsdtask_info(task);
-+ 
-+ 	kern_return_t ret = amfi->OSEntitlements.queryEntitlementStringWithProc(
-+@@ -1626,6 +1629,9 @@ IOTaskHasEntitlement(task_t task, const char *entitlement)
-+ 	if (task == kernel_task || entitlement == NULL) {
-+ 		return false;
-+ 	}
-++	if (amfi == NULL) {
-++		return false;
-++	}
-+ 	proc_t proc = (proc_t)get_bsdtask_info(task);
-+ 
-+ 	kern_return_t ret = amfi->OSEntitlements.queryEntitlementBooleanWithProc(
-+@@ -1659,6 +1665,9 @@ IOTaskGetEntitlement(task_t task, const char *entitlement)
-+ 	if (task == kernel_task || entitlement == NULL) {
-+ 		return NULL;
-+ 	}
-++	if (amfi == NULL) {
-++		return NULL;
-++	}
-+ 	proc_t proc = (proc_t)get_bsdtask_info(task);
-+ 
-+ 	kern_return_t ret = amfi->OSEntitlements.copyEntitlementAsOSObjectWithProc(

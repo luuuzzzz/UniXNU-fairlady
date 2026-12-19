@@ -141,7 +141,7 @@ jobs:
         run: |
           ./unixnu build kernel payload -j 3 2>&1 | tee out/fairlady/logs/actions-build.log
 
-      - name: Verify source-only AMFI guard
+      - name: Verify source-only AMFI guard and v17 return trace
         run: |
           python3 - <<'PY'
           import os
@@ -153,9 +153,22 @@ jobs:
           assert 'if (amfi == NULL)' in patch_text, 'AMFI guard patch lacks amfi NULL check'
           marker = 'CODE SIGNING: AMFI bridge absent, skipping entitlement acceleration'
           assert marker in patch_text, 'AMFI guard patch lacks diagnostic marker'
+          trace = tree / 'patches/xnu/zzzzzzz-fairlady-userland-return-trace.patch'
+          assert trace.is_file(), f'missing v17 userland-return trace patch: {trace}'
+          trace_text = trace.read_text(encoding='utf-8')
+          for needle in ('v17 load_init_program returned', 'v17 ast_taken_user return_to_user',
+                         'v17 ast_taken_user bsd_ast returned', 'v17 thread_exception_return enter'):
+              assert needle in trace_text, f'v17 trace patch lacks marker: {needle}'
+          script = (tree / 'scripts/build-xnu-4k-baseline.sh').read_text(encoding='utf-8')
+          assert script.index('zzzzzzz-fairlady-userland-return-trace.patch') < script.index('zzzzzz-fairlady-amfi-null-guard.patch'), \
+              'v17 trace patch must be reversed before AMFI guard in LATE_PATCH'
           kernel = Path('out/fairlady/kernel/kernel.macho').read_bytes()
           assert marker.encode() in kernel, 'kernel.macho lacks source-only AMFI guard marker'
-          print('amfi: source-only NULL guard present in patch and kernel')
+          for needle in ('v17 load_init_program returned', 'v17 ast_taken_user return_to_user',
+                         'v17 thread_exception_return enter', 'v17 proc_exit observed',
+                         'v17 EL0 breakpoint (BRK)'):
+              assert needle.encode() in kernel, f'kernel.macho lacks v17 marker: {needle}'
+          print('amfi: source-only NULL guard and v17 userland-return/exit markers present in patch and kernel')
           PY
 
       - name: Check the native panic argument path
@@ -163,26 +176,26 @@ jobs:
           python3 drivers/BootProgress/Test/panic-entry.py out/fairlady/tree/.cache/xnu-work \
             --font "$UNIXNU_TREE/drivers/DarwinBoot/DarwinBootPkg/Driver"
 
-      - name: Build the signed v16 observable mockfs root fixture
+      - name: Build the signed v17 raw-exit22 mockfs root fixture
         run: |
           python3 tools/build-fairlady-observable-fixture.py \
             --output "$PWD/out/fairlady/mockfs-fixture"
           ls -l out/fairlady/mockfs-fixture
 
-      - name: Verify v16 observable mockfs fixture
+      - name: Verify v17 raw-exit22 mockfs fixture
         run: |
           python3 - <<'PY'
           import hashlib, json, struct
           from pathlib import Path
           fixture = Path('out/fairlady/mockfs-fixture')
           image = (fixture / 'launchd.macho').read_bytes()
-          assert b'V16-USERLAND-OK\n' in image, 'fixture lacks V16-USERLAND-OK marker'
-          assert b'/dev/console\0' in image, 'fixture lacks /dev/console path'
+          assert b'V17-EL0-EXIT-22\n' in image, 'fixture lacks V17-EL0-EXIT-22 marker'
+          assert b'/dev/console' not in image, 'v17 fixture must not reference /dev/console'
           meta = json.loads((fixture / 'trustcache.json').read_text())
           fixture_meta = json.loads((fixture / 'fixture.json').read_text())
           digest = hashlib.sha256(image).hexdigest()
           assert meta['process_sha256'] == digest == fixture_meta['process_sha256'], 'trustcache process hash mismatch'
-          assert meta['observable_marker'] == 'V16-USERLAND-OK', 'trustcache.json lacks v16 marker'
+          assert meta['observable_marker'] == 'V17-EL0-EXIT-22', 'trustcache.json lacks v17 marker'
           assert meta['expected_exit_status'] == 22, 'trustcache.json lacks exit status 22'
           bundle = (fixture / 'trustcache.bundle').read_bytes()
           assert hashlib.sha256(bundle).hexdigest() == meta['bundle_sha256'], 'bundle hash mismatch'
@@ -196,15 +209,28 @@ jobs:
           assert magic == 0xfeedfacf
           off = 32
           pc = None
+          text_file_off = None
+          text_vmaddr = None
           for _ in range(ncmds):
               cmd, size = struct.unpack_from('<II', image, off)
               if cmd == 0x5:
                   pc = struct.unpack_from('<34Q', image, off + 16)[32]
+              elif cmd == 0x19:  # LC_SEGMENT_64
+                  segname = image[off + 8:off + 24].split(b'\0', 1)[0]
+                  vmaddr, vmsize, fileoff, filesize = struct.unpack_from('<QQQQ', image, off + 24)
+                  if segname == b'__TEXT':
+                      text_vmaddr, text_file_off = vmaddr, fileoff
               off += size
           assert pc == addresses['_start'], f'entry {pc:#x} != _start {addresses["_start"]:#x}'
-          assert fixture_meta['marker'] == 'V16-USERLAND-OK' and fixture_meta['expected_exit_status'] == 22
+          assert text_file_off is not None and pc >= text_vmaddr, 'cannot map entry to __TEXT file offset'
+          entry_bytes = image[text_file_off + (pc - text_vmaddr):text_file_off + (pc - text_vmaddr) + 16]
+          expected_entry = bytes.fromhex('c00280d2300080d2011000d4e00220d4')
+          assert entry_bytes == expected_entry, f'entry is not raw exit(22)/brk #0x17: {entry_bytes.hex()}'
+          assert fixture_meta['marker'] == 'V17-EL0-EXIT-22' and fixture_meta['expected_exit_status'] == 22
+          assert fixture_meta['kind'] == 'v17-raw-exit22-mockfs-el0-fixture'
+          assert fixture_meta['libc_dependencies'] is False and fixture_meta['console_dependencies'] is False
           assert fixture_meta['entry_point'] == hex(pc)
-          print(f'v16 fixture: marker present, entry {pc:#x}, cdhash {meta["cdhash"]}, exit 22')
+          print(f'v17 fixture: raw exit(22) entry {pc:#x} bytes {entry_bytes.hex()}, cdhash {meta["cdhash"]}')
           PY
 
       - name: Upload the kernel, payload and logs

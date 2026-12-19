@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build v16 signed, static, observable ARM64 EL0 fixture for fairlady mockfs.
+"""Build v17 signed, static, minimal raw-exit(22) ARM64 EL0 fixture for fairlady mockfs.
 
 The fixture is an own offline test program, not Apple userspace. It is linked
 static with ld, marked iOS 17, ad-hoc signed with a 4 KiB CodeDirectory, and
@@ -18,9 +18,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / 'tools/fairlady-userland-probe.S'
-MARKER = b'V16-USERLAND-OK\n'
+MARKER = b'V17-EL0-EXIT-22\n'
 EXIT_STATUS = 22
-CONSOLE_PATH = b'/dev/console\0'
 IDENTIFIER = 'org.blu-sharky.native4k-fixture'
 
 
@@ -59,9 +58,14 @@ def main():
     # The assembly source spells the marker and path as assembler string
     # literals (backslash sequences), while the linked image holds the
     # evaluated bytes including the newline and NUL terminator.
-    for needle in (b'.ascii "V16-USERLAND-OK\\n"', b'.asciz "/dev/console"'):
+    # v17 deliberately has no write/open/console call before exit(22); the
+    # entry instruction sequence itself is the observable probe contract.
+    for needle in (b'mov x0, #22', b'mov x16, #1', b'svc #0x80', b'brk #0x17',
+                   b'.ascii "V17-EL0-EXIT-22\\n"'):
         if needle not in source_bytes:
-            raise SystemExit(f'{SOURCE}: missing expected source literal {needle!r}')
+            raise SystemExit(f'{SOURCE}: missing expected v17 source contract {needle!r}')
+    if b'/dev/console' in source_bytes or b'mov x16, #4' in source_bytes or b'mov x16, #5' in source_bytes:
+        raise SystemExit(f'{SOURCE}: v17 must not reference console write/open syscalls')
     if len(MARKER) != 16:
         raise SystemExit(f'observable marker must be 16 bytes, got {len(MARKER)}')
 
@@ -90,8 +94,10 @@ def main():
     cdhash = bytes.fromhex(match[1])
 
     image = path.read_bytes()
-    if MARKER not in image or CONSOLE_PATH not in image:
-        raise SystemExit('signed launchd.macho lacks the v16 marker or /dev/console string')
+    if MARKER not in image:
+        raise SystemExit('signed launchd.macho lacks the v17 raw-exit marker string')
+    if b'/dev/console' in image:
+        raise SystemExit('signed launchd.macho unexpectedly contains /dev/console')
     symbols = subprocess.check_output(['xcrun', 'nm', '-U', path], text=True)
     addresses = {name: int(address, 16)
                  for address, name in re.findall(r'^([0-9a-fA-F]+)\s+\S\s+(_\S+)$', symbols, re.M)}
@@ -118,16 +124,20 @@ def main():
         'test_instrument_only': True,
         'observable_marker': MARKER.decode('ascii').rstrip('\n'),
         'expected_exit_status': EXIT_STATUS,
-        'console_path': CONSOLE_PATH.rstrip(b'\0').decode('ascii'),
+        'raw_syscall': 'exit(22) via svc #0x80 (Darwin arm64 x16=1)',
+        'fallback_exception': 'brk #0x17',
     }, indent=2) + '\n', encoding='utf-8')
     (out / 'fixture.json').write_text(json.dumps({
-        'kind': 'v16-observable-mockfs-el0-fixture',
+        'kind': 'v17-raw-exit22-mockfs-el0-fixture',
         'source': str(SOURCE.relative_to(ROOT)),
         'source_sha256': hashlib.sha256(source_bytes).hexdigest(),
         'marker': MARKER.decode('ascii').rstrip('\n'),
         'marker_bytes': len(MARKER),
-        'console_path': CONSOLE_PATH.rstrip(b'\0').decode('ascii'),
         'expected_exit_status': EXIT_STATUS,
+        'raw_syscall': 'exit(22) via svc #0x80 (Darwin arm64 x16=1)',
+        'fallback_exception': 'brk #0x17',
+        'libc_dependencies': False,
+        'console_dependencies': False,
         'entry_point': f'0x{entry:x}',
         'process_sha256': hashlib.sha256(image).hexdigest(),
         'cdhash': cdhash.hex(),
@@ -135,7 +145,7 @@ def main():
         'test_instrument_only': True,
         'apple_trust_chain_verified': False,
     }, indent=2) + '\n', encoding='utf-8')
-    print('v16 observable signed static ARM64/iOS 17 fixture; marker V16-USERLAND-OK; exit status 22')
+    print('v17 minimal signed static ARM64/iOS 17 fixture; raw exit(22), fallback brk #0x17; marker V17-EL0-EXIT-22')
     print(json.dumps(addresses, indent=2))
     print(details)
 

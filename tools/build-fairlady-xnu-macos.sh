@@ -211,7 +211,13 @@ text = patch.read_text(encoding='utf-8')
 assert 'if (amfi == NULL)' in text, 'AMFI guard patch lacks amfi NULL check'
 assert 'CODE SIGNING: AMFI bridge absent, skipping entitlement acceleration' in text, \
     'AMFI guard patch lacks diagnostic marker'
-print('amfi: source-only NULL guard patch present')
+trace = tree / 'patches/xnu/zzzzzzz-fairlady-userland-return-trace.patch'
+assert trace.is_file(), f'missing v17 userland-return trace patch: {trace}'
+trace_text = trace.read_text(encoding='utf-8')
+for needle in ('v17 load_init_program returned', 'v17 ast_taken_user return_to_user',
+               'v17 thread_exception_return enter'):
+    assert needle in trace_text, f'v17 trace patch lacks marker: {needle}'
+print('amfi: source-only NULL guard and v17 return trace patches present')
 PY
 "$PYTHON" scripts/fetch-fairlady-binaries.py --verify --uefi "$UEFI_DIR"
 "$PYTHON" scripts/test-adt.py
@@ -265,6 +271,11 @@ for f in out/fairlady/kernel/kernel.macho out/fairlady/payload/payload.img; do
 done
 LC_ALL=C grep -a -q 'CODE SIGNING: AMFI bridge absent, skipping entitlement acceleration' out/fairlady/kernel/kernel.macho || \
   die "kernel.macho lacks the source-only AMFI NULL guard marker"
+for marker in 'v17 load_init_program returned' 'v17 ast_taken_user return_to_user' \
+  'v17 thread_exception_return enter' 'v17 proc_exit observed' 'v17 EL0 breakpoint (BRK)'; do
+  LC_ALL=C grep -a -q "$marker" out/fairlady/kernel/kernel.macho || \
+    die "kernel.macho lacks v17 userland-return/exit marker: $marker"
+done
 
 # ---------------------------------------------------------------------------
 # 8. Check the native panic argument path
@@ -275,16 +286,39 @@ say "8. Check the native panic argument path"
 "$PYTHON" tools/build-fairlady-observable-fixture.py \
   --output "$PWD/out/fairlady/mockfs-fixture"
 ls -l out/fairlady/mockfs-fixture
-LC_ALL=C grep -a -q 'V16-USERLAND-OK' out/fairlady/mockfs-fixture/launchd.macho || \
-  die "v16 launchd.macho lacks the V16-USERLAND-OK observable marker"
+LC_ALL=C grep -a -q 'V17-EL0-EXIT-22' out/fairlady/mockfs-fixture/launchd.macho || \
+  die "v17 launchd.macho lacks the V17-EL0-EXIT-22 marker"
+if LC_ALL=C grep -a -q '/dev/console' out/fairlady/mockfs-fixture/launchd.macho; then
+  die "v17 launchd.macho must not reference /dev/console"
+fi
 "$PYTHON" - <<'PY'
-import hashlib, json
+import hashlib, json, struct
 from pathlib import Path
 fixture = Path('out/fairlady/mockfs-fixture')
+image = (fixture / 'launchd.macho').read_bytes()
 meta = json.loads((fixture / 'trustcache.json').read_text())
-assert meta['process_sha256'] == hashlib.sha256((fixture / 'launchd.macho').read_bytes()).hexdigest()
-assert meta['observable_marker'] == 'V16-USERLAND-OK' and meta['expected_exit_status'] == 22
-print('v16 fixture: marker and trustcache process hash verified')
+fixture_meta = json.loads((fixture / 'fixture.json').read_text())
+assert meta['process_sha256'] == hashlib.sha256(image).hexdigest() == fixture_meta['process_sha256']
+assert meta['observable_marker'] == 'V17-EL0-EXIT-22' and meta['expected_exit_status'] == 22
+assert fixture_meta['kind'] == 'v17-raw-exit22-mockfs-el0-fixture'
+assert fixture_meta['libc_dependencies'] is False and fixture_meta['console_dependencies'] is False
+magic, _cpu, _sub, _type, ncmds = struct.unpack_from('<IiiII', image, 0)
+assert magic == 0xfeedfacf
+off, pc, text_vmaddr, text_file_off = 32, None, None, None
+for _ in range(ncmds):
+    cmd, size = struct.unpack_from('<II', image, off)
+    if cmd == 0x5:
+        pc = struct.unpack_from('<34Q', image, off + 16)[32]
+    elif cmd == 0x19:
+        segname = image[off + 8:off + 24].split(b'\0', 1)[0]
+        vmaddr, vmsize, fileoff, filesize = struct.unpack_from('<QQQQ', image, off + 24)
+        if segname == b'__TEXT':
+            text_vmaddr, text_file_off = vmaddr, fileoff
+    off += size
+entry_off = text_file_off + (pc - text_vmaddr)
+entry_bytes = image[entry_off:entry_off + 16]
+assert entry_bytes == bytes.fromhex('c00280d2300080d2011000d4e00220d4'), entry_bytes.hex()
+print(f'v17 fixture: raw exit(22) entry {pc:#x} bytes {entry_bytes.hex()} and trustcache process hash verified')
 PY
 
 # ---------------------------------------------------------------------------

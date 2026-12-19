@@ -168,6 +168,17 @@ static void value_raw(const char *name, uint64_t n)
     text_raw(name); text_raw(" 0x"); hex_raw(n); putc_raw('\n');
 }
 
+static void dec_raw(uint64_t n)
+{
+    char digits[24];
+    unsigned count = 0;
+    do {
+        digits[count++] = (char)('0' + (n % 10));
+        n /= 10;
+    } while (n);
+    while (count) putc_raw(digits[--count]);
+}
+
 void boot_progress_bind(uintptr_t base, unsigned w, unsigned h, unsigned pitch, unsigned depth)
 {
     if (panic_state) return;
@@ -460,11 +471,56 @@ void boot_progress_start(void)
     thread_call_enter(poll_call);
 }
 
-// Existing later-stage hooks stay observational; this profile has no userspace yet.
+// Existing later-stage hooks stay observational; v17 records EL0 exceptions
+// and initproc exit so a userspace probe leaves unambiguous screen evidence.
 void boot_progress_irq(uint64_t pc, uint64_t psr, uint64_t sp) { (void)pc; (void)psr; (void)sp; }
 void boot_progress_poll(void) {}
-void boot_progress_user_breakpoint(void *state, unsigned esr) { (void)state; (void)esr; }
-void boot_progress_user_abort(void *state, unsigned esr, uint64_t far) { (void)state; (void)esr; (void)far; }
+void boot_progress_user_breakpoint(void *state, unsigned esr)
+{
+    uint64_t flags = irq_save();
+    if (!busy && !panic_state) {
+        busy = 1;
+        if (column) putc_raw('\n');
+        record_stage("v17 EL0 breakpoint (BRK)");
+        text_raw("[XNU] v17 EL0 breakpoint ESR_EL1=0x"); hex_raw(esr);
+        text_raw(" state=0x"); hex_raw((uintptr_t)state); putc_raw('\n');
+        barrier();
+        busy = 0;
+    }
+    irq_restore(flags);
+}
+void boot_progress_user_abort(void *state, unsigned esr, uint64_t far)
+{
+    uint64_t flags = irq_save();
+    if (!busy && !panic_state) {
+        busy = 1;
+        if (column) putc_raw('\n');
+        record_stage("v17 EL0 abort");
+        text_raw("[XNU] v17 EL0 abort ESR_EL1=0x"); hex_raw(esr);
+        text_raw(" FAR=0x"); hex_raw(far);
+        text_raw(" state=0x"); hex_raw((uintptr_t)state); putc_raw('\n');
+        barrier();
+        busy = 0;
+    }
+    irq_restore(flags);
+}
 void boot_progress_critical_exit(int pid, char *s, unsigned long n) { (void)pid; (void)s; (void)n; }
 void boot_progress_process_stage(int pid, const char *name, const char *stage) { (void)pid; (void)name; boot_progress_stage(stage); }
-void boot_progress_exit(int pid, const char *name, int status, unsigned ns, uint64_t code) { (void)pid; (void)name; (void)status; (void)ns; (void)code; }
+void boot_progress_exit(int pid, const char *name, int status, unsigned ns, uint64_t code)
+{
+    (void)name;
+    uint64_t flags = irq_save();
+    if (!busy && !panic_state) {
+        busy = 1;
+        if (column) putc_raw('\n');
+        record_stage("v17 proc_exit observed");
+        text_raw("[XNU] v17 proc_exit pid "); dec_raw((unsigned)pid);
+        text_raw(" exit status "); dec_raw((unsigned)(status >> 8) & 0xffu);
+        text_raw(" raw status 0x"); hex_raw((uint32_t)status);
+        text_raw(" namespace "); dec_raw(ns);
+        text_raw(" code 0x"); hex_raw(code); putc_raw('\n');
+        barrier();
+        busy = 0;
+    }
+    irq_restore(flags);
+}
