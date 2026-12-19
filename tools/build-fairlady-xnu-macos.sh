@@ -201,6 +201,18 @@ PY
 TREE=$(./unixnu --prepare)
 export UNIXNU_TREE="$TREE"
 echo "UNIXNU_TREE=$TREE"
+"$PYTHON" - "$TREE" <<'PY'
+import sys
+from pathlib import Path
+tree = Path(sys.argv[1])
+patch = tree / 'patches/xnu/zzzzzz-fairlady-amfi-null-guard.patch'
+assert patch.is_file(), f'missing AMFI guard patch: {patch}'
+text = patch.read_text(encoding='utf-8')
+assert 'if (amfi == NULL)' in text, 'AMFI guard patch lacks amfi NULL check'
+assert 'CODE SIGNING: AMFI bridge absent, skipping entitlement acceleration' in text, \
+    'AMFI guard patch lacks diagnostic marker'
+print('amfi: source-only NULL guard patch present')
+PY
 "$PYTHON" scripts/fetch-fairlady-binaries.py --verify --uefi "$UEFI_DIR"
 "$PYTHON" scripts/test-adt.py
 "$PYTHON" "$TREE/drivers/DarwinBoot/Test/test-adt.py"
@@ -251,6 +263,8 @@ fi
 for f in out/fairlady/kernel/kernel.macho out/fairlady/payload/payload.img; do
   echo "$(shasum -a 256 "$f" | awk '{print $1}')  $(stat -f%z "$f") bytes  $f"
 done
+LC_ALL=C grep -a -q 'CODE SIGNING: AMFI bridge absent, skipping entitlement acceleration' out/fairlady/kernel/kernel.macho || \
+  die "kernel.macho lacks the source-only AMFI NULL guard marker"
 
 # ---------------------------------------------------------------------------
 # 8. Check the native panic argument path
@@ -258,16 +272,20 @@ done
 say "8. Check the native panic argument path"
 "$PYTHON" drivers/BootProgress/Test/panic-entry.py out/fairlady/tree/.cache/xnu-work \
   --font "$TREE/drivers/DarwinBoot/DarwinBootPkg/Driver"
+"$PYTHON" "$TREE/scripts/build-native-user-fixture.py" \
+  --output "$PWD/out/fairlady/mockfs-fixture"
+ls -l out/fairlady/mockfs-fixture
 
 # ---------------------------------------------------------------------------
 # 9. Collect the local equivalent of the fairlady-xnu-<run> artifact
 # ---------------------------------------------------------------------------
 say "9. Collect local artifact ($DIST_DIR)"
 rm -rf "$DIST_DIR"
-mkdir -p "$DIST_DIR/kernel" "$DIST_DIR/payload" "$DIST_DIR/logs"
+mkdir -p "$DIST_DIR/kernel" "$DIST_DIR/payload" "$DIST_DIR/logs" "$DIST_DIR/mockfs-fixture"
 cp -R out/fairlady/kernel/. "$DIST_DIR/kernel/"
 cp -R out/fairlady/payload/. "$DIST_DIR/payload/"
 cp -R out/fairlady/logs/. "$DIST_DIR/logs/"
+cp -R out/fairlady/mockfs-fixture/. "$DIST_DIR/mockfs-fixture/"
 cp out/fairlady/unixnu.lock "$DIST_DIR/unixnu.lock"
 
 # ---------------------------------------------------------------------------
