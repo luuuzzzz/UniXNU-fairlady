@@ -112,7 +112,12 @@ def inspect(data: bytes):
             locrel_types.add((rel_type, rel_pcrel, rel_len, rel_ext))
             if rel_type != 0 or rel_pcrel != 0 or rel_len != 3 or rel_ext != 0:
                 local_reloc_ok = False
-    prelink_segs = [s['name'] for s in segs if s['name'] in ('__PRELINK_TEXT','__PRELINK_DATA','__PRELINK_INFO','__PLK_TEXT_EXEC','__PLK_DATA_CONST')]
+    # XNU's linker layout always emits empty __PRELINK_*/__PLK_* placeholder
+    # segments (vmsize=filesize=0). Only a non-empty prelink segment indicates
+    # Apple prelinked kext content; zero-sized placeholders are normal here.
+    prelink_segs = [s['name'] for s in segs
+                    if s['name'] in ('__PRELINK_TEXT','__PRELINK_DATA','__PRELINK_INFO','__PLK_TEXT_EXEC','__PLK_DATA_CONST')
+                    and (s['vmsize'] or s['filesize'])]
     if not has_entry: bad_commands.append('no LC_MAIN/LC_UNIXTHREAD entry')
     return dict(header=h, segments=segs, uuid=uuid, symtab=symtab, dysym=dysym,
                 undefined_symbols=undef, defined_symbols=defined, symbol_count=sym_count,
