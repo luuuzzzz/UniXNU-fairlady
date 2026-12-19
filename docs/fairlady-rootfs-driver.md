@@ -4,7 +4,7 @@
 >
 > fairlady 当前仍是 `[kernel] source_only = true`（无 `[kernel.prelink]`）：XNU 源码会编译，但不会带 Apple 预链接 kext，因此没有 `com.apple.filesystems.apfs`（APFS）也没有 HFS+。本仓已在 `configs/fairlady_defconfig` 开启 `CONFIG_XNU_SOURCE_MOCKFS=y`，并在 `board.toml` 的 `[kernel].archives` 加入 `build-mockfs-fixture.py`，作为后续 Mac/CI 构建 source-only 诊断内核时的**最小可挂载根文件系统**。
 >
-> v15 由 GitHub Actions `xnu.yml` run 9（50441028813，commit 2a231ce）产出 fairlady source-only + mockfs + AMFI NULL guard 内核（`kernel.macho` 21,553,512 B sha256 `cc5f85fa…02f3`，含 `_mockfs_vfsops`/`_mockfs_mountroot` 及 AMFI guard 标记），已打包 `v15/Mu-fairlady-payload-v15.img`（33,554,432 B sha256 `c07e0507…ef879`，manifest `v15/v15-manifest.json`，仅作 mockfs 早期诊断、不计正式验收）。v14 实机已越过 `vfs_mountroot`/`IOFindBSDRoot` 但停在 `_accelerate_entitlement_queries`（`_amfi=NULL`）；v15 尚未实机（adb/fastboot 无设备），不推断越过该函数或进入 launchd。
+> v15 由 GitHub Actions `xnu.yml` run 9（50441028813，commit 2a231ce）产出 fairlady source-only + mockfs + AMFI NULL guard 内核（`kernel.macho` 21,553,512 B sha256 `cc5f85fa…02f3`，含 `_mockfs_vfsops`/`_mockfs_mountroot` 及 AMFI guard 标记），已打包 `v15/Mu-fairlady-payload-v15.img`（33,554,432 B sha256 `c07e0507…ef879`，manifest `v15/v15-manifest.json`，仅作 mockfs 早期诊断、不计正式验收）。v14 实机已越过 `vfs_mountroot`/`IOFindBSDRoot` 但停在 `_accelerate_entitlement_queries`（`_amfi=NULL`）；v15 已于 2026-12-19 实机：越过 v14 的 `_accelerate_entitlement_queries` data abort 并达到 `[XNU] exec_process_signature accepted`（`v15/v15_result.txt`）；照片无 panic，但内核交接后无 oem log/串口、无 launchd 用户态输出或界面，不能确认 launchd 用户态运行，仍为 mockfs 早期诊断、不计正式验收。
 
 ## 1. `source_only=true` 到底跳过了什么
 
@@ -95,3 +95,11 @@
 - 配置保持 `CONFIG_XNU_SOURCE_MOCKFS=y`，新增 XNU 补丁并加入 `build-xnu-4k-baseline.sh` LATE_PATCH；`xnu.yml`/`test-upstream.py`/macOS 脚本均新增 AMFI guard 断言；macOS 脚本同时补 `build-native-user-fixture.py` 与 `mockfs-fixture` 拷贝步骤，待 Mac 环境可复跑正式构建。
 - v14 未安装 trustcache sidecar 不是 panic 触发原因：`launchd.macho` 自带 adhoc `LC_CODE_SIGNATURE`，进入 `ubc_cs_blob_add` 即会走 entitlement 加速；且 trustcache 查询依赖 `amfi->TrustCache`，在 `_amfi==NULL` 下不能替代 AMFI bridge。
 - v15 产物与 Actions run 8 失败日志已写入 `porting.toml`；实机仍按 v11 `Mu-fairlady.img` boot → 等 `fairlady-uefi` → `stage Mu-fairlady-payload-v15.img` → `oem ramdisk`，未取得实际输出前不推断。
+
+## 7. v15 实机结果（2026-12-19，mockfs 早期诊断）
+
+- v15（run 9 source-only + mockfs + AMFI NULL guard，payload `v15/Mu-fairlady-payload-v15.img` 33,554,432 B sha256 `c07e0507…ef879`）经 v11 固件 `fastboot boot → fairlady-uefi（27.3 s）→ stage（1.171 s）→ oem ramdisk（0.035 s）` 实机运行；无 flash/erase/format/UFS 写、未改厂商 PE32。
+- 主机 oem log 7 份（502 B sha256 `5c158083…5a4`）仅到 `DARWINBOOT: loader v2 installed EL1`；OEM screenshot 0p0s..6p0s 显示 UniXNU 菜单倒计时 10→2 s；约 10.46 s 后 `fairlady-uefi` 从 USB 消失，最终 adb/fastboot 空。
+- 用户拍屏 `v15/v15_screen_photo.jpg`（3024x4032，1,218,576 B sha256 `e2293501…2e0b9`）转录见 `v15/v15_screen_photo_text.txt`（4,438 B sha256 `f66f6e33…bfd8`）与 `v15/v15_result.txt`（7,824 B sha256 `d8821135…69a7`）。屏幕因 BootProgress 环形回绕，上方块较晚、下方块较早（状态行 `ROOT setconf returned`）。较晚块：RAMDisk `present`、`root device selected 0x0000000010000000`（`md0`）→ `vfs_mountroot mounted; authentication pending` → `bsd_init: done` → `bsd_do_post - done` → `load_init_program enter` → `exec_load_machfile enter/returned` → `exec_process_signature enter/accepted`；较早块含 `IOFindBSDRoot`、`IOBSD resource wait 0x1e`、`root selection value=0`、detail 尾部 `…d0`。
+- 结论：v15 已实机越过 v14 的 AMFI 空指针 panic 点，mockfs 根挂载与 launchd Mach-O 签名处理返回 accepted；但无内核阶段日志/用户态界面，不能确认 launchd/early userland 已运行或是否随后无日志挂起/异常。仍为 mockfs 早期诊断，不计正式验收；正式根需 `[kernel.prelink]` 预链接 APFS/HFS+ 与 Apple kext、OS/Data 卷/seed、trustcache 配置及 Mac 正式构建。
+
