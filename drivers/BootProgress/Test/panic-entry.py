@@ -3,18 +3,22 @@
 import argparse
 import os
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 
 
 def function(source, name):
-    start = source.index('\nvoid\n' + name + '(') + 1
+    match = re.search(r'\n(?:__mockable[ \t]+)?void\n' + re.escape(name) + r'\(', source)
+    if not match:
+        raise ValueError('missing function ' + name)
+    start = match.start() + 1
     brace = source.index('{', start)
     depth, end = 1, brace + 1
     while depth:
         depth += (source[end] == '{') - (source[end] == '}')
         end += 1
-    return source[start:end]
+    return source[start:end].replace('__mockable ', '')
 
 
 parser = argparse.ArgumentParser(description=__doc__)
@@ -27,7 +31,7 @@ assert entry.index('boot_progress_panic(') < entry.index('iotrace_disable()')
 # Keep the actual entry prefix; the rest needs live kernel debugger machinery.
 entry = entry[:entry.index('#if defined(__x86_64__)')]
 entry = '\n'.join(line for line in entry.splitlines() if not line.startswith('#pragma'))
-entry += '\n(void)ctx; (void)panic_data_ptr; original_path++;\n}\n'
+entry += '\n(void)ctx; (void)panic_data_ptr; (void)panic_initiator; original_path++;\n}\n'
 fixture = '''
 #define main console_test_main
 #include "console.c"
@@ -37,6 +41,9 @@ typedef unsigned char uuid_t[16];
 static unsigned original_path, data_calls;
 static void ext_paniclog_panic_with_data(uuid_t uuid,void *addr,uint32_t length) {
     assert(uuid[0]==0x5a && addr && length==7); data_calls++;
+}
+static void loader_panic_log(const char *format, va_list *args, unsigned long caller) {
+    (void)format; (void)args; (void)caller;
 }
 '''
 fixture += entry
@@ -56,7 +63,7 @@ int main(void) {
     assert(!strcmp(boot_progress_panic_text,"options argument 43 100000001"));
     early_boot_progress_init(&args);
     uuid_t uuid={0x5a}; char data[7]={0};
-    panic_with_data(uuid,data,sizeof(data),"data %s %u %llx", "argument", 47U, 0x1122334455667788ULL);
+    panic_with_data(uuid,data,sizeof(data),0x240,"data %s %u %llx", "argument", 47U, 0x1122334455667788ULL);
     assert(!strcmp(boot_progress_panic_text,"data argument 47 1122334455667788"));
     assert(data_calls==1 && original_path==3);
     early_boot_progress_init(&args); early_boot_progress_suspend();

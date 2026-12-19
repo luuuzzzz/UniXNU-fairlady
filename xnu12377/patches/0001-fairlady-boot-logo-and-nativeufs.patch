@@ -1,15 +1,28 @@
+diff --git a/bsd/conf/files b/bsd/conf/files
+index a713939..85cdda4 100644
+--- a/bsd/conf/files
++++ b/bsd/conf/files
+@@ -701,3 +701,7 @@ bsd/skywalk/packet/packet_kern.c		optional skywalk bound-checks
+ bsd/skywalk/packet/pbufpool.c			optional skywalk bound-checks
+ bsd/skywalk/packet/pbufpool_kern.c		optional skywalk bound-checks
+ bsd/dev/cpu_copy_in_cksum_gen.c			optional skywalk bound-checks
++bsd/dev/fairlady/IOBlockStorageDevice.cpp		standard
++bsd/dev/fairlady/NativeUfs.cpp			standard
++
++bsd/dev/fairlady/fairlady_panic.c		standard
 diff --git a/osfmk/console/video_console.c b/osfmk/console/video_console.c
+index 195151b..c8c67cb 100644
 --- a/osfmk/console/video_console.c
 +++ b/osfmk/console/video_console.c
-@@ -106,6 +106,7 @@
- #include "iso_font.c"
+@@ -107,6 +107,7 @@
  #if defined(XNU_TARGET_OS_OSX)
  #include "progress_meter_data.c"
  #endif
 +#include "fairlady_logo.h"
  
  #include "sys/msgbuf.h"
-@@ -2428,6 +2429,76 @@
+ 
+@@ -2428,6 +2429,76 @@ vc_display_icon( vc_progress_element * desc,
  	}
  }
  
@@ -86,7 +99,28 @@ diff --git a/osfmk/console/video_console.c b/osfmk/console/video_console.c
  void
  vc_progress_initialize( vc_progress_element * desc,
      const unsigned char * data1x,
+diff --git a/osfmk/kern/debug.c b/osfmk/kern/debug.c
+index 02070fa..48ca685 100644
+--- a/osfmk/kern/debug.c
++++ b/osfmk/kern/debug.c
+@@ -1245,6 +1245,7 @@ panic_with_thread_context(unsigned int reason, void *ctx, uint64_t debugger_opti
+ }
+ #endif /* defined (__x86_64__) */
+ extern void loader_panic_log(const char *, va_list *, unsigned long);
++extern void boot_progress_panic(const char *, va_list *, unsigned long, unsigned, uint64_t);
+ #if defined(GENERIC_PSCI_SMP)
+ extern void psci_panic_stop_loser(unsigned long caller_pc, unsigned long caller_fp) __dead2;
+ #endif
+@@ -1255,6 +1256,7 @@ panic_trap_to_debugger(const char *panic_format_str, va_list *panic_args, unsign
+     uint64_t panic_options_mask, void *panic_data_ptr, unsigned long panic_caller, const char *panic_initiator)
+ {
+ #pragma clang diagnostic pop
++	boot_progress_panic(panic_format_str, panic_args, panic_caller, reason, panic_options_mask);
+ 	loader_panic_log(panic_format_str, panic_args, panic_caller);
+ #if defined(__x86_64__) && (DEVELOPMENT || DEBUG)
+ 	read_lbr();
 diff --git a/pexpert/arm/pe_init.c b/pexpert/arm/pe_init.c
+index db1c4a0..0228031 100644
 --- a/pexpert/arm/pe_init.c
 +++ b/pexpert/arm/pe_init.c
 @@ -28,6 +28,7 @@
@@ -97,7 +131,7 @@ diff --git a/pexpert/arm/pe_init.c b/pexpert/arm/pe_init.c
  
  /* static references */
  static void     pe_prepare_images(void);
-@@ -308,6 +309,9 @@
+@@ -308,6 +309,9 @@ PE_init_iokit(void)
  
  	pe_prepare_images();
  
@@ -107,12 +141,3 @@ diff --git a/pexpert/arm/pe_init.c b/pexpert/arm/pe_init.c
  	scale = PE_state.video.v_scale;
  	flip = 1;
  
-diff --git a/bsd/conf/files b/bsd/conf/files
---- a/bsd/conf/files
-+++ b/bsd/conf/files
-@@ -701,3 +701,5 @@
- bsd/skywalk/packet/pbufpool.c			optional skywalk bound-checks
- bsd/skywalk/packet/pbufpool_kern.c		optional skywalk bound-checks
- bsd/dev/cpu_copy_in_cksum_gen.c			optional skywalk bound-checks
-+bsd/dev/fairlady/IOBlockStorageDevice.cpp		standard
-+bsd/dev/fairlady/NativeUfs.cpp			standard
