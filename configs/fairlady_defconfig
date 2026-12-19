@@ -2,8 +2,8 @@
 # Reference: hackios-redmi-k90-ultra-warsaw docs/2026-12-06-full-report.zh.md.
 # The reference iOS 26 route uses a source-built XNU 12377.121.6 (Darwin 25.6.0)
 # carrying 0 Apple kexts in the loader; it does NOT use 21H461 NativePrelink.
-# The pinned UniXNU d9460eb feed still provides XNU 10063.141.1; the xnu.yml gate
-# fails closed on that mismatch until the xnu-12377/annibale port lands.
+# xnu-12377.121.6 + annibale source is pinned/ported in this fork (run24 built
+# loadable/runtime_qualified/instruction_relocation_complete=true; no device test yet).
 CONFIG_XNU_BUILD_ARCHIVES=y
 CONFIG_XNU_SOURCE_CORECRYPTO14=y
 CONFIG_XNU_SOURCE_PTHREAD=y
@@ -22,8 +22,10 @@ CONFIG_XNU_TRUST_CACHE_RUNTIME=y
 CONFIG_XNU_NATIVE_UFS=y
 # CONFIG_XNU_NATIVE_AES is not set
 # CONFIG_XNU_NATIVE_ADRENO is not set
-# UEFI GOP -> XNU BootProgress text path (v17 real-device evidence); the full
-# GopFramebuffer/NativeLegacyDisplay AA616_P_7_A0020 archive is still missing here.
+# v19 display path: UEFI GOP -> boot_args.Video -> vinfo/video_console
+# vc_fairlady_boot_logo. BootProgress.c/GopFramebuffer are NOT linked; v20 adds
+# ultra-early framebuffer screen markers (S1..S7) before vc_fairlady_boot_logo.
+# The AA616_P_7_A0020 panel archive and physical-screen logo evidence remain missing.
 CONFIG_XNU_BOOT_PROGRESS=y
 CONFIG_XNU_EARLY_BOOT_PROGRESS=y
 # Display/touch are NOT enabled as fake Kconfig symbols. The fairlady AA616 panel and

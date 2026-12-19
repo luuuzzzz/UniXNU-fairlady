@@ -22,16 +22,26 @@
 # Strictly align to hackios-redmi-k90-ultra-warsaw docs/2026-12-06-full-report.zh.md:
 # iOS 26.6.2 (23G90, iPhone18,3) userland/desktop resource identity. The reference
 # iOS 26 kernel is a custom source XNU 12377.121.6 build with 0 Apple kexts; it does
-# NOT use UniXNU NativePrelink. Pinned UniXNU d9460eb still builds XNU 10063.141.1;
-# xnu-12377 port is an explicit open blocker, recorded in porting.toml and docs.
+# NOT use UniXNU NativePrelink. The xnu-12377.121.6 + annibale port is integrated in
+# this fork as of run24 (loadable/runtime_qualified/instruction_relocation_complete=true,
+# device_runtime_tested=false; see porting.toml and docs/2026-12-19-ios26-desktop-plan.zh.md).
 "os_profile" = "ios-26.6.2-23G90"
 
 ["userdata"]
-# TODO(fairlady): the userdata window comes from the device's partition table
-# (super/userdata entry in SecParti.cfg or `ls -l /dev/block/by-name`). These numbers are
-# sheng's and describe a 256 GiB tablet.
-"first_lba" = 3094592
-"last_lba" = 64007162
+# Live read-only capture on Flyme 12.7.0.0A (PLZ110, slot _a, 2026-12-19, uid 2000 shell):
+# /dev/block/by-name/userdata -> /dev/block/sda15; df -k /data:
+#   1K-blocks=477027372 used=271613828 available=205282472 (57% used, ~454.9 GiB total).
+# The raw GPT/partition table (sgdisk/gpt header, blockdev --getsize64, /sys/block/sda*/size)
+# is root-only and was denied for uid 2000; therefore the real first_lba/last_lba/UUID are
+# NOT captured yet. The old sheng 256 GiB placeholder values were removed and must not be
+# used for any UFS write, repartition or set_active operation. Do not infer LBA/UUID here;
+# fill these fields only from a verified live GPT capture.
+"status" = "unresolved-live-gpt-permission-denied"
+"source" = "Flyme 12.7.0.0A adb read-only capture 2026-12-19 (uid 2000, no root)"
+"by_name" = "/dev/block/by-name/userdata -> /dev/block/sda15"
+"df_1k_blocks" = 477027372
+"df_used_1k_blocks" = 271613828
+"df_available_1k_blocks" = 205282472
 "lba_bytes" = 4096
 
 ["kernel"]
@@ -60,7 +70,7 @@
 "reference_size_mib" = "not-in-reference"
 "ram_root_feasible" = false
 "requires_ufs_partition" = true
-"kconfig_note" = "Pinned UniXNU d9460eb has no xnu-12377.121.6 source feed or annibale userland integration; xnu.yml gates fail closed before prelink/build until that port lands."
+"kconfig_note" = "xnu-12377.121.6 + annibale port integrated in fork; run24 built kernel.macho 21,120,600 B with loadable/runtime_qualified/instruction_relocation_complete=true, device_runtime_tested=false, 0 Apple prelinked kexts. Full 21 GiB root, Apple kext prelink, Data seed and real fairlady UFS geometry remain missing."
 
 # iPhone18,3 iOS 26.6.2 (23G90) restore IPSW, identity read from live BuildManifest.plist
 # (v57ap, ApChipID 0x8150, ApBoardID 0x08, Erase). BuildManifest Digest values are

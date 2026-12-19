@@ -225,6 +225,17 @@ jobs:
           for marker in ('vc_fairlady_boot_logo', 'fairlady AA616_P_7_A0020', 'NativeUfs.cpp', 'IOBlockStorageDevice.cpp'):
               if marker not in patch:
                   raise SystemExit(f'BLOCKED: fairlady overlay patch missing {marker}')
+          patch2 = (repo / 'xnu12377/patches/0002-fairlady-v20-early-screen-markers.patch')
+          if not patch2.is_file():
+              raise SystemExit('BLOCKED: v20 early-screen patch missing')
+          p2 = patch2.read_text(encoding='utf-8')
+          for marker in ('fairlady_early_entry_c', 'fairlady_early_bootstrap_map', 'vc_fairlady_screen_stage', 'fairlady_early_screen.c'):
+              if marker not in p2:
+                  raise SystemExit(f'BLOCKED: v20 early-screen patch missing {marker}')
+          early_c = (repo / 'xnu12377/files/osfmk/console/fairlady_early_screen.c').read_text(encoding='utf-8')
+          for marker in ('FAIRLADY XNU V20', 'ULTRA-EARLY SCREEN MARKER', 'S1 START_ENTRY'):
+              if marker not in early_c:
+                  raise SystemExit(f'BLOCKED: v20 early screen C missing {marker}')
           print('XNU 12377.121.6 source lock satisfied: Apple tag pinned, annibale kernel/userland pinned, IOStorageFamily pinned, fairlady overlay present')
           print('0 Apple prelinked kexts, 11 iOS 26.6.2 resources and existing verify gates retained')
           PY
@@ -272,6 +283,8 @@ jobs:
           assert b'Darwin Kernel Version 25.6.0' in kernel, 'kernel is not Darwin 25.6.0'
           assert b'xnu-12377.121.6' in kernel, 'kernel is not xnu-12377.121.6'
           assert b'fairlady AA616_P_7_A0020 1216x2640 GOP BootProgress GopFramebuffer synaptics-s3910' in kernel, 'fairlady GOP logo marker missing from kernel'
+          for marker in (b'FAIRLADY XNU V20', b'ULTRA-EARLY SCREEN MARKER', b'S1 START_ENTRY', b'S2 ARM_INIT', b'S5 PE_IOKIT'):
+              assert marker in kernel, f'fairlady v20 early-screen marker missing from kernel: {marker!r}'
           assert b'hibernate exit' in kernel and b'controller map' in kernel, 'NativeUfs source markers missing from kernel'
           q = json.loads(Path('out/fairlady/kernel/kernel.json').read_text(encoding='utf-8'))
           assert q['loadable'] is True and q['runtime_qualified'] is True and q['instruction_relocation_complete'] is True, q['checks']

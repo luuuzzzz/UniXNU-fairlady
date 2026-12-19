@@ -1,0 +1,230 @@
+diff --git a/osfmk/arm/arm_init.c b/osfmk/arm/arm_init.c
+index c451e55..94a9983 100644
+--- a/osfmk/arm/arm_init.c
++++ b/osfmk/arm/arm_init.c
+@@ -350,6 +350,8 @@ arm_auxkc_init(void *mh, void *base)
+ __startup_func
+ /* Bring-up checkpoints, see osfmk/arm64/loader_return.c */
+ extern void loader_checkpoint(uint64_t n);
++/* fairlady v20 ultra-early framebuffer stage markers (no console dependency). */
++extern void fairlady_early_screen_stage(unsigned int stage, const char *label);
+ 
+ void
+ 
+@@ -363,6 +365,7 @@ arm_init(
+ 	DTEntry chosen = NULL;
+ 	unsigned int dt_entry_size = 0;
+ 
++	fairlady_early_screen_stage(2, "S2 ARM_INIT");
+ 	arm_slide_rebase_and_sign_image();
+ 
+ 	arm_static_if_init(args);
+@@ -383,6 +386,7 @@ arm_init(
+ 	BootCpuData.jop_key = ml_default_jop_pid();
+ #endif /* defined(HAS_APPLE_PAC) */
+ 
++	fairlady_early_screen_stage(3, "S3 PE_PLATFORM");
+ 	PE_init_platform(FALSE, args); /* Get platform expert set up */
+ 	loader_checkpoint(11);
+ 
+@@ -594,6 +598,7 @@ arm_init(
+ 	gDramSize = *dram_size;
+ 	pmap_first_pnum = (ppnum_t)atop(gDramBase);
+ 
++	fairlady_early_screen_stage(4, "S4 PRE_VM_INIT");
+ 	arm_vm_init(xmaxmem, args);
+ 	loader_checkpoint(17);
+ 
+diff --git a/osfmk/arm64/start.s b/osfmk/arm64/start.s
+index 1a1cfbe..5c33a06 100644
+--- a/osfmk/arm64/start.s
++++ b/osfmk/arm64/start.s
+@@ -255,7 +255,7 @@ LEXT(ResetHandlerData)
+ 	.globl EXT(_start)
+ LEXT(_start)
+ 	ARM64_PROLOG
+-	b	EXT(start_first_cpu)
++	b	EXT(fairlady_early_entry)
+ 
+ 
+ /*
+@@ -809,6 +809,24 @@ Lkernelcache_base_found:
+ 	lsr		x5,  x24, #(ARM_TT_L2_SHIFT)
+ 	create_bootstrap_mapping x14, x15, x5, x3, x2, x9, x10, x11, x12, x13
+ 
++	/*
++	 * fairlady v20: make sure the GOP framebuffer physical range is covered by
++	 * the TTBR0 V=P bootstrap table even when it lies outside boot_args.memSize.
++	 * free_ptr (x2) is the first unused bootstrap table page.
++	 */
++	mov		x19, sp
++	adrp		x9, EXT(fairlady_early_stack)@page
++	add		x9, x9, EXT(fairlady_early_stack)@pageoff
++	add		x9, x9, #16384
++	mov		sp, x9
++	mov		x0, x1
++	mov		x1, x2
++	adrp		x2, EXT(bootstrap_pagetables)@page
++	add		x2, x2, EXT(bootstrap_pagetables)@pageoff
++	add		x2, x2, #(32 * PGBYTES)
++	bl		EXT(fairlady_early_bootstrap_map)
++	mov		sp, x19
++
+ 	/* Ensure TTEs are visible */
+ 	dsb		ish
+ 
+@@ -1071,6 +1089,56 @@ arm_init_tramp:
+ 	/* Return to arm_init() */
+ 	ret
+ 
++/*
++ * fairlady v20 ultra-early screen entry.
++ *
++ * Runs from _start before start_first_cpu, with the MMU and caches still off
++ * (DarwinBoot clears SCTLR_EL1.M/C/I before branching to the kernel entry).
++ * First paint a 48x48 magenta block at framebuffer top-left purely in
++ * assembly (visible even if C setup fails), then switch to the 16 KiB
++ * bootstrap stack and hand boot_args PA (x0, saved in x19) to the freestanding
++ * fairlady_early_entry_c() which clears the screen and draws the S1 marker.
++ */
++	.align 2
++	.globl EXT(fairlady_early_entry)
++LEXT(fairlady_early_entry)
++	msr		DAIFSet, #(DAIFSC_ALL)
++	mov		x19, x0
++	movz		x9, #0xFC30, lsl #16		// fallback framebuffer PA 0xFC300000
++	cbz		x0, Lfairlady_fb_base
++	ldr		x9, [x0, #0x28]		// boot_args.Video.v_baseAddr
++	cbnz		x9, Lfairlady_fb_base
++	movz		x9, #0xFC30, lsl #16
++Lfairlady_fb_base:
++	ldr		x10, [x0, #0x38]		// boot_args.Video.v_rowBytes
++	cbnz		x10, Lfairlady_row_ok
++	mov		x10, #4864
++Lfairlady_row_ok:
++	mov		w11, #48			// 48 rows
++	mov		x12, x9
++Lfairlady_row_loop:
++	mov		w13, #48			// 48 pixels
++	mov		x14, x12
++Lfairlady_col_loop:
++	movz		w15, #0x00FF
++	movk		w15, #0xFFFF, lsl #16		// 0xFFFF00FF magenta
++	str		w15, [x14], #4
++	subs		w13, w13, #1
++	b.ne		Lfairlady_col_loop
++	add		x12, x12, x10
++	subs		w11, w11, #1
++	b.ne		Lfairlady_row_loop
++	dsb		sy
++	/* Hand off to the freestanding early screen code on its own stack. */
++	adrp		x9, EXT(fairlady_early_stack)@page
++	add		x9, x9, EXT(fairlady_early_stack)@pageoff
++	add		x9, x9, #16384
++	mov		sp, x9
++	mov		x0, x19
++	bl		EXT(fairlady_early_entry_c)
++	mov		x0, x19
++	b		EXT(start_first_cpu)
++
+ //#include	"globals_asm.h"
+ 
+ /* vim: set ts=4: */
+diff --git a/osfmk/conf/Makefile.arm64 b/osfmk/conf/Makefile.arm64
+index 034eaaa..b4dbf93 100644
+--- a/osfmk/conf/Makefile.arm64
++++ b/osfmk/conf/Makefile.arm64
+@@ -42,6 +42,8 @@ $(foreach FILE,$(UNCONFIGURED_HIB_FILES),$(eval $(call ADD_HIB_CFLAGS,$(FILE))))
+ 
+ lz4.o_CFLAGS_ADD += -fbuiltin -O3
+ vfp_state_test.o_CFLAGS_ADD += -mno-implicit-float
++# fairlady v20 early screen code runs from _start before C runtime / MMU.
++fairlady_early_screen.o_CFLAGS_ADD += -ffreestanding -fno-builtin -fno-stack-protector -fno-stack-check -mgeneral-regs-only -fno-jump-tables -fno-lto
+ 
+ 
+ ######################################################################
+diff --git a/osfmk/conf/files.arm64 b/osfmk/conf/files.arm64
+index 20da6c5..8d4239d 100644
+--- a/osfmk/conf/files.arm64
++++ b/osfmk/conf/files.arm64
+@@ -51,6 +51,7 @@ osfmk/arm/data.s	standard
+ osfmk/arm64/dbgwrap.c		standard
+ osfmk/arm/arm_timer.c		standard
+ osfmk/arm/arm_init.c	optional config_pmap_ppl
++osfmk/console/fairlady_early_screen.c	standard
+ osfmk/arm64/arm_vm_init.c	optional config_pmap_ppl
+ osfmk/arm64/arm64_hypercall.c	standard
+ osfmk/arm/io_map.c		standard
+diff --git a/osfmk/console/video_console.c b/osfmk/console/video_console.c
+index c8c67cb..4adb183 100644
+--- a/osfmk/console/video_console.c
++++ b/osfmk/console/video_console.c
+@@ -2439,6 +2439,16 @@ vc_display_icon( vc_progress_element * desc,
+ static const char fairlady_build_marker[] =
+     "fairlady AA616_P_7_A0020 1216x2640 GOP BootProgress GopFramebuffer synaptics-s3910";
+ 
++extern void fairlady_screen_stage_kva(unsigned long base, unsigned long rowbytes,
++    unsigned int width, unsigned int height, unsigned int stage, const char *label);
++
++void
++vc_fairlady_screen_stage(uint32_t stage, const char *label)
++{
++	fairlady_screen_stage_kva(vinfo.v_baseaddr, (unsigned long)vinfo.v_rowbytes,
++	    vinfo.v_width, vinfo.v_height, stage, label);
++}
++
+ void
+ vc_fairlady_boot_logo(uint32_t progress)
+ {
+@@ -2461,6 +2471,9 @@ vc_fairlady_boot_logo(uint32_t progress)
+ 	vc_blit_rect(0, 0, 0, vinfo.v_width, vinfo.v_height,
+ 	    vinfo.v_width, vinfo.v_height, 0, 0, NULL, NULL, 0);
+ 
++	/* fairlady v20 marker: proves vc_fairlady_boot_logo body was entered. */
++	vc_fairlady_screen_stage(7, "S7 LOGO_BODY");
++
+ 	/* 192x240 on the 1216x2640 AA616_P_7_A0020 panel (96x120 on small frames) */
+ 	lw = (vinfo.v_width >= 600 && vinfo.v_height >= 800) ? 192 : 96;
+ 	lh = lw * FAIRLADY_LOGO_HEIGHT / FAIRLADY_LOGO_WIDTH;
+diff --git a/osfmk/kern/startup.c b/osfmk/kern/startup.c
+index 6204a55..d9267e5 100644
+--- a/osfmk/kern/startup.c
++++ b/osfmk/kern/startup.c
+@@ -174,6 +174,9 @@ extern void minimac_policy_init(void);
+ 
+ #include <san/kasan.h>
+ 
++/* fairlady v20 ultra-early screen stage marker before PE_init_iokit. */
++extern void vc_fairlady_screen_stage(unsigned int stage, const char *label);
++
+ #include <i386/pmCPU.h>
+ static void             kernel_bootstrap_thread(void);
+ 
+@@ -800,6 +803,7 @@ kernel_bootstrap_thread(void)
+ 
+ #ifdef  IOKIT
+ 	kernel_bootstrap_log("PE_init_iokit");
++	vc_fairlady_screen_stage(5, "S5 PE_IOKIT");
+ 	PE_init_iokit();
+ #endif
+ 
+diff --git a/pexpert/arm/pe_init.c b/pexpert/arm/pe_init.c
+index 0228031..1ce639c 100644
+--- a/pexpert/arm/pe_init.c
++++ b/pexpert/arm/pe_init.c
+@@ -29,6 +29,7 @@
+ /* extern references */
+ extern void     pe_identify_machine(boot_args *bootArgs);
+ extern void     vc_fairlady_boot_logo(uint32_t progress);
++extern void     vc_fairlady_screen_stage(uint32_t stage, const char *label);
+ 
+ /* static references */
+ static void     pe_prepare_images(void);
+@@ -310,6 +311,7 @@ PE_init_iokit(void)
+ 	pe_prepare_images();
+ 
+ 	/* Fairlady milestone: Apple logo + early progress on the GOP framebuffer. */
++	vc_fairlady_screen_stage(6, "S6 LOGO_CALL");
+ 	vc_fairlady_boot_logo(18);
+ 
+ 	scale = PE_state.video.v_scale;

@@ -6,6 +6,8 @@
 参考仓 `https://github.com/942314336/hackios-redmi-k90-ultra-warsaw` commit `ba9f321ca721b544e951eaac273f760f19796a33`）。
 机器可读配方：`resources/fairlady-ios26-recipe.json`；资源清单：`resources/fairlady-userland-resources.json`（schema 2）。
 
+> **2026-12-19 状态更新（run24 后）**：xnu-12377.121.6 + annibale 源内核构建链已提交 fork（`edaa3c9` → `f192289` → `6bc3fc9` → `db9dc5b` → `9324211` → `0de1dd9` → `9d44ff5` → `5073e4c` → `e5e3d46`）。run 17 缺 nproc、run 18 stale NativeUfs 取消、run 19 资格解析错误取消、run 20 缺 `IOKit/storage` 头、run 21 缺 `TargetConditionals.h`、run 22 构建出内核但旧资格脚本把全零 `__PRELINK_*` 占位段误判、run 23 因 annibale panic 门禁适配取消，均原样归档（`gh-run-17`..`gh-run-23`）。**run 24（50478888204，head `e5e3d46`）success**：全部校验门禁未跳过，真实内核 21,120,600 B sha256 `b7e86b2977a9879d9ed454a399f2e6314e9496ed4b286932ba97dcad9ebb0165`，`kernel.json` 由二进制推导 `loadable=true / runtime_qualified=true / instruction_relocation_complete=true / device_runtime_tested=false`；payload 188,743,680 B（180 MiB）sha256 `c0c2ecaad7cf08a1ab769a568ecbb9aa76e1d7c1e3d68a3675dee6f0092117d9`，已复制为 `v19/Mu-fairlady-payload-v19.img` 并生成 `v19/run-v19.ps1` 等。苹果标代码已编译进正式内核（`PE_init_iokit` → `vc_fairlady_boot_logo(18)`，AA616_P_7_A0020 1216×2640 GOP framebuffer），但**尚未实机，不推断显示成功**；触控 `synaptics-s3910` 仅保留配置未移植驱动；UFS 写入仍待批、未执行。`v19` payload 不含 21 GiB 完整根/桌面用户态，预期只能测苹果标/早期进度，不能据此声称挂根或进入桌面。下方 §0 第 4 条及 §2 的“阻塞”描述为历史状态，最新事实以本更新、`porting.toml` 与 `v19/v19_result.txt` 为准。
+
 ## 0. 结论（先给判断）
 
 1. **目标已经切到参考报告的真实系统**：iOS 26.6.2 / 23G90 / iPhone18,3，用户态来自 annibale（kernel pin `8ef044f2`、userland pin `9d1d5bcc`），参考内核是自编 **xnu-12377.121.6（Darwin 25.6.0，arm64）**，loader 0 个 Apple kext，**不是**旧 iPadOS 17.7.11（21H461）NativePrelink 路线。`board.toml` 已移除 21H461 的 `[kernel.prelink]`/`[ipsw]` 并改为 `source_only=true`。
@@ -84,7 +86,7 @@
 ### 3.3 显示（先苹果标）与触控
 
 - 显示参数：面板 **AA616_P_7_A0020**，1216×2640，DSC（0x12，slice 608×20，10bpc/8bpp，encoders 2，lm-split 608/608），60/90/120/144/165 Hz；UEFI GOP 1216×2640×32 bpp，pitch 4864，framebuffer 12,840,960 B；历史 v11 固件文本控制台/BootProgress 已在实机显示 panic 文本（文本路径不是 UI 路径）。
-- 参考报告 P12X 1280×2772 面板参数不适用 fairlady。当前 fork 缺 `drivers/Display`、`LegacyABI.template.h`、`build-fairlady-display.py`、`libNativeLegacyDisplay.late.a` 及 AA616 RawFiles XML；只在 JSON 中记录 `GOP → XNU BootProgress / GopFramebuffer` 目标，不启用 fake `CONFIG_XNU_NATIVE_LEGACY_DISPLAY`，不声称苹果标 UI 已实现。
+- 参考报告 P12X 1280×2772 面板参数不适用 fairlady。当前 fork 缺 `drivers/Display`、`LegacyABI.template.h`、`build-fairlady-display.py`、`libNativeLegacyDisplay.late.a` 及 AA616 RawFiles XML；不启用 fake `CONFIG_XNU_NATIVE_LEGACY_DISPLAY`。2026-12-19 已加入内核侧苹果标/进度 overlay 代码（`vc_fairlady_boot_logo`、`fairlady_logo.h`、`xnu12377/patches/0001-...patch`，见 `docs/2026-12-19-apple-logo-milestone.zh.md`），但尚未实机验证，不能声称苹果标已显示。
 - 触控参数已记录到 `resources/fairlady-display-touch-config.json` 的 `ios26_desktop_requirements`：synaptics-s3910（`synaptics-tcm`）、resolution 1216×2640、SPI CS0、interrupt-parent 0x30、IRQ pin 0x9e flags 0x2008、vddi 1.8V×2 supply phandle 0x43f、attached_bus 0x74f、pinctrl 0x74a–0x74e。驱动 archive 与 SPMI/GPIO/pinctrl 运行时绑定未移植；不套用参考的 `touchscreen=2`，不添加 `fairlady-touch=1`。
 
 ## 4. 与参考报告的直接复用 / fairlady 专属待办
@@ -97,7 +99,7 @@
 - NativeUfs 三个 fairlady 板级补丁与 SMMU 测试保留（这是 fairlady 自身补丁，不是参考设备的）。
 
 **fairlady 专属待办（明确未完成）**：
-1. 在 UniXNU-fairlady 集成 `xnu-12377.121.6` 源构建与 annibale userland 集成；
+1. 在 UniXNU-fairlady 集成 `xnu-12377.121.6` 源构建与 annibale userland 集成（2026-12-19 代码已提交并触发 Actions run 50471760821，结果待归档；用户态集成仍未完成）；
 2. AA616_P_7_A0020 面板驱动（GopFramebuffer/BootProgress 接线）与 AA616 RawFiles/init sequence；
 3. synaptics-s3910 触控驱动（GeniSPI/S3910，native_owner_data_stage/fairlady_keys_stage 依赖、SPMI/GPIO/pinctrl）；
 4. fairlady GPU zap 固件与 arm64e `libannibaleair.dylib` 构建；
@@ -108,9 +110,18 @@
 ## 5. 构建与验证状态
 
 - 本地静态门禁（2026-12-19 更新后）：`python3 scripts/test-upstream.py` 6/6 PASS；`python3 tools/validate_fairlady_config.py` PASS（11 verified resources / 11 pins）；`python3 scripts/test-adt.py` 5/5 PASS；`fetch_fairlady_ipsw_assets.py --verify-only` 11/11 通过；PyYAML `xnu.yml` 解析通过；`porting.toml` TOML 解析通过。
+- 2026-12-19 晚间 xnu 源迁移：本地静态门禁仍通过；已触发 run `50471760821`（head `edaa3c9`），含 pin fetch、`tools/build-fairlady-xnu12377.sh`、真实 Mach-O qualification 与原有 Verify 门禁；构建结果待本轮日志归档后回填，未实机不推断。
 - **Actions 已触发并如实失败（未绕过门禁）**：推送到 `luuuzzzz/UniXNU-fairlady` `bringup/m0-build-chain` commit `7d191ed`，run `50467515926`（run_number 15）。Prepare 门禁、Mu-Silicium 准备、宿主工具、`./unixnu fetch` 均通过；随后 **Verify reference XNU 12377.121.6 source target (fail closed)** 步骤报：
   `BLOCKED: reference iOS 26.6.2 (23G90) requires source XNU 12377.121.6 (Darwin 25.6.0) with 0 Apple kexts, but pinned UniXNU d9460eb feeds xnu-10063.141.1. Port annibale/hakios xnu-12377.121.6 into UniXNU-fairlady first; refusing to build a 21H461/10063 kernel under the 23G90 desktop target.`
   退出码 1，原样日志已归档到 `gh-run-15/run15-log-failed.txt`（4,677 B）与 `gh-run-15/artifact/`（artifact `fairlady-xnu-15`，仅 1,194 B：`logs/actions-fetch.log`、`unixnu.lock`）；没有新 kernel.macho/payload，Build/Verify 步骤未执行，不伪造成功。
 - 因此本轮 **未生成 v19 payload/实机脚本**：没有通过源目标门禁的 iOS26 内核，生成 v19 只会重复“payload 缺 root / 挂根失败”的无效尝试。v11 固件、v17 最小 EL0 诊断基线、v18 旧 prelink 基线均保留不动；待 xnu-12377.121.6 + annibale 用户态集成落地后，再按同一 `xnu.yml` 重建并打包 v19、更新实机脚本与备份回滚方案。
 
 - **最终提交复验（run 16）**：commit `a44b7d6` 再次触发 `xnu.yml`（run `50469578938`，run_number 16）。Prepare 门禁（含 11 项资源断言）、Mu-Silicium 准备、宿主工具、`./unixnu fetch` 全部通过；再次在 **Verify reference XNU 12377.121.6 source target (fail closed)** 报同一 `BLOCKED`（pinned feed `xnu-10063.141.1`），退出码 1；失败日志原文归档 `gh-run-16/run16-log-failed.txt`（4,677 B，SHA-256 `fbfa2d22b259e318397df33f9e93fc86f99f27b6b56bb03ea2dbf2126782b467`）与 `gh-run-16/artifact/`（artifact `fairlady-xnu-16`，仅 `logs/actions-fetch.log` 1,913 B SHA-256 `0ba2bd84…cbf99e` 与 `unixnu.lock` 625 B）；没有新 kernel.macho/payload，不绕过门禁、不推断实机。
+
+## 6. 最新状态（2026-12-19 晚，run24 后静态审计）
+
+- xnu-12377.121.6 + annibale 迁移已落地并通过 Actions run `50478888204`（run24，head `e5e3d46`）全部既有门禁：kernel.macho 21,120,600 B sha256 `b7e86b2977a9879d9ed454a399f2e6314e9496ed4b286932ba97dcad9ebb0165`，`loadable/runtime_qualified/instruction_relocation_complete=true`，`device_runtime_tested=false`，`apple_prelinked_kexts=0`、`prelink_used=false`。上文“尚未构建/运行 15 blocked”为历史记录，不代表当前状态。
+- 静态审计发现原始 v19 payload 缺 `UniXNU.efi`/`DarwinBoot.efi`（新上游 payload 契约假设 loader 在 FV，而 v11 固件要求二者在 payload 卷）；已生成同内核的 **`v19/Mu-fairlady-payload-v19-v11compat.img`**（188,743,680 B，sha256 `d4ba051ee7dfc7f030ad5b9453c760715a61f42275d55f3ccf06d34de989ceef`）并更新 `v19/run-v19.ps1`。这是主机侧重打包，不是新内核构建；未实机运行。
+- 显示审计确认 v19 只有 `GOP → boot_args.Video → vinfo/video_console → vc_fairlady_boot_logo` 与 `_boot_progress_panic`，**没有链接 `drivers/BootProgress/BootProgress.c` 或 `GopFramebuffer` IOService**；具体符号/RVA 与完整根缺口见 `docs/2026-12-19-v19-static-audit.zh.md`。
+- 触控仍为静态准备：参考 `UniXNU-infiniti` 代码硬编码 infiniti 平台 MMIO/GPIO/SPMI 地址，缺 `SpmiV8.h`/`OriginalHidDeviceABI.h` 与 owner-data/keys 栈；移植阶段和门禁见 `docs/2026-12-19-touch-port-plan.zh.md`。
+- 2026-12-19 实机与后续：v19 仅执行一次 RAM-only 诊断，照片只见 DarwinBoot handoff（video 0xFC300000/1216x2640/row 4864/32bpp）与旧 UniXNU 残帧，无 XNU 苹果标/进度/panic；设备回 Flyme 12.7 后只读 live 采集可读 `userdata->/dev/block/sda15` 与 `df`（477,027,372 KiB total / 271,613,828 used / 205,282,472 avail），但 uid 2000 无 root 导致 GPT/blockdev/sysfs 被拒（`gpt_entries=0`），未取得真实 LBA/UUID；`board.toml [userdata]` 已删除 sheng 占位并标 `unresolved-live-gpt-permission-denied`。v20 已加超早期 XNU framebuffer marker 代码/补丁/门禁（未构建未实机），详见 `docs/2026-12-19-v20-early-screen-static-audit.zh.md`；仍未写内置存储、未改厂商 PE32。恢复包核验与备份/回滚清单见 `docs/2026-12-19-ufs-dual-boot-plan.zh.md` §4–§8。
