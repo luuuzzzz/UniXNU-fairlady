@@ -18,10 +18,11 @@
 "description" = "OnePlus 15T (fairlady) PLZ110: UniXNU bring-up"
 "kit" = "fairlady"
 "soc_source" = "sm8850"
-# TODO(fairlady): no phone port in this tree runs an iPadOS image yet; the public
-# profiles are ipados-*. Left at the mature tablet profile so the key resolves - swap it
-# for the iOS profile that matches the IPSW actually being installed.
-"os_profile" = "ipados-27.0.1-24A446"
+# The matched source/kernelcache pair used for v18 prelink is iPadOS 17.7.11
+# (21H461, iPad7,1 / j120ap): same Darwin 23 XNU 10063 line as sheng and the
+# infiniti fairlady reference. This key is descriptive in the pinned CLI; the
+# machine-readable source is [ipsw] below.
+"os_profile" = "ipados-17.7.11-21H461"
 
 ["userdata"]
 # TODO(fairlady): the userdata window comes from the device's partition table
@@ -33,18 +34,75 @@
 
 ["kernel"]
 "defconfig" = "fairlady_defconfig"
-# Early bring-up publishes the source XNU executable as kernel/kernel.macho and skips
-# the kernelcache prelink (fairlady has no [kernel.prelink]). source_only builds no
-# prelinked Apple drivers/root filesystem, so HFS+/APFS are absent; fairlady_defconfig
-# enables CONFIG_XNU_SOURCE_MOCKFS=y and the in-tree mockfs archive builder below as the
-# minimal diagnostic root filesystem (signed own Mach-O or N4KROOT fixture on md0).
-# Production iOS root still requires a prelinked APFS kernelcache + userdata later.
-# Without this key `./unixnu build kernel payload` calls kernel.prelink() at the end
-# and stops with "board.toml has no [kernel.prelink]".
-"source_only" = true
-"archives" = ["build-corecrypto-14.py", "build-corecrypto-14.py --namespace", "build-libpthread-kernel.py", "build-arm-platform.py", "build-mockfs-fixture.py"]
+# v18 full-config route: build XNU with Apple's prelinked kexts and the original
+# 21H461 kernelcache. No mockfs / static exit(22) fixture is part of this config.
+# source_only must stay false so `./unixnu build kernel` invokes kernel.prelink().
+"source_only" = false
+"archives" = ["build-corecrypto-14.py", "build-corecrypto-14.py --namespace", "build-libpthread-kernel.py", "build-arm-platform.py"]
 "config_fragments" = ["arch:configs/common.config"]
 "patch_series" = ["arch:patches/xnu/series", "soc:patches/xnu/series", "device:patches/xnu/series"]
+
+# Original Apple image supplying the prelinked kernelcache and, later, the OS /
+# SystemOS / trustcache members. Identity was checked against the live
+# BuildManifest.plist on 2026-12-19 (21H461 iPad7,1 Erase identity). The extracted
+# KernelCache pin lives in [kernel.prelink].kernelcache_sha256; the other members
+# have no extracted SHA-256 pin until their bytes are actually downloaded and
+# hashed (manifest digests are SHA-384, not SHA-256, and are recorded only as
+# references in resources/fairlady-userland-resources.json).
+["ipsw"]
+"url" = "https://updates.cdn-apple.com/2025SpringFCS/fullrestores/122-77166/DCA6CFE8-90E9-4B92-880D-3DE171798E40/iPad_Pro_HFR_17.7.11_21H461_Restore.ipsw"
+"product" = "iPad7,1"
+"version" = "17.7.11"
+"build" = "21H461"
+"device_class" = "j120ap"
+"chip_id" = 32785
+"board_id" = 12
+"fetch" = ["KernelCache"]
+
+# Prelink roots and early_security_init are the qualified sheng iPadOS 17.7.11
+# (21H461, iPad7,1) values. The decompressed 21H461 arm64 kernelcache was
+# independently decoded on 2026-12-19 and its SHA-256 matches this pin exactly.
+# HFS+ (com.apple.filesystems.hfs.kext) exists in the kernelcache but is not in
+# the qualified root list; add it only after a userspace/rootfs test needs it.
+["kernel"."prelink"]
+"tool" = "kits/NativePrelink/emit_prelink.py"
+"kernel" = "build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.unstripped.noctf"
+"kernelcache_sha256" = "f18b4df865405f2a287b84977d7aca745e056d656d9fc9df1662970ce2969de7"
+"slide" = "-0x1000000"
+"early_security_init" = "com.apple.driver.AppleMobileFileIntegrity=0xfffffff005ab4ae0"
+"roots" = [
+  "com.apple.AppleFSCompression.AppleFSCompressionTypeZlib",
+  "com.apple.driver.AppleARMPlatform",
+  "com.apple.driver.AppleARMWatchdogTimer",
+  "com.apple.driver.AppleAudioClockLibs",
+  "com.apple.driver.AppleEffaceableStorage",
+  "com.apple.driver.AppleIISController",
+  "com.apple.driver.AppleM2ScalerCSCDriver",
+  "com.apple.driver.AppleMobileFileIntegrity",
+  "com.apple.driver.ApplePMGR",
+  "com.apple.driver.IODARTFamily",
+  "com.apple.filesystems.apfs",
+  "com.apple.iokit.CoreAnalyticsFamily",
+  "com.apple.iokit.IOAVFamily",
+  "com.apple.iokit.IOAudio2Family",
+  "com.apple.iokit.IOCECFamily",
+  "com.apple.iokit.IOCryptoAcceleratorFamily",
+  "com.apple.iokit.IOGPUFamily",
+  "com.apple.iokit.IOHDCPFamily",
+  "com.apple.iokit.IOMobileGraphicsFamily",
+  "com.apple.iokit.IOReportFamily",
+  "com.apple.iokit.IOSlowAdaptiveClockingFamily",
+  "com.apple.iokit.IOStorageFamily",
+  "com.apple.iokit.IOSurface",
+  "com.apple.kec.Libm",
+  "com.apple.kec.corecrypto",
+  "com.apple.kext.AppleMatch",
+  "com.apple.kext.CoreTrust",
+  "com.apple.security.AppleImage4",
+  "com.apple.security.sandbox",
+  "com.apple.iokit.IOHIDFamily",
+  "com.apple.iokit.IOHIDEventDriver",
+]
 
 ["firmware"]
 "config" = "fairlady"

@@ -71,11 +71,17 @@ jobs:
           defconfig = Path('configs/fairlady_defconfig').read_text(encoding='utf-8')
           board = tomllib.loads(Path('board.toml').read_text(encoding='utf-8'))
           archives = board['kernel'].get('archives', [])
-          assert 'CONFIG_XNU_SOURCE_MOCKFS=y' in defconfig.splitlines(), \
-              'source-only root filesystem requires CONFIG_XNU_SOURCE_MOCKFS=y'
-          assert 'build-mockfs-fixture.py' in archives, \
-              'board.toml [kernel].archives lacks build-mockfs-fixture.py'
-          print('rootfs: source-only mockfs config and archive builder present')
+          assert board['kernel'].get('source_only') is False, 'v18 requires source_only=false'
+          assert board['kernel'].get('prelink'), 'board.toml [kernel.prelink] is required'
+          assert board['ipsw']['build'] == '21H461' and board['ipsw']['version'] == '17.7.11'
+          assert 'CONFIG_XNU_CRYPTO_BOOTSTRAP="prelinked"' in defconfig.splitlines(), \
+              'full prelink config requires CONFIG_XNU_CRYPTO_BOOTSTRAP="prelinked"'
+          assert 'CONFIG_XNU_NATIVE_UFS=y' in defconfig.splitlines()
+          assert 'CONFIG_XNU_TRUST_CACHE_RUNTIME=y' in defconfig.splitlines()
+          assert 'CONFIG_XNU_SOURCE_MOCKFS=y' not in defconfig.splitlines()
+          assert 'build-arm-platform.py' in archives, 'NativeUfs archive builder missing'
+          assert 'build-mockfs-fixture.py' not in archives, 'mockfs probe archive must be removed'
+          print('v18: full prelinked config, NativeUfs archive and IPSW pins present')
           PY
           TREE=$(./unixnu --prepare)
           echo "UNIXNU_TREE=$TREE" >> "$GITHUB_ENV"
@@ -141,97 +147,54 @@ jobs:
         run: |
           ./unixnu build kernel payload -j 3 2>&1 | tee out/fairlady/logs/actions-build.log
 
-      - name: Verify source-only AMFI guard and v17 return trace
+      - name: Verify full prelink configuration, NativeUfs patches and userland resources
         run: |
           python3 - <<'PY'
-          import os
+          import hashlib, json, os, struct, tomllib
           from pathlib import Path
           tree = Path(os.environ['UNIXNU_TREE'])
+          board = tomllib.loads(Path('board.toml').read_text(encoding='utf-8'))
+          manifest = json.loads(Path('resources/fairlady-userland-resources.json').read_text(encoding='utf-8'))
+          # NativeUfs board patches must be present in the prepared tree and linked source.
+          ufs = (tree / 'drivers/NativeUfs/NativeUfs.cpp').read_text(encoding='utf-8')
+          smmu = (tree / 'drivers/NativeUfs/SmmuTakeover.h').read_text(encoding='utf-8')
+          assert 'powerOnUfsController' in ufs and 'uicHibern8Exit' in ufs, 'NativeUfs power-on/hibernate patches missing'
+          assert 'DME_HIBERNATE_EXIT' in ufs and '0xd0000' not in ufs, 'NativeUfs SMMU/power-on patch missing'
+          assert '0x100000' in smmu and '0xd0000' not in smmu, 'SMMU window is not 1 MiB'
           patch = tree / 'patches/xnu/zzzzzz-fairlady-amfi-null-guard.patch'
-          assert patch.is_file(), f'missing AMFI guard patch: {patch}'
-          patch_text = patch.read_text(encoding='utf-8')
-          assert 'if (amfi == NULL)' in patch_text, 'AMFI guard patch lacks amfi NULL check'
-          marker = 'CODE SIGNING: AMFI bridge absent, skipping entitlement acceleration'
-          assert marker in patch_text, 'AMFI guard patch lacks diagnostic marker'
-          trace = tree / 'patches/xnu/zzzzzzz-fairlady-userland-return-trace.patch'
-          assert trace.is_file(), f'missing v17 userland-return trace patch: {trace}'
-          trace_text = trace.read_text(encoding='utf-8')
-          for needle in ('v17 load_init_program returned', 'v17 ast_taken_user return_to_user',
-                         'v17 ast_taken_user bsd_ast returned', 'v17 thread_exception_return enter'):
-              assert needle in trace_text, f'v17 trace patch lacks marker: {needle}'
-          script = (tree / 'scripts/build-xnu-4k-baseline.sh').read_text(encoding='utf-8')
-          assert script.index('zzzzzzz-fairlady-userland-return-trace.patch') < script.index('zzzzzz-fairlady-amfi-null-guard.patch'), \
-              'v17 trace patch must be reversed before AMFI guard in LATE_PATCH'
+          assert patch.is_file() and 'if (amfi == NULL)' in patch.read_text(encoding='utf-8')
+          # Userland manifest identity and kernelcache pin must agree with board.toml.
+          assert manifest['ipsw']['url'] == board['ipsw']['url']
+          assert (manifest['ipsw']['version'], manifest['ipsw']['build']) == (board['ipsw']['version'], board['ipsw']['build'])
+          assert manifest['ipsw']['product'] == board['ipsw']['product']
+          assert manifest['ipsw']['device_class'] == board['ipsw']['device_class']
+          by_component = {item['component']: item for item in manifest['resources']}
+          assert by_component['KernelCache']['decompressed_sha256'] == board['kernel']['prelink']['kernelcache_sha256']
+          for item in manifest['resources']:
+              if 'manifest_digest_sha384' in item:
+                  assert len(item['manifest_digest_sha384']) == 96, f'{item["component"]} manifest digest is not SHA-384 hex'
+              if item['component'] != 'KernelCache':
+                  assert item.get('extracted_sha256') is None or len(item['extracted_sha256']) == 64
+          assert 'sha256' not in board['ipsw'], 'do not put SHA-384 manifest digests in [ipsw.sha256] extracted-file pins'
+          # The prelinked kernel must be a thin arm64 Mach-O carrying APFS and AMFI.
           kernel = Path('out/fairlady/kernel/kernel.macho').read_bytes()
-          assert marker.encode() in kernel, 'kernel.macho lacks source-only AMFI guard marker'
-          for needle in ('v17 load_init_program returned', 'v17 ast_taken_user return_to_user',
-                         'v17 thread_exception_return enter', 'v17 proc_exit observed',
-                         'v17 EL0 breakpoint (BRK)'):
-              assert needle.encode() in kernel, f'kernel.macho lacks v17 marker: {needle}'
-          print('amfi: source-only NULL guard and v17 userland-return/exit markers present in patch and kernel')
+          assert kernel[:4] == b'\xcf\xfa\xed\xfe', 'prelinked kernel is not a thin 64-bit Mach-O'
+          cputype = struct.unpack_from('<I', kernel, 4)[0]
+          assert cputype == 0x0100000c, f'prelinked kernel cputype {cputype:#x} != arm64'
+          assert len(kernel) > 32 * 1024 * 1024, f'prelinked kernel unexpectedly small: {len(kernel)} bytes'
+          for needle in (b'com.apple.filesystems.apfs', b'com.apple.driver.AppleMobileFileIntegrity',
+                         b'com.apple.filesystems.hfs.kext'):
+              assert needle in kernel, f'prelinked kernel lacks {needle.decode()}'
+          assert b'hibernate exit' in kernel and b'controller map' in kernel, 'NativeUfs source markers missing from kernel'
+          prelink_log = Path('out/fairlady/logs/prelink.log')
+          assert prelink_log.is_file(), 'prelink.log missing'
+          print(f'v18 prelink: kernel={len(kernel)} bytes cputype={cputype:#x}, APFS/AMFI/HFS+ and NativeUfs markers present; userland manifest pins agree')
           PY
 
       - name: Check the native panic argument path
         run: |
           python3 drivers/BootProgress/Test/panic-entry.py out/fairlady/tree/.cache/xnu-work \
             --font "$UNIXNU_TREE/drivers/DarwinBoot/DarwinBootPkg/Driver"
-
-      - name: Build the signed v17 raw-exit22 mockfs root fixture
-        run: |
-          python3 tools/build-fairlady-observable-fixture.py \
-            --output "$PWD/out/fairlady/mockfs-fixture"
-          ls -l out/fairlady/mockfs-fixture
-
-      - name: Verify v17 raw-exit22 mockfs fixture
-        run: |
-          python3 - <<'PY'
-          import hashlib, json, struct
-          from pathlib import Path
-          fixture = Path('out/fairlady/mockfs-fixture')
-          image = (fixture / 'launchd.macho').read_bytes()
-          assert b'V17-EL0-EXIT-22\n' in image, 'fixture lacks V17-EL0-EXIT-22 marker'
-          assert b'/dev/console' not in image, 'v17 fixture must not reference /dev/console'
-          meta = json.loads((fixture / 'trustcache.json').read_text())
-          fixture_meta = json.loads((fixture / 'fixture.json').read_text())
-          digest = hashlib.sha256(image).hexdigest()
-          assert meta['process_sha256'] == digest == fixture_meta['process_sha256'], 'trustcache process hash mismatch'
-          assert meta['observable_marker'] == 'V17-EL0-EXIT-22', 'trustcache.json lacks v17 marker'
-          assert meta['expected_exit_status'] == 22, 'trustcache.json lacks exit status 22'
-          bundle = (fixture / 'trustcache.bundle').read_bytes()
-          assert hashlib.sha256(bundle).hexdigest() == meta['bundle_sha256'], 'bundle hash mismatch'
-          count, start = struct.unpack_from('<II', bundle, 0)
-          assert count == 1 and start == 8, f'unexpected trustcache header {count}/{start}'
-          version, _uuid, entries = struct.unpack_from('<I16sI', bundle, start)
-          assert (version, entries) == (2, 1), 'trustcache module must be version 2 with one entry'
-          assert bundle[start + 24:start + 44].hex() == meta['cdhash'], 'trustcache cdhash mismatch'
-          addresses = json.loads((fixture / 'addresses.json').read_text())
-          magic, _cpu, _sub, _type, ncmds = struct.unpack_from('<IiiII', image, 0)
-          assert magic == 0xfeedfacf
-          off = 32
-          pc = None
-          text_file_off = None
-          text_vmaddr = None
-          for _ in range(ncmds):
-              cmd, size = struct.unpack_from('<II', image, off)
-              if cmd == 0x5:
-                  pc = struct.unpack_from('<34Q', image, off + 16)[32]
-              elif cmd == 0x19:  # LC_SEGMENT_64
-                  segname = image[off + 8:off + 24].split(b'\0', 1)[0]
-                  vmaddr, vmsize, fileoff, filesize = struct.unpack_from('<QQQQ', image, off + 24)
-                  if segname == b'__TEXT':
-                      text_vmaddr, text_file_off = vmaddr, fileoff
-              off += size
-          assert pc == addresses['_start'], f'entry {pc:#x} != _start {addresses["_start"]:#x}'
-          assert text_file_off is not None and pc >= text_vmaddr, 'cannot map entry to __TEXT file offset'
-          entry_bytes = image[text_file_off + (pc - text_vmaddr):text_file_off + (pc - text_vmaddr) + 16]
-          expected_entry = bytes.fromhex('c00280d2300080d2011000d4e00220d4')
-          assert entry_bytes == expected_entry, f'entry is not raw exit(22)/brk #0x17: {entry_bytes.hex()}'
-          assert fixture_meta['marker'] == 'V17-EL0-EXIT-22' and fixture_meta['expected_exit_status'] == 22
-          assert fixture_meta['kind'] == 'v17-raw-exit22-mockfs-el0-fixture'
-          assert fixture_meta['libc_dependencies'] is False and fixture_meta['console_dependencies'] is False
-          assert fixture_meta['entry_point'] == hex(pc)
-          print(f'v17 fixture: raw exit(22) entry {pc:#x} bytes {entry_bytes.hex()}, cdhash {meta["cdhash"]}')
-          PY
 
       - name: Upload the kernel, payload and logs
         if: always()
@@ -242,7 +205,6 @@ jobs:
             device/out/fairlady/kernel/**
             device/out/fairlady/payload/**
             device/out/fairlady/logs/**
-            device/out/fairlady/mockfs-fixture/**
             device/out/fairlady/unixnu.lock
           if-no-files-found: warn
           retention-days: 7

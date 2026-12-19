@@ -43,51 +43,54 @@ class UpstreamTest(unittest.TestCase):
             self.assertEqual(list((device / '.cache').iterdir()), [prepared])
             self.assertEqual((source / 'input').read_text(), 'upstream\n')
 
-    def test_board_enables_upstream_archive_builders(self):
+    def test_board_declares_full_prelink_configuration(self):
         defconfig = (DEVICE / 'configs/fairlady_defconfig').read_text()
         board = (DEVICE / 'board.toml').read_text()
         self.assertIn('CONFIG_XNU_BUILD_ARCHIVES=y', defconfig)
-        # Source-only fairlady has no prelinked Apple HFS+/APFS kexts; mockfs is the
-        # in-tree vfs_mountroot-capable diagnostic filesystem and needs its archive builder.
-        for option in ('CONFIG_XNU_SOURCE_MOCKFS=y', 'CONFIG_XNU_ARMCPU=y', 'CONFIG_XNU_SOURCE_PTHREAD=y'):
+        self.assertIn('CONFIG_XNU_CRYPTO_BOOTSTRAP="prelinked"', defconfig)
+        self.assertIn('CONFIG_XNU_NATIVE_UFS=y', defconfig)
+        self.assertIn('CONFIG_XNU_TRUST_CACHE_RUNTIME=y', defconfig)
+        self.assertNotIn('CONFIG_XNU_SOURCE_MOCKFS=y', defconfig)
+        for option in ('CONFIG_XNU_SOURCE_CORECRYPTO14=y', 'CONFIG_XNU_SOURCE_PTHREAD=y',
+                       'CONFIG_XNU_ARM_DT_PLATFORM=y', 'CONFIG_XNU_ARMCPU=y'):
             self.assertIn(option, defconfig)
-        self.assertIn('"build-mockfs-fixture.py"', board)
+        self.assertIn('"source_only" = false', board)
+        self.assertIn('["kernel"."prelink"]', board)
+        self.assertIn('kits/NativePrelink/emit_prelink.py', board)
+        self.assertIn('f18b4df865405f2a287b84977d7aca745e056d656d9fc9df1662970ce2969de7', board)
+        self.assertIn('com.apple.driver.AppleMobileFileIntegrity=0xfffffff005ab4ae0', board)
+        self.assertIn('com.apple.filesystems.apfs', board)
+        self.assertIn('"build-arm-platform.py"', board)
+        self.assertNotIn('build-mockfs-fixture.py', board)
+        self.assertNotIn('CONFIG_XNU_SOURCE_MOCKFS', defconfig)
 
-    def test_source_only_amfi_guard_is_bundled(self):
+    def test_amfi_null_guard_is_bundled(self):
         bundle = (DEVICE / 'patches/unixnu-source-kernel.patch').read_text(encoding='utf-8')
         self.assertIn('patches/xnu/zzzzzz-fairlady-amfi-null-guard.patch', bundle)
         self.assertIn('if (amfi == NULL) {', bundle)
         self.assertIn('CODE SIGNING: AMFI bridge absent, skipping entitlement acceleration', bundle)
 
-    def test_v17_raw_exit22_fixture_trace_and_trustcache_contract(self):
-        source = (DEVICE / 'tools/fairlady-userland-probe.S').read_text(encoding='utf-8')
-        builder = (DEVICE / 'tools/build-fairlady-observable-fixture.py').read_text(encoding='utf-8')
-        workflow = (DEVICE / '.github/workflows/xnu.yml').read_text(encoding='utf-8')
-        payload = (DEVICE / 'tools/build-fairlady-payload.py').read_text(encoding='utf-8')
-        boot_progress = (DEVICE / 'drivers/BootProgress/BootProgress.c').read_text(encoding='utf-8')
+    def test_native_ufs_board_patches_are_bundled(self):
         bundle = (DEVICE / 'patches/unixnu-source-kernel.patch').read_text(encoding='utf-8')
-        # v17 entry performs exit(22) directly, with no libc/write/open/console dependency.
-        for needle in ('V17-EL0-EXIT-22', 'mov x0, #22', 'mov x16, #1', 'svc #0x80', 'brk #0x17'):
-            self.assertIn(needle, source)
-        for forbidden in ('/dev/console', 'mov x16, #4', 'mov x16, #5'):
-            self.assertNotIn(forbidden, source)
-        self.assertIn('V17-EL0-EXIT-22', builder)
-        self.assertIn('v17-raw-exit22-mockfs-el0-fixture', builder)
-        self.assertIn('trustcache.bundle', builder)
-        self.assertIn('trustcache.json', builder)
-        self.assertIn('build-fairlady-observable-fixture.py', workflow)
-        self.assertIn('Verify v17 raw-exit22 mockfs fixture', workflow)
-        self.assertIn('c00280d2300080d2011000d4e00220d4', workflow)
-        self.assertIn('--trust-cache', payload)
-        self.assertIn('TrustCache', payload)
-        # Kernel markers from the trace patch and BootProgress console hooks.
-        for needle in ('zzzzzzz-fairlady-userland-return-trace.patch',
-                       'v17 load_init_program returned', 'v17 ast_taken_user return_to_user',
-                       'v17 ast_taken_user bsd_ast returned', 'v17 thread_exception_return enter'):
+        for needle in ('powerOnUfsController', 'uicHibern8Exit', 'DME_HIBERNATE_EXIT', '0x100000'):
             self.assertIn(needle, bundle)
-        self.assertIn('zzzzzzz-fairlady-userland-return-trace.patch" "$ROOT/patches/xnu/zzzzzz-fairlady-amfi-null-guard.patch', bundle)
-        for needle in ('v17 proc_exit observed', 'v17 EL0 breakpoint (BRK)', 'v17 EL0 abort'):
-            self.assertIn(needle, boot_progress)
+        # The 1 MiB SMMU window must reach the shared header and its host test too.
+        smmu_section = bundle[bundle.index('diff --git a/drivers/NativeUfs/SmmuTakeover.h'):]
+        self.assertIn('+      (p.pages + banks) * 4096 > 0x100000', smmu_section)
+        test_section = bundle[bundle.index('diff --git a/drivers/NativeUfs/tests/SmmuTakeover.cpp'):]
+        self.assertIn('std::array<uint32_t,0x100000/4> r{}', test_section)
+
+    def test_v18_full_config_workflow_and_userland_manifest(self):
+        workflow = (DEVICE / '.github/workflows/xnu.yml').read_text(encoding='utf-8')
+        manifest = (DEVICE / 'resources/fairlady-userland-resources.json').read_text(encoding='utf-8')
+        self.assertIn('Verify full prelink configuration, NativeUfs patches and userland resources', workflow)
+        self.assertIn('resources/fairlady-userland-resources.json', workflow)
+        # The old v17 probe steps must be gone from the full-config job.
+        self.assertNotIn('Verify v17 raw-exit22 mockfs fixture', workflow)
+        self.assertNotIn('Build the signed v17 raw-exit22 mockfs root fixture', workflow)
+        for needle in ('KernelCache', '21H461', 'f18b4df865405f2a287b84977d7aca745e056d656d9fc9df1662970ce2969de7',
+                       '044-76040-038.dmg', '044-76034-038.dmg', 'AMFI', 'trustcache'):
+            self.assertIn(needle, manifest)
 
 
 if __name__ == '__main__':

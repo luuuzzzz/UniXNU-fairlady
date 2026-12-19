@@ -1,19 +1,19 @@
-# Source XNU configuration for OnePlus 15T (fairlady) early bring-up
+# OnePlus 15T (fairlady / SM8850) v18 full prelinked configuration.
+# Derived from the qualified sheng/21H461 prelink configuration and the fairlady
+# regression config; no source-only mockfs fixture or static exit(22) probe.
 CONFIG_XNU_BUILD_ARCHIVES=y
 CONFIG_XNU_SOURCE_CORECRYPTO14=y
 CONFIG_XNU_SOURCE_PTHREAD=y
-# Source-only XNU has no prelinked Apple root filesystem drivers; build the in-tree
-# mockfs executable-root filesystem (requires ARMCPU + PTHREAD + archive builder below)
-# so a source-only kernel can pass vfs_mountroot with md0 during early diagnostics.
-CONFIG_XNU_SOURCE_MOCKFS=y
-# Source-only builds also omit the prelinked AppleMobileFileIntegrity kext;
-# the fairlady AMFI NULL guard patch keeps signed mockfs fixtures executable
-# without an OSEntitlements bridge (diagnostic only, never a formal kernel).
 CONFIG_XNU_ARM_DT_PLATFORM=y
 CONFIG_XNU_ARMCPU=y
 CONFIG_XNU_NATIVE_ARCH_TIMER=y
+CONFIG_XNU_NATIVE_PAN=y
+CONFIG_XNU_NATIVE_CS_HASH_CACHE=y
 CONFIG_XNU_DT_PANIC_REGION=y
-CONFIG_XNU_CRYPTO_BOOTSTRAP="source"
+# Bind the source-built XNU against the original Apple kernelcache so APFS,
+# AMFI and the other qualified Apple kexts are present in the linked kernel.
+CONFIG_XNU_CRYPTO_BOOTSTRAP="prelinked"
+CONFIG_XNU_TRUST_CACHE_RUNTIME=y
 # CONFIG_XNU_ARMVIRT_PLATFORM is not set
 CONFIG_XNU_NATIVE_UFS=y
 # CONFIG_XNU_NATIVE_AES is not set
