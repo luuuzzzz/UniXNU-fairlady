@@ -75,3 +75,9 @@
 - v37 写盘与整根回读校验仍有效（root SHA-256 `3e3712a29478b111a36500d7c019e186a5b267626140a577fa44c80468b921ee`）；v37 RAM-only 失败照片（`S6.04 IOFINDBSD_WAIT_TIMEOUT / FAILED TO MOUNT ROOT DEVICE`）保持不变，根因由 v38 接线针对修复，但**尚未实机证明挂根**。
 - 保留 v31 已确认结论：v31 曾到 `S6.20 PRE_LOAD_INIT_PROGRAM`，随后 AppOS 缺 `/sbin/launchd` 报 errno 2；XNU 缺 DWC3/eUSB2 USB 驱动列为后续外设待办，不阻塞 launchd。
 - **下一步（待用户确认实机）**：先强重启回 Flyme 12.7 并只读确认 ADB/fastboot 在线；仅做 RAM-only 启动 v11 `Mu-fairlady.img` + v38 payload（`fastboot boot` → `fairlady-uefi` → `stage` → `oem ramdisk`），保存主机 fastboot 日志并拍清完整屏幕摘要（特别关注 NativeUfsRoot 是否匹配、`policy`/`owner signature` 阶段诊断、是否越过 S6.04 到挂根/S6.20/launchd）；首轮可能暴露 fairlady GCC UFS GDSCR/时钟分支偏移或 DWC3/eUSB2 外设缺口，均按屏幕诊断停点记录，不把静态资质当作实机成功。任何新的设备写盘仍需另行批准；若下次运行 GptMaint，必须拍到返回前完整屏幕摘要并保存主机 fastboot 日志。
+## 5. 双端同步校验
+
+- **同步包**：`v38/v38_docs_sync_20261221.tar.gz`，421,175 B，SHA-256 `a11477a2eaf5ef87781906ba7fe542f046b22d086faeddbb4483bbacedde9e20`；CDN `https://aka.doubaocdn.com/s/2sHMUi2eEr`。
+- **包内 14 个成员**：`docs/2026-12-21-v38-nativeufsroot-verifiedroot-build.zh.md`、`board.toml`、`porting.toml`、`tools/verify-v38-final-payload.py`、`v38/verified-root/{verification.json,owner-public.pem,trusted-key.bin}`、`v38/kernel/kernel.json`、`v38/payload-v38.json`、`v38/ci-staging-payload-54.json`、`v38/payload-root/EFI/UniXNU/unixnu.toml`、`gh-run-53-failed/run.json`、`gh-run-54-failed/run.json`、`gh-run-55/run.json`。
+- **VM 端校验**：解包到 `/tmp/v38-sync-check` 后 14/14 成员 SHA-256 与仓库一致，mismatches=0；`validate_fairlady_config.py` rc=0，`test-adt.py` 6 tests OK，`py_compile` OK，`porting.toml` tomllib 解析 OK。
+- **Windows 端状态（如实记录）**：已切换 LULUZ 环境核验，但该环境当前没有可用 PowerShell / computer_use 工具，无法自动下载解包到 `C:\Users\Administrator\WorkBuddy\2026-11-14-09-50-03\unixnu-fairlady`；Windows 端解包与二次哈希比对**尚未执行**，需用户手工下载 CDN 同步包解压或待在 Windows 主机执行。最终 180 MiB payload 与内核镜像仅保存在 VM 仓库（`.gitignore` 的 `*.img`/`*.macho`），未随文档同步包上传；Windows 实机前需另行传输并核对 SHA-256（payload `9f0df4dd...2835`、kernel `8d3d9227...4af9`）。
