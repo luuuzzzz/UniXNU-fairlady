@@ -16,6 +16,7 @@ import os
 import struct
 import sys
 import tomllib
+import uuid
 import zlib
 from pathlib import Path
 
@@ -78,6 +79,23 @@ def find_board():
         if candidate.is_file():
             return candidate
     return None
+
+
+def root_matching_property(volume_uuid):
+    """Return the XML property XNU's root-matching matcher expects.
+
+    Contract (upstream scripts/qemu-entry/make-dt.py and docs/concepts/userdata.md):
+    a NUL-terminated XML property-list fragment matching an IOMedia whose UUID
+    equals the OS volume UUID (uppercase canonical form, not the container UUID).
+    """
+    try:
+        canonical = str(uuid.UUID(str(volume_uuid))).upper()
+    except (ValueError, AttributeError) as error:
+        raise ValueError(f'root_match_uuid: not a UUID: {volume_uuid!r}') from error
+    xml = ('<dict><key>IOProviderClass</key><string>IOMedia</string>'
+           '<key>IOPropertyMatch</key><dict><key>UUID</key><string>'
+           + canonical + '</string></dict></dict>\0')
+    return xml.encode()
 
 
 def u32_property(name, value):
@@ -145,7 +163,12 @@ def make_tree(memory_size, random_seed, ramdisk=False, packed_ramdisk=False, tru
             raise ValueError(f'chosen.u32 {name!r} collides with a property the template already emits')
         chosen_props.append((name, u32_property(f'chosen.{name}', chosen_u32[name])))
     if root_match_uuid:
-        chosen_props.append(('root-matching', root_match_uuid.encode() + b'\0'))
+        # v34: upstream root matching expects an XML plist fragment with the
+        # uppercase volume UUID, not raw UUID bytes. Keep this fail-closed.
+        root_matching = root_matching_property(root_match_uuid)
+        if len(root_matching) > 4096:
+            raise ValueError('root-matching property is unexpectedly large')
+        chosen_props.append(('root-matching', root_matching))
 
     defaults_props = [('sleep-disabled', struct.pack('<I', 1))]
     for name in sorted(defaults_u32 or {}):

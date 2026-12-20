@@ -128,5 +128,28 @@ class AdtTest(unittest.TestCase):
         self.assertEqual(trust['/device-tree/chosen/memory-map']['TrustCache'], bytes(16))
 
 
+    def test_root_matching_xml_uppercase(self):
+        uuid = '8b502f54-95fa-40d0-b5cc-2cefa737dfd0'
+        nodes = decode(adt.make_tree(0x10000000, bytes(64),
+                                     root_match_uuid=uuid,
+                                     trust_cache=True))
+        raw = nodes['/device-tree/chosen']['root-matching']
+        self.assertTrue(raw.endswith(b'\0'))
+        text = raw[:-1].decode('ascii')
+        self.assertEqual(
+            text,
+            '<dict><key>IOProviderClass</key><string>IOMedia</string>'
+            '<key>IOPropertyMatch</key><dict><key>UUID</key><string>'
+            '8B502F54-95FA-40D0-B5CC-2CEFA737DFD0</string></dict></dict>')
+        self.assertIn(b'8B502F54-95FA-40D0-B5CC-2CEFA737DFD0', raw)
+        self.assertNotIn(uuid.upper().lower(), text)
+        # lowercase input must still emit uppercase canonical form
+        nodes2 = decode(adt.make_tree(0x10000000, bytes(64),
+                                      root_match_uuid=uuid.lower()))
+        self.assertEqual(nodes2['/device-tree/chosen']['root-matching'], raw)
+        for bad in ('not-a-uuid', 'xyz', '8b502f54-95fa-40d0-b5cc-2cefa737dfd0-extra'):
+            with self.assertRaises(ValueError):
+                adt.make_tree(0x10000000, bytes(64), root_match_uuid=bad)
+
 if __name__ == '__main__':
     unittest.main()

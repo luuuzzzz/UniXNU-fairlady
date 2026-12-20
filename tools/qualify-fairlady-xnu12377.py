@@ -73,6 +73,7 @@ def inspect(data: bytes):
             bad_commands.append(f"segment {s['name']} filesize > vmsize")
 
     undef = 0; defined = 0; sym_count = 0
+    symbol_values = {}
     if symtab:
         symoff, nsyms, stroff, strsize = symtab
         if symoff + nsyms * 16 > len(data) or stroff + strsize > len(data):
@@ -83,11 +84,23 @@ def inspect(data: bytes):
                 n_strx, n_type, n_sect, n_desc, n_value = struct.unpack_from('<IBBHQ', data, symoff + i * 16)
                 if n_type & 0xe0:
                     continue  # debug STAB entry, not a linkage symbol
+                is_defined = True
                 if (n_type & 0x0e) == 0 and n_strx != 0:  # N_UNDF
-                    if n_value == 0: undef += 1
-                    else: defined += 1
+                    if n_value == 0:
+                        undef += 1
+                        is_defined = False
+                    else:
+                        defined += 1
                 else:
                     defined += 1
+                if is_defined and n_strx and n_strx < strsize:
+                    start = stroff + n_strx
+                    end = data.find(b'\0', start, stroff + strsize)
+                    if end < 0:
+                        end = stroff + strsize
+                    name = data[start:end].decode('ascii', 'replace')
+                    if name:
+                        symbol_values[name] = (n_value, n_sect, n_type)
     else:
         bad_commands.append('no LC_SYMTAB')
 
@@ -121,10 +134,115 @@ def inspect(data: bytes):
     if not has_entry: bad_commands.append('no LC_MAIN/LC_UNIXTHREAD entry')
     return dict(header=h, segments=segs, uuid=uuid, symtab=symtab, dysym=dysym,
                 undefined_symbols=undef, defined_symbols=defined, symbol_count=sym_count,
+                symbol_values=symbol_values,
                 has_entry=has_entry, dyld_fixup_cmds=dyld_fixup_cmds,
                 nextrel=nextrel, nlocrel=nlocrel, extreloff=extreloff, locreloff=locreloff,
                 local_reloc_ok=local_reloc_ok, local_reloc_types=sorted(locrel_types),
                 prelink_segments=prelink_segs, bad_commands=bad_commands)
+
+def vmaddr_to_file(info, data, addr):
+    for seg in info['segments']:
+        if seg['filesize'] and seg['vmaddr'] <= addr < seg['vmaddr'] + seg['filesize']:
+            off = seg['fileoff'] + (addr - seg['vmaddr'])
+            if 0 <= off < len(data):
+                return off, seg['name']
+            return None, None
+    return None, None
+
+
+def check_verified_root_static(info, data, verification):
+    """Verify the linked NativeUfsRoot/VerifiedRoot symbols and embedded public inputs."""
+    checks = {}
+    missing = []
+    required_symbols = (
+        '_verified_root_policies', '_verified_root_policy_count', '_verified_root_key',
+        '_vr_xnu_crypto', '_vr_open', '_vr_verify_block',
+    )
+    symbols = info['symbol_values']
+    for name in required_symbols:
+        if name not in symbols:
+            missing.append(name)
+    nativeufs_start = [n for n in symbols if '9NativeUfs5start' in n or ('NativeUfs' in n and 'start' in n)]
+    nativeufs_probe = [n for n in symbols if '9NativeUfs5probe' in n or ('NativeUfs' in n and 'probe' in n)]
+    if not nativeufs_start:
+        missing.append('NativeUfs::start')
+    if not nativeufs_probe:
+        missing.append('NativeUfs::probe')
+    checks['required_symbols_present'] = not missing
+    checks['required_symbols_missing'] = missing
+    checks['nativeufs_start_symbols'] = sorted(nativeufs_start)
+    checks['nativeufs_probe_symbols'] = sorted(nativeufs_probe)
+
+    policy_count = None
+    policy_entries = []
+    key_sha = None
+    if '_verified_root_policy_count' in symbols:
+        off, _seg = vmaddr_to_file(info, data, symbols['_verified_root_policy_count'][0])
+        if off is not None and off + 8 <= len(data):
+            policy_count = struct.unpack_from('<Q', data, off)[0]
+    checks['policy_count'] = policy_count
+    checks['policy_count_is_three'] = policy_count == 3
+
+    if '_verified_root_key' in symbols:
+        off, _seg = vmaddr_to_file(info, data, symbols['_verified_root_key'][0])
+        if off is not None and off + 395 <= len(data):
+            key = data[off:off + 395]
+            key_sha = hashlib.sha256(key).hexdigest()
+            checks['key_anchor_prefix_ok'] = key[:8] == b'VROOTKEY'
+    checks['key_anchor_sha256'] = key_sha
+    checks['key_anchor_matches_verification'] = key_sha == verification['owner_key']['trusted_key_sha256']
+
+    expected_by_size = {entry['manifest_bytes']: entry for entry in verification['policies']}
+    seen_sizes = set()
+    table_ok = True
+    if '_verified_root_policies' in symbols:
+        off, _seg = vmaddr_to_file(info, data, symbols['_verified_root_policies'][0])
+        if off is not None and off + 48 <= len(data):
+            for index in range(3):
+                ptr, nbytes = struct.unpack_from('<QQ', data, off + index * 16)
+                moff, seg = vmaddr_to_file(info, data, ptr)
+                expected = expected_by_size.get(nbytes)
+                record = {'index': index, 'manifest_bytes': nbytes, 'segment': seg,
+                          'embedded_sha256': None, 'matches_expected': False}
+                if moff is not None and expected is not None and nbytes == expected['manifest_bytes'] and moff + nbytes <= len(data):
+                    manifest = memoryview(data)[moff:moff + nbytes]
+                    digest = hashlib.sha256(manifest).hexdigest()
+                    record['embedded_sha256'] = digest
+                    header = bytes(manifest[:160])
+                    fields = struct.unpack('<8s4I2Q16s32s32s32sQ', header)
+                    record['magic_ok'] = fields[0] == b'VROOT01\0'
+                    record['volume_uuid'] = expected['volume_uuid']
+                    record['header_image_bytes'] = fields[5]
+                    record['header_generation'] = fields[11]
+                    record['matches_expected'] = (
+                        digest == expected['manifest_sha256'] and
+                        fields[0] == b'VROOT01\0' and fields[1] == 1 and fields[2] == 160 and
+                        fields[3] == 4096 and fields[4] == 0 and fields[5] == expected['image_bytes'] and
+                        fields[6] == expected['block_count'] and fields[11] == expected['generation'] and
+                        fields[8].hex() == expected['image_sha256'] and
+                        fields[9].hex() == expected['hash_table_sha256'] and
+                        fields[10].hex() == verification['owner_key']['trusted_key_sha256']
+                    )
+                    if record['matches_expected']:
+                        seen_sizes.add(nbytes)
+                    else:
+                        table_ok = False
+                else:
+                    table_ok = False
+                policy_entries.append(record)
+        else:
+            table_ok = False
+    else:
+        table_ok = False
+    checks['policy_entries'] = policy_entries
+    checks['policy_table_exact'] = table_ok and len(seen_sizes) == 3 and seen_sizes == set(expected_by_size)
+    checks['verified_root_static_ok'] = (
+        checks['required_symbols_present'] and checks['policy_count_is_three'] and
+        checks.get('key_anchor_prefix_ok', False) and checks['key_anchor_matches_verification'] and
+        checks['policy_table_exact']
+    )
+    return checks
+
 
 def main():
     ap = argparse.ArgumentParser()
@@ -132,9 +250,12 @@ def main():
     ap.add_argument('--source-lock', required=True)
     ap.add_argument('--output', required=True)
     ap.add_argument('--build-log', required=True)
+    ap.add_argument('--verified-root-verification',
+                    default=str(Path(__file__).resolve().parents[1] / 'v38/verified-root/verification.json'))
     args = ap.parse_args()
     kernel = Path(args.kernel); data = kernel.read_bytes()
     lock = json.loads(Path(args.source_lock).read_text())
+    verification = json.loads(Path(args.verified_root_verification).read_text())
     info = inspect(data)
     text = data
     version_strings = {s: (s.encode() in data) for s in lock['gates']['require_source_version_strings']}
@@ -320,6 +441,21 @@ def main():
         b'daudio: V31 skip non-annibale platform',
     )
     v31_missing = [m.decode('ascii') for m in v31_markers if m not in data]
+    v38_markers = (
+        b'FAIRLADY XNU V38 NATIVEUFS_ROOT_VERIFIEDROOT',
+        b'NativeUfsRoot',
+        b"'IOMatchCategory' = NativeUfsRoot;",
+        b'policy selection',
+        b'policy count invalid',
+        b'duplicate capacity-matching policy',
+        b'no capacity-matching policy',
+        b'owner signature and hash table',
+        b'read block integrity',
+        b'root window service start',
+        b'signed window identities',
+    )
+    v38_missing = [m.decode('ascii') for m in v38_markers if m not in data]
+    v38_static = check_verified_root_static(info, data, verification)
 
     loadable_checks = {
         'thin_arm64_mh_execute': info['header']['cputype'] == CPU_TYPE_ARM64 and info['header']['filetype'] == MH_EXECUTE,
@@ -350,6 +486,8 @@ def main():
         'fairlady_v29_sm8850_display_logo_clean': not v29_missing,
         'fairlady_v30_root_markers_logo_clean': not v30_missing,
         'fairlady_v31_post_mount_platform_guard': not v31_missing,
+        'fairlady_v38_nativeufsroot_verifiedroot_markers': not v38_missing,
+        'fairlady_v38_verifiedroot_static_symbols_and_policies': v38_static['verified_root_static_ok'],
     }
     report = {
         'schema': 'fairlady-xnu12377-source-qualification/v1',
@@ -373,6 +511,7 @@ def main():
             'uuid': info['uuid'], 'segments': info['segments'],
             'symbol_count': info['symbol_count'], 'defined_symbols': info['defined_symbols'],
             'undefined_symbols': info['undefined_symbols'], 'dyld_fixup_cmds': info['dyld_fixup_cmds'],
+            'verified_root_static': v38_static,
             'nextrel': info['nextrel'], 'nlocrel': info['nlocrel'],
             'extreloff': info['extreloff'], 'locreloff': info['locreloff'],
             'local_reloc_ok': info['local_reloc_ok'], 'local_reloc_types': info['local_reloc_types'],
@@ -404,7 +543,11 @@ def main():
                    'fairlady_v30_root_markers_logo_clean': not v30_missing,
                    'v30_missing_markers': v30_missing,
                    'fairlady_v31_post_mount_platform_guard': not v31_missing,
-                   'v31_missing_markers': v31_missing},
+                   'v31_missing_markers': v31_missing,
+                   'fairlady_v38_nativeufsroot_verifiedroot_markers': not v38_missing,
+                   'v38_missing_markers': v38_missing,
+                   'fairlady_v38_verifiedroot_static_symbols_and_policies': v38_static['verified_root_static_ok'],
+                   'v38_verified_root_static': v38_static},
         'loadable': all(loadable_checks.values()),
         'instruction_relocation_complete': all(reloc_checks.values()),
         'runtime_qualified': all(runtime_checks.values()),

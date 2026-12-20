@@ -2006,6 +2006,12 @@ bool NativeUfs::startRoot (IOService *provider)
 {
   const char *why = "";
   native_ufs_root_step = 1;
+#if defined(NATIVE_VERIFIED_BLOCK) && NATIVE_VERIFIED_BLOCK
+  IOLog ("FAIRLADY XNU V38 NATIVEUFS_ROOT_VERIFIEDROOT policy_count=%llu\n",
+         static_cast<unsigned long long> (verified_root_policy_count));
+#else
+  IOLog ("FAIRLADY XNU V38 NATIVEUFS_ROOT_VERIFIEDROOT policy_count=0\n");
+#endif
   if (!hostBringUp (&why)) {
     rootDiagnosticFailure (why);
     IOLog ("NativeUfs: root bring-up failed: %s\n", why);

@@ -1,0 +1,157 @@
+{
+  "schema": "fairlady-v38-verified-root-owner-policy/v1",
+  "created": "2026-12-21",
+  "owner_key": {
+    "algorithm": "RSA-3072",
+    "signature_algorithm": "RSA3072-PKCS1v1.5-SHA256",
+    "public_key_pem_file": "owner-public.pem",
+    "public_key_pem_sha256": "945dbf34fc7c4906e792cdadd25bf6582e1e379397f2497ef1eaf0df0f004fd6",
+    "trusted_key_anchor_file": "trusted-key.bin",
+    "trusted_key_sha256": "d540675df7c6ebbe5128969bf396032b6c4a5c283d355c0ced7e847e204a3dc7",
+    "trusted_key_bytes": 395,
+    "private_key_location": "outside repository: /home/user/build/v38-owner-key/owner-private.pem (never committed or uploaded)"
+  },
+  "policy_bundle": {
+    "release_tag": "v38-verified-root-data",
+    "asset_names": [
+      "manifest-os.bin",
+      "manifest-systemos.bin",
+      "manifest-appos.bin",
+      "trusted-key.bin"
+    ],
+    "policy_count": 3,
+    "max_policy_count_checked_by_xnu": 16,
+    "selection": "NativeUfsBlock::configureVerification() matches manifest header offset 24 image_bytes to each published window size; 0 or >1 matches are refused",
+    "kernel_embedding": "verified_root_inputs.s (.incbin of the three manifests + trusted-key.bin) linked into __DATA_CONST,__const"
+  },
+  "policies": [
+    {
+      "name": "os",
+      "display_name": "OS",
+      "role": "OS root volume (also /chosen/root-matching target)",
+      "asset_name": "manifest-os.bin",
+      "manifest_bytes": 76235296,
+      "manifest_sha256": "1eff0a5c790a0e0396ef6163a36da8cd969a4e04215baa57a0d752767778fcab",
+      "header_bytes": 160,
+      "header_sha256": "befa36d11aaf1719749d7967e3fa8bd0dc05142bd47ebfc659ae5c59367a0d05",
+      "signature_bytes": 384,
+      "signature_sha256": "469311b039ea06cdf3ac1ad3016bffa4b225a4b99c927a6b6d39a131b49e53ce",
+      "hashes_bytes": 76234752,
+      "hashes_sha256": "a113d92b9aee5cb272607d96df53231206f96ecdf9c06f977dae17e9f5e312d9",
+      "hash_table_sha256": "a113d92b9aee5cb272607d96df53231206f96ecdf9c06f977dae17e9f5e312d9",
+      "block_bytes": 4096,
+      "block_count": 2382336,
+      "image_bytes": 9758048256,
+      "volume_uuid": "8B502F54-95FA-40D0-B5CC-2CEFA737DFD0",
+      "generation": 1,
+      "image_sha256": "6fd8b6cfea6cdca8b3ef6e6e5847cd12f7a301207cd8c31b1877600d3dfcb2e7",
+      "trusted_key_sha256": "d540675df7c6ebbe5128969bf396032b6c4a5c283d355c0ced7e847e204a3dc7",
+      "signature_algorithm": "RSA3072-PKCS1v1.5-SHA256"
+    },
+    {
+      "name": "systemos",
+      "display_name": "SystemOS",
+      "role": "SystemOS root volume",
+      "asset_name": "manifest-systemos.bin",
+      "manifest_bytes": 41108000,
+      "manifest_sha256": "818073cf8d70d2a58b2dd4abdd4b387bc1cf46a40243b4c5b1178026bbe232ce",
+      "header_bytes": 160,
+      "header_sha256": "b5a9e1d8ea892ac8df059463a50a2cf1505394c8d49c19d898804af56f3c4db9",
+      "signature_bytes": 384,
+      "signature_sha256": "5f1c635bdf96f586884d394d09b7e48c0523dab46b42ed9dd17f087eeab33fe1",
+      "hashes_bytes": 41107456,
+      "hashes_sha256": "8749467bd32d49f3d482bf77f03f4a285e6b370b777ed7d9e1716a22d198d0ab",
+      "hash_table_sha256": "8749467bd32d49f3d482bf77f03f4a285e6b370b777ed7d9e1716a22d198d0ab",
+      "block_bytes": 4096,
+      "block_count": 1284608,
+      "image_bytes": 5261754368,
+      "volume_uuid": "FD6A9957-3B99-47DB-952F-93A5416D29BF",
+      "generation": 1,
+      "image_sha256": "48f22bc4e265db11d42f5604f36e77cbac94b5ab372ecf9dceb88079a1aa346d",
+      "trusted_key_sha256": "d540675df7c6ebbe5128969bf396032b6c4a5c283d355c0ced7e847e204a3dc7",
+      "signature_algorithm": "RSA3072-PKCS1v1.5-SHA256"
+    },
+    {
+      "name": "appos",
+      "display_name": "AppOS",
+      "role": "AppOS root volume",
+      "asset_name": "manifest-appos.bin",
+      "manifest_bytes": 115232,
+      "manifest_sha256": "428d970d54f4c2f94eaf76f8c16862d2a0a9acb44e798d9f143689343c8520b3",
+      "header_bytes": 160,
+      "header_sha256": "0d06b517048a431d6a959b481c796b4aa8cf979d2ed03519f85f02523032b9d5",
+      "signature_bytes": 384,
+      "signature_sha256": "a76d3d49ab71da0181b01caf5b2322e8b922087336d2f202339e3bc3ea7e462e",
+      "hashes_bytes": 114688,
+      "hashes_sha256": "2ca8a9985a66531a7615651aba1dc921f9f4b98d8106567c05421114722c3e1d",
+      "hash_table_sha256": "2ca8a9985a66531a7615651aba1dc921f9f4b98d8106567c05421114722c3e1d",
+      "block_bytes": 4096,
+      "block_count": 3584,
+      "image_bytes": 14680064,
+      "volume_uuid": "F2C65B37-30C1-45E3-90C2-C2D898AF8F36",
+      "generation": 1,
+      "image_sha256": "a2feda1141c5ee58eb0fd75660b95a3ba69b52c95f2ecf2eaa2dc4a14bf7ec2b",
+      "trusted_key_sha256": "d540675df7c6ebbe5128969bf396032b6c4a5c283d355c0ced7e847e204a3dc7",
+      "signature_algorithm": "RSA3072-PKCS1v1.5-SHA256"
+    }
+  ],
+  "root_matching": {
+    "xml_bytes": 171,
+    "xml_sha256": "47c220290784500c25f0105884a3dd435aef40926c82d454c6721a4dae72d7ad",
+    "xml": "<dict><key>IOProviderClass</key><string>IOMedia</string><key>IOPropertyMatch</key><dict><key>UUID</key><string>8B502F54-95FA-40D0-B5CC-2CEFA737DFD0</string></dict></dict>",
+    "os_volume_uuid": "8b502f54-95fa-40d0-b5cc-2cefa737dfd0",
+    "systemos_volume_uuid": "fd6a9957-3b99-47db-952f-93a5416d29bf",
+    "appos_volume_uuid": "f2c65b37-30c1-45e3-90c2-c2d898af8f36",
+    "selected_volume": "OS",
+    "note": "ADT /chosen/root-matching XML plist matches only the uppercase OS volume UUID; all three windows remain separately authenticated by verified_root_policies[]",
+    "xml_nul_terminated": true
+  },
+  "fairlady_match_path": {
+    "adt_has_ufshc_node": false,
+    "first_personality": "NativeUfs probe on IOPlatformDevice (observability/compatibility); fairlady has no /ufshc child, so this probe is skipped",
+    "second_personality": "NativeUfsRoot: IOClass=NativeUfs, IOMatchCategory=NativeUfsRoot, IOProviderClass=IOPlatformExpertDevice, IOProbeScore=500:32",
+    "nativeufs_start_provider": "IOPlatformExpertDevice",
+    "note": "NativeUfs::start() requires IOPlatformExpertDevice; NativeUfsRoot is the real root-provider match path on fairlady. /chosen/root-matching then selects the OS IOMedia by UUID."
+  },
+  "kernel_args_required": [
+    "native-ufs-root=1",
+    "native-ufs-diagnostics=1"
+  ],
+  "build_contract": {
+    "payload_max_bytes": 188743680,
+    "retain_packed_data_ramdisk": true,
+    "retain_trustcache": true,
+    "data_seed": {
+      "relative_first_lba_4k": 4980634,
+      "relative_last_lba_4k": 16515322,
+      "absolute_first_lba_4k": 112274074,
+      "absolute_last_lba_4k": 123808762,
+      "window_blocks_4k": 11534689,
+      "logical_gib": 44,
+      "pages_4k": 11534336,
+      "bitmap_blocks_4k": 352,
+      "header_blocks_4k": 1,
+      "requires_boot_arg": "sheng-data-persist=2",
+      "store_formula_first_abs_lba": 112274074
+    },
+    "trustcache": {
+      "bytes": 89080,
+      "sha256": "ff0ed48a9c18276919faa745dff17f01e4874f083f460a06fdc0aec47492ee1c",
+      "source": "v33/fairlady-trustcache.bundle"
+    },
+    "retained_data_seed": {
+      "source": "v37/data-seed/owner-data-44gib.dbr",
+      "bytes": 1085568,
+      "sha256": "de31befd12830db2f712dd5a7b6ffefb4f52795bd7588ce90c16dfe04bc1f6ed",
+      "logical_bytes": 47244640256,
+      "format": "packed-dbrdisk1"
+    }
+  },
+  "verification": {
+    "signature_verified_by_openssl": true,
+    "image_modified": false,
+    "hardware_tested": false,
+    "boot_root_authenticated": false,
+    "images_sha256_source": "v37/unixnu-root/shnroot-manifest.json (unchanged OS/SystemOS/AppOS images written to SHNGROOT)"
+  }
+}

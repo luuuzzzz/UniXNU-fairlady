@@ -12,7 +12,11 @@ export XNU26_ROOT="$ANNIBALE_KERNEL"
 export XNU26_SRC="$SRC"
 export XNU26_DEPS=${XNU26_DEPS:-$WORK/deps/26}
 LOG=$REPO/out/fairlady/logs/actions-xnu12377-build.log
+VERIFIED_ROOT_INPUTS=${VERIFIED_ROOT_INPUTS:-$REPO/out/fairlady/verified-root}
 mkdir -p "$(dirname "$LOG")" "$REPO/out/fairlady/kernel" "$WORK/bin"
+
+# v38: verify the owner-signed VerifiedRoot policy inputs and public anchor before touching the tree.
+python3 "$REPO/tools/verify-verified-root-inputs.py" --assets-dir "$VERIFIED_ROOT_INPUTS" 2>&1 | tee -a "$LOG"
 
 # annibale's xnu26 Makefile calls nproc (Linux utility absent on macOS).
 if ! command -v nproc >/dev/null 2>&1; then
@@ -61,11 +65,32 @@ if [ ! -d "$SRC/.git" ]; then
   git -C "$SRC" apply --whitespace=nowarn "$REPO/xnu12377/patches/0009-fairlady-v29-sm8850-display-s6-markers.patch"
   git -C "$SRC" apply --whitespace=nowarn "$REPO/xnu12377/patches/0010-fairlady-v30-root-markers-logo-clean.patch"
   git -C "$SRC" apply --whitespace=nowarn "$REPO/xnu12377/patches/0011-fairlady-v31-post-mount-platform-guard.patch"
+  git -C "$SRC" apply --whitespace=nowarn "$REPO/xnu12377/patches/0012-fairlady-v38-nativeufsroot-verifiedroot.patch"
 fi
 
 # Keep the cached-workspace path idempotent if a previous build stopped before 0011.
 if ! grep -q 'S6.09 PRE_SECURE_BSDROOT' "$SRC/bsd/kern/bsd_init.c"; then
   git -C "$SRC" apply --whitespace=nowarn "$REPO/xnu12377/patches/0011-fairlady-v31-post-mount-platform-guard.patch"
+fi
+# v38 patch 0012: NativeUfsRoot personality + VerifiedRoot source registration.
+if ! grep -q 'NativeUfsRoot' "$SRC/iokit/KernelConfigTables.cpp" ||
+   ! grep -q 'verified_root.c' "$SRC/bsd/conf/files"; then
+  if grep -q 'NativeUfsRoot' "$SRC/iokit/KernelConfigTables.cpp" ||
+     grep -q 'verified_root.c' "$SRC/bsd/conf/files"; then
+    echo "BLOCKED: partial v38 patch 0012 state in $SRC" >&2
+    exit 1
+  fi
+  git -C "$SRC" apply --whitespace=nowarn "$REPO/xnu12377/patches/0012-fairlady-v38-nativeufsroot-verifiedroot.patch"
+fi
+if ! grep -q "'IOMatchCategory' = NativeUfsRoot;" "$SRC/iokit/KernelConfigTables.cpp" ||
+   ! grep -q "'IOProviderClass' = IOPlatformExpertDevice;" "$SRC/iokit/KernelConfigTables.cpp"; then
+  echo "BLOCKED: v38 NativeUfsRoot personality missing in KernelConfigTables.cpp" >&2
+  exit 1
+fi
+if ! grep -q 'bsd/dev/fairlady/verified_root_inputs.s' "$SRC/bsd/conf/files" ||
+   ! grep -q 'bsd/dev/fairlady/verified_root_xnu_crypto.c' "$SRC/bsd/conf/files"; then
+  echo "BLOCKED: v38 VerifiedRoot sources missing from bsd/conf/files" >&2
+  exit 1
 fi
 
 # annibale's build-macos.sh re-syncs xnu/files over $SRC on every invocation, so the
@@ -122,6 +147,52 @@ cp "$SRC/bsd/dev/annibale/annibale_adsp.c" \
 cp "$SRC/bsd/dev/annibale/annibale_audio_reach.c" \
    "$ANNIBALE_KERNEL/xnu26/files/bsd/dev/annibale/annibale_audio_reach.c"
 echo "+ staged v31 patched annibale_audio.c/annibale_adsp.c/annibale_audio_reach.c into $ANNIBALE_KERNEL/xnu26/files/bsd/dev/annibale" | tee -a "$LOG"
+
+# v38: stage the fairlady VerifiedRoot/NativeUfs sources on every run (annibale does not
+# ship bsd/dev/fairlady), generate the policy/anchor assembly from the verified public
+# inputs, and inject the XNU_NATIVE_UFS/NATIVE_VERIFIED_BLOCK compile macros.
+mkdir -p "$SRC/bsd/dev/fairlady"
+for v38_file in NativeUfs.cpp verified_root.h verified_root.c verified_root_xnu_crypto.c VerifiedBlockPolicy.h; do
+  cp "$REPO/xnu12377/files/bsd/dev/fairlady/$v38_file" "$SRC/bsd/dev/fairlady/$v38_file"
+done
+python3 "$REPO/tools/gen-verified-root-inputs.py" \
+  --assets-dir "$VERIFIED_ROOT_INPUTS" \
+  --output "$SRC/bsd/dev/fairlady/verified_root_inputs.s" 2>&1 | tee -a "$LOG"
+grep -q '_verified_root_policies' "$SRC/bsd/dev/fairlady/verified_root_inputs.s" || {
+  echo "BLOCKED: generated verified_root_inputs.s missing policy table" >&2; exit 1;
+}
+if ! grep -q 'FAIRLADY XNU V38 NATIVEUFS_ROOT_VERIFIEDROOT' "$SRC/bsd/dev/fairlady/NativeUfs.cpp"; then
+  echo "BLOCKED: v38 marker missing from staged NativeUfs.cpp" >&2
+  exit 1
+fi
+python3 - "$ANNIBALE_KERNEL/xnu26/build-macos.sh" "$SRC" <<'PY'
+import glob, os, sys
+from pathlib import Path
+script = Path(sys.argv[1]); src = Path(sys.argv[2])
+text = script.read_text()
+needle = 'RC_NONARCH_CFLAGS="-ffile-prefix-map=$SRC/= -Wno-reserved-identifier -Wno-reserved-macro-identifier"'
+macros = ' -DXNU_NATIVE_UFS=1 -DNATIVE_VERIFIED_BLOCK=1 -DNATIVE_VERIFIED_BLOCK_MULTI_POLICY=1'
+newly_injected = False
+if '-DXNU_NATIVE_UFS=1' not in text:
+    if needle not in text:
+        raise SystemExit('BLOCKED: annibale build-macos.sh RC_NONARCH_CFLAGS needle not found')
+    script.write_text(text.replace(needle, needle[:-1] + macros + '"', 1))
+    newly_injected = True
+elif '-DNATIVE_VERIFIED_BLOCK=1' not in text or '-DNATIVE_VERIFIED_BLOCK_MULTI_POLICY=1' not in text:
+    raise SystemExit('BLOCKED: annibale build-macos.sh has partial v38 macro injection')
+if newly_injected:
+    # Cached workspaces do not track compiler flag changes in kbuild dependencies:
+    # force rebuild of the macro-sensitive objects and the final kernel link.
+    for pattern in ('iokit/*/KernelConfigTables.o', 'bsd/*/NativeUfs.o',
+                    'bsd/*/verified_root.o', 'bsd/*/verified_root_xnu_crypto.o',
+                    'bsd/*/verified_root_inputs.o', '*/mach.development.bcm2837*'):
+        for path in glob.glob(str(src / 'BUILD/obj/DEVELOPMENT_ARM64_BCM2837' / pattern)):
+            os.remove(path)
+    print('+ injected v38 compile macros into annibale build-macos.sh (new)', flush=True)
+else:
+    print('+ v38 compile macros already present in annibale build-macos.sh', flush=True)
+PY
+echo "+ staged v38 VerifiedRoot sources/assembly and compile macros into $SRC" | tee -a "$LOG"
 
 # Export headers, build the two open-source kernel libraries against them, then build the kernel.
 run_logged bash "$ANNIBALE_KERNEL/xnu26/build-macos.sh" exporthdrs installhdrs

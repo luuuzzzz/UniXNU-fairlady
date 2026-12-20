@@ -173,7 +173,38 @@ def main() -> int:
     assert verified_count >= 8
     print(f"PASS iOS 26.6.2 23G90 target: source-only XNU 12377.121.6, 11 resource entries, "
           f"{verified_count} verified; reference packing has no packed_data_ramdisk/size_mib; "
-          "21G root requires UFS and 180MiB RAM payload is infeasible")
+          f"reference recipe 21G upper bound vs board measured root_required_bytes_gib={board['ios26']['root_required_bytes_gib']} "
+          "requires UFS and 180MiB RAM payload is infeasible")
+
+    v38 = _json.loads((repo / "v38/verified-root/verification.json").read_text(encoding="utf-8"))
+    assert v38["schema"] == "fairlady-v38-verified-root-owner-policy/v1"
+    assert [entry["name"] for entry in v38["policies"]] == ["os", "systemos", "appos"]
+    assert len({entry["image_bytes"] for entry in v38["policies"]}) == 3
+    assert v38["policy_bundle"]["policy_count"] == 3
+    assert v38["owner_key"]["trusted_key_sha256"] == "d540675df7c6ebbe5128969bf396032b6c4a5c283d355c0ced7e847e204a3dc7"
+    assert (repo / "v38/verified-root/owner-public.pem").is_file()
+    assert (repo / "v38/verified-root/trusted-key.bin").is_file()
+    assert not (repo / "v38/verified-root/owner-private.pem").exists(), "owner private key must stay outside the repository"
+    assert v38["root_matching"]["xml_sha256"] == "47c220290784500c25f0105884a3dd435aef40926c82d454c6721a4dae72d7ad"
+    assert v38["root_matching"]["xml_bytes"] == 171 and len(v38["root_matching"]["xml"].encode("utf-8")) + 1 == 171
+    adt_root_uuid = board["payload"]["adt"]["root_match_volume_uuid"].upper()
+    assert v38["root_matching"]["os_volume_uuid"].lower() == adt_root_uuid.lower()
+    assert adt_root_uuid in v38["root_matching"]["xml"]
+    assert board["payload"]["size_mib"] <= 180
+    assert v38["build_contract"]["payload_max_bytes"] == 180 * 1024 * 1024
+    assert board["payload"]["adt"]["packed_data_ramdisk"] is True
+    assert board["payload"]["trust_cache_sha256"] == [v38["build_contract"]["trustcache"]["sha256"]]
+    for required_arg in ("native-ufs-root=1", "native-ufs-diagnostics=1"):
+        assert required_arg in board["payload"]["kernel_args"], f"board.toml kernel_args missing {required_arg}"
+    assert "Fetch and verify owner-signed v38 VerifiedRoot policy inputs" in workflow
+    assert "tools/verify-verified-root-inputs.py" in workflow
+    assert "0012-fairlady-v38-nativeufsroot-verifiedroot.patch" in workflow
+    assert v38["fairlady_match_path"]["adt_has_ufshc_node"] is False
+    assert not any("/ufshc" in line for line in (repo / "scripts/make-fairlady-adt.py").read_text(encoding="utf-8").splitlines())
+    print(
+        "PASS v38 VerifiedRoot: RSA-3072 owner anchor, OS/SystemOS/AppOS policies, root-matching XML "
+        f"UUID={adt_root_uuid}, NativeUfsRoot path without /ufshc, kernel_args native-ufs-root/diagnostics, "
+        "payload<=180MiB, Data seed+trustcache pins")
 
     if args.uefi_root:
         uefi = args.uefi_root.resolve()

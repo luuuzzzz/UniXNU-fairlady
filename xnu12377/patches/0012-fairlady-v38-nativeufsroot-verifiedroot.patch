@@ -1,0 +1,32 @@
+--- a/iokit/KernelConfigTables.cpp
++++ b/iokit/KernelConfigTables.cpp
+@@ -55,4 +55,20 @@
+     "     'IOProbeScore'    = 1000:32;"
+     "   }"
+ #endif
++#if defined(XNU_NATIVE_UFS) && XNU_NATIVE_UFS
++    /* fairlady ADT has no /ufshc child: the IOPlatformDevice personality is
++     * skipped, while NativeUfsRoot attaches NativeUfs to the platform expert
++     * device that NativeUfs::start() requires. */
++    "   ,{"
++    "     'IOClass'         = NativeUfs;"
++    "     'IOProviderClass' = IOPlatformDevice;"
++    "     'IOProbeScore'    = 1000:32;"
++    "   }"
++    "   ,{"
++    "     'IOClass'         = NativeUfs;"
++    "     'IOMatchCategory' = NativeUfsRoot;"
++    "     'IOProviderClass' = IOPlatformExpertDevice;"
++    "     'IOProbeScore'    = 500:32;"
++    "   }"
++#endif
+     ")";
+--- a/bsd/conf/files
++++ b/bsd/conf/files
+@@ -705,3 +705,6 @@
+ bsd/dev/fairlady/NativeUfs.cpp			standard
+ 
+ bsd/dev/fairlady/fairlady_panic.c		standard
++bsd/dev/fairlady/verified_root.c			standard
++bsd/dev/fairlady/verified_root_xnu_crypto.c		standard
++bsd/dev/fairlady/verified_root_inputs.s		standard

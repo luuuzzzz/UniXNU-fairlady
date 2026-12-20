@@ -43,11 +43,16 @@ import struct
 import subprocess
 import sys
 import tomllib
+import uuid
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO / "tools"))
+import packed_ramdisk
 # FairladyFastboot.c: #define FB_MAX_DOWNLOAD SIZE_256MB  -> "getvar:max-download-size" 0x10000000
 FASTBOOT_MAX_BYTES = 256 * 1024 * 1024
+# v38 hard ceiling: the final FAT payload image and its staged content must each stay <=180 MiB.
+ABSOLUTE_PAYLOAD_MAX_BYTES = 180 * 1024 * 1024
 # Standard FAT16 image buckets; the smallest one with 5 % headroom over the staged content wins.
 BUCKETS_MIB = (4, 8, 16, 32, 64, 96, 128, 160, 180)
 RAMDISK_PAGE_SIZE = 4096
@@ -151,9 +156,22 @@ def check_ramdisk(path):
         fail(f"ramdisk is {size} bytes, larger than DarwinBoot's 256 MiB RAMDisk input bound")
     with open(path, "rb") as handle:
         head = handle.read(RAMDISK_PAGE_SIZE)
-    if head[:8] == b"DBRDISK1":
-        fail(f"{path} is a packed DBRDISK1 seed, not a dense ramdisk (use a dense image for --ramdisk)")
     page_aligned = size % RAMDISK_PAGE_SIZE == 0
+    if head[:8] == b"DBRDISK1":
+        try:
+            meta, _header = packed_ramdisk.inspect(path)
+        except Exception as error:
+            fail(f"{path} is an invalid DBRDISK1 packed seed: {error}")
+        if not meta.get("packed") or meta.get("bytes", 0) <= 0 or meta["bytes"] % RAMDISK_PAGE_SIZE:
+            fail(f"{path} packed seed metadata is invalid: {meta}")
+        digest = sha256(path)
+        print(f"ramdisk: {path} {size} bytes sha256 {digest} format=packed-dbrdisk1 logical_bytes={meta['bytes']} encoded_bytes={meta.get('encoded_bytes')}")
+        return {
+            "source": str(path), "bytes": size, "sha256": digest, "format": "packed-dbrdisk1",
+            "dense": False, "packed": True, "logical_bytes": meta["bytes"],
+            "logical_gib": round(meta["bytes"] / 1024**3, 9), "encoded_bytes": meta.get("encoded_bytes"),
+            "page_aligned": page_aligned,
+        }
     if head[:8] == b"N4KROOT\0":
         if len(head) < 48:
             fail(f"{path} has a truncated N4KROOT header")
@@ -204,6 +222,7 @@ def check_ramdisk(path):
         "sha256": digest,
         "format": format_name,
         "dense": True,
+        "packed": False,
         "page_aligned": page_aligned,
     }
 
@@ -266,8 +285,16 @@ def regenerate_adt(board_path, adt_path, ramdisk=False, trust_cache=False):
         command += ["--cpu-regs", str(adt["cpu_regs"])]
     if adt.get("dram_base") is not None:
         command += ["--dram-base", str(adt["dram_base"])]
+    want_root_match = adt.get("root_match_volume_uuid")
+    if want_root_match is not None:
+        # v34: forward the OS volume UUID (not container UUID) to the ADT
+        # generator; it emits the upstream XML plist root-matching property.
+        command += ["--root-match-volume-uuid", str(want_root_match)]
     if ramdisk:
-        command.append("--ramdisk")
+        if bool(adt.get("packed_data_ramdisk")):
+            command.append("--packed-data-ramdisk")
+        else:
+            command.append("--ramdisk")
     if trust_cache:
         command.append("--trust-cache")
     print("run:", " ".join(command))
@@ -329,15 +356,40 @@ def regenerate_adt(board_path, adt_path, ramdisk=False, trust_cache=False):
     else:
         print(f"ADT dram window: explicit dram-base={dram_base_value:#x} dram-size={dram_size_value:#x} "
               "(must be read-only-confirmed on hardware)")
+    want_root_match = adt.get("root_match_volume_uuid")
+    root_matching = chosen_props.get("root-matching")
+    if want_root_match:
+        try:
+            canonical_uuid = str(uuid.UUID(str(want_root_match))).upper()
+        except (ValueError, AttributeError):
+            fail(f"board.toml [payload.adt] root_match_volume_uuid is not a UUID: {want_root_match!r}")
+        expected_root_matching = (
+            '<dict><key>IOProviderClass</key><string>IOMedia</string>'
+            '<key>IOPropertyMatch</key><dict><key>UUID</key><string>'
+            + canonical_uuid + '</string></dict></dict>\0'
+        ).encode("ascii")
+        if root_matching != expected_root_matching:
+            fail("ADT /chosen/root-matching is not the upstream XML plist with uppercase volume UUID")
+        print(f"ADT root-matching: IOMedia UUID={canonical_uuid} (XML plist, {len(root_matching)} bytes)")
+    elif root_matching is not None:
+        fail("ADT has /chosen/root-matching but board.toml [payload.adt] root_match_volume_uuid is absent")
     memory_map = nodes.get("/device-tree/chosen/memory-map")
     if memory_map is None:
         fail("ADT is missing /device-tree/chosen/memory-map")
-    has_ramdisk = "RAMDisk" in memory_map
-    if has_ramdisk and memory_map["RAMDisk"] != bytes(16):
-        fail(f"ADT RAMDisk placeholder must be 16 zero bytes, got {len(memory_map['RAMDisk'])} bytes")
-    if ramdisk and not has_ramdisk:
+    has_dense = "RAMDisk" in memory_map
+    has_packed = "PackedRAMDisk" in memory_map
+    if has_dense and has_packed:
+        fail("ADT memory-map has both RAMDisk and PackedRAMDisk")
+    has_ramdisk = has_dense or has_packed
+    for key in ("RAMDisk", "PackedRAMDisk"):
+        if key in memory_map and memory_map[key] != bytes(16):
+            fail(f"ADT {key} placeholder must be 16 zero bytes, got {len(memory_map[key])} bytes")
+    packed_requested = bool(adt.get("packed_data_ramdisk"))
+    if ramdisk and packed_requested and not has_packed:
+        fail("ADT is missing /chosen/memory-map/PackedRAMDisk placeholder for packed data ramdisk")
+    if ramdisk and not packed_requested and not has_dense:
         fail("ADT is missing /chosen/memory-map/RAMDisk placeholder for --ramdisk")
-    if not ramdisk and (has_ramdisk or "PackedRAMDisk" in memory_map):
+    if not ramdisk and has_ramdisk:
         fail("ADT has a RAMDisk placeholder but --ramdisk was not supplied")
     has_trust_cache = "TrustCache" in memory_map
     if has_trust_cache and memory_map["TrustCache"] != bytes(16):
@@ -346,12 +398,13 @@ def regenerate_adt(board_path, adt_path, ramdisk=False, trust_cache=False):
         fail("ADT is missing /chosen/memory-map/TrustCache placeholder for --trust-cache")
     if not trust_cache and has_trust_cache:
         fail("ADT has a TrustCache placeholder but --trust-cache was not supplied")
+    kind = "PackedRAMDisk" if has_packed else ("RAMDisk" if has_dense else "absent")
     print(f"ADT u32 tables: {', '.join(expected) or 'none'}")
-    print(f"ADT memory-map: RAMDisk={'16 zero bytes' if has_ramdisk else 'absent'}, TrustCache={'16 zero bytes' if has_trust_cache else 'absent'}")
-    return adt_path.stat().st_size, sha256(adt_path), has_ramdisk, has_trust_cache
+    print(f"ADT memory-map: {kind}={'16 zero bytes' if has_ramdisk else 'absent'}, TrustCache={'16 zero bytes' if has_trust_cache else 'absent'}")
+    return adt_path.stat().st_size, sha256(adt_path), has_ramdisk, has_trust_cache, has_packed
 
 
-def check_unixnu_toml(config_path, ramdisk_name=None):
+def check_unixnu_toml(config_path, ramdisk_name=None, data_ramdisk=False):
     text = config_path.read_text(encoding="utf-8")
     try:
         config = tomllib.loads(text)
@@ -372,8 +425,13 @@ def check_unixnu_toml(config_path, ramdisk_name=None):
         expected_initrd = f"Payloads/{ramdisk_name}"
         if initrd != expected_initrd:
             fail(f"{config_path}: entry xnu initrd is {initrd!r}, expected {expected_initrd!r} for --ramdisk")
-        if "rd=md0" not in args.split():
-            fail(f"{config_path}: --ramdisk requires rd=md0 in entry xnu args: {args!r}")
+        if data_ramdisk:
+            # A Data seed is a secondary block device, not the root MD0: upstream
+            # payload.py adds initrd only and keeps disk root matching by OS UUID.
+            if "rd=md0" in args.split():
+                fail(f"{config_path}: Data ramdisk must not carry rd=md0 (root is the UUID-matched OS volume): {args!r}")
+        elif "rd=md0" not in args.split():
+            fail(f"{config_path}: root --ramdisk requires rd=md0 in entry xnu args: {args!r}")
     else:
         if "rd=md0" in args.split():
             fail(f"{config_path}: args still carry rd=md0 without --ramdisk: {args!r}")
@@ -382,7 +440,9 @@ def check_unixnu_toml(config_path, ramdisk_name=None):
     drivers = [driver.get("path") for driver in config.get("driver", [])]
     if "Payloads/DarwinBoot.efi" not in drivers:
         fail(f"{config_path}: [[driver]] Payloads/DarwinBoot.efi is missing (drivers: {drivers})")
-    if ramdisk_name:
+    if ramdisk_name and data_ramdisk:
+        print(f"unixnu.toml: OK (entry path {entry['path']}, driver {drivers}, data initrd {initrd}, no rd=md0)")
+    elif ramdisk_name:
         print(f"unixnu.toml: OK (entry path {entry['path']}, driver {drivers}, initrd {initrd}, rd=md0)")
     else:
         print(f"unixnu.toml: OK (entry path {entry['path']}, driver {drivers}, no initrd/rd=md0)")
@@ -456,6 +516,15 @@ def main():
     trust_cache_info = None
     if options.trust_cache is not None:
         trust_cache_info = check_trustcache(options.trust_cache.resolve())
+        board_now = tomllib.loads((REPO / "board.toml").read_text(encoding="utf-8"))
+        allowed_trust = board_now.get("payload", {}).get("trust_cache_sha256")
+        if allowed_trust is not None:
+            if not isinstance(allowed_trust, list) or not allowed_trust or not all(
+                    isinstance(item, str) and re.fullmatch(r"[0-9a-f]{64}", item) for item in allowed_trust):
+                fail("board.toml [payload].trust_cache_sha256 must be a non-empty list of lowercase SHA-256 strings")
+            if trust_cache_info["sha256"] not in allowed_trust:
+                fail(f"trustcache sha256 {trust_cache_info['sha256']} is not in board.toml [payload].trust_cache_sha256")
+            print(f"trustcache: sha256 allowed by board.toml [payload].trust_cache_sha256 ({len(allowed_trust)} pin)")
         trust_target = payloads / "kernel.macho.trustcache"
         shutil.copyfile(options.trust_cache.resolve(), trust_target)
         print(f"installed {trust_target} ({trust_cache_info['bytes']} bytes)")
@@ -470,16 +539,24 @@ def main():
         ramdisk_info["initrd"] = f"Payloads/{options.ramdisk_name}"
         print(f"installed {ramdisk_target} ({ramdisk_info['bytes']} bytes)")
 
+    board_now = tomllib.loads((REPO / "board.toml").read_text(encoding="utf-8"))
+    packed_requested = bool(board_now.get("payload", {}).get("adt", {}).get("packed_data_ramdisk"))
+    if options.ramdisk is not None and bool(ramdisk_info.get("packed")) != packed_requested:
+        fail(f"board.toml [payload.adt].packed_data_ramdisk={packed_requested} does not match --ramdisk format {ramdisk_info.get('format')}")
+    if options.ramdisk is None and packed_requested:
+        fail("board.toml [payload.adt].packed_data_ramdisk is true but no --ramdisk was supplied")
+
     # 3. regenerate the ADT sidecar
     adt_path = payloads / "kernel.macho.adt"
-    adt_size, adt_sha, has_ramdisk_property, has_trust_cache_property = regenerate_adt(
+    adt_size, adt_sha, has_ramdisk_property, has_trust_cache_property, has_packed_ramdisk_property = regenerate_adt(
         REPO / "board.toml", adt_path, ramdisk=options.ramdisk is not None,
         trust_cache=options.trust_cache is not None)
     print(f"kernel.macho.adt: {adt_size} bytes sha256 {adt_sha}")
 
     # 4. unixnu.toml checks
     args, toml_sha = check_unixnu_toml(efi / "UniXNU/unixnu.toml",
-                                       options.ramdisk_name if options.ramdisk is not None else None)
+                                       options.ramdisk_name if options.ramdisk is not None else None,
+                                       data_ramdisk=packed_requested)
 
     # 5. checksum list
     update_sha256sums(root, efi)
@@ -499,6 +576,7 @@ def main():
     board_size_mib = int(board.get("payload", {}).get("size_mib", 0)) or None
     within_fastboot = payload_bytes <= FASTBOOT_MAX_BYTES
     within_board = (board_size_mib is None) or (size_mib <= board_size_mib)
+    within_180mib = (payload_bytes <= ABSOLUTE_PAYLOAD_MAX_BYTES and content_bytes <= ABSOLUTE_PAYLOAD_MAX_BYTES)
 
     summary = {
         "payload_image": str(out),
@@ -511,13 +589,15 @@ def main():
             "within_fastboot_limit": within_fastboot,
             "board_toml_size_mib": board_size_mib,
             "within_board_size_mib": within_board,
+            "absolute_max_bytes": ABSOLUTE_PAYLOAD_MAX_BYTES,
+            "within_180mib_limit": within_180mib,
         },
         "kernel_macho": {"bytes": size, "sha256": kernel_sha},
         "kernel_macho_adt": {"bytes": adt_size, "sha256": adt_sha},
         "adt_memory_map": {
-            "RAMDisk": has_ramdisk_property,
+            "RAMDisk": has_ramdisk_property and not has_packed_ramdisk_property,
             "placeholder_bytes": 16 if has_ramdisk_property else 0,
-            "PackedRAMDisk": False,
+            "PackedRAMDisk": has_packed_ramdisk_property,
             "TrustCache": has_trust_cache_property,
             "TrustCache_placeholder_bytes": 16 if has_trust_cache_property else 0,
         },
@@ -542,7 +622,9 @@ def main():
     if not within_fastboot:
         fail(f"payload {payload_bytes} bytes exceeds FB_MAX_DOWNLOAD {FASTBOOT_MAX_BYTES}")
     if not within_board:
-        print(f"warning: size_mib {size_mib} exceeds board.toml [payload].size_mib {board_size_mib}", file=sys.stderr)
+        fail(f"payload {payload_bytes} bytes / size_mib {size_mib} exceeds board.toml [payload].size_mib {board_size_mib}")
+    if not within_180mib:
+        fail(f"payload {payload_bytes} bytes / content {content_bytes} bytes exceeds the v38 180 MiB ceiling ({ABSOLUTE_PAYLOAD_MAX_BYTES} bytes)")
 
 
 if __name__ == "__main__":

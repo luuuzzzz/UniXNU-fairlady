@@ -28,22 +28,81 @@
 "os_profile" = "ios-26.6.2-23G90"
 
 ["userdata"]
-# Live read-only captures on Flyme 12.7.0.0A (PLZ110, slot _a, 2026-12-19T12:15:55Z and
-# 2026-12-19T13:19:01Z, uid 2000 shell):
-# /dev/block/by-name/userdata -> /dev/block/sda15; latest df -k /data:
-#   1K-blocks=477027372 used=272246564 available=204649736 (58% used, ~454.9 GiB total).
-# The raw GPT/partition table (sgdisk/gpt header, blockdev --getsize64, /sys/block/sda*/size)
-# is root-only and was denied for uid 2000 on both captures; fastboot getvar all only gave
-# partition-size/type/slot, not first_lba/last_lba/UUID. The old sheng 256 GiB placeholder
-# values were removed and must not be used for any UFS write, repartition or set_active
-# operation. Do not infer LBA/UUID here; fill these fields only from a verified live GPT capture.
-"status" = "unresolved-live-gpt-permission-denied"
-"source" = "Flyme 12.7.0.0A adb read-only capture 2026-12-19T13:19:01Z (uid 2000, no root; second capture; see v20/live-gpt-readonly-20261219-2.json)"
+# v35 live root read-only capture on Flyme 12.7.0.0A (PLZ110, slot _a, uid 0 via
+# KernelSU Next su, context u:r:ksu:s0). Evidence: v35/live/adb/root/ (24 files,
+# SHA256SUMS verified), parsed into v35/readonly-summary.json + v35/gpt-plan.json.
+# BL is actually unlocked per user; Flyme green/locked=1 is a module display
+# anomaly and is NOT treated as locked.
+# Raw primary+backup GPT CRCs validated (valid=true, problems=[]): 4K logical/
+# physical LBA, disk 124,070,912 sectors = 508,194,455,552 B = 473.29296875 GiB,
+# disk GUID 29bcf46b-99e3-7c33-0c2c-ae0470800933; 15 entries used, free slots 15..31.
+# Primary header LBA1 CRC 0x5add0eb7, entries LBA2 CRC 0x34cee303; backup entries
+# LBA124070907 CRC 0x34cee303, 3-sector padding, backup header LBA124070911 CRC
+# 0x003ab44a. Do not touch xbl/abl/boot chain; back up primary+backup GPT before edits.
+"status" = "verified-live-readonly-v35"
+"source" = "Flyme 12.7.0.0A v35 ADB root read-only capture 2026-12-20 (v35/live/adb/root/, v35/readonly-summary.json, v35/gpt-plan.json; KernelSU Next su uid=0; no device writes)"
 "by_name" = "/dev/block/by-name/userdata -> /dev/block/sda15"
-"df_1k_blocks" = 477027372
-"df_used_1k_blocks" = 272246564
-"df_available_1k_blocks" = 204649736
+"partition_number" = 15
+"entry_index" = 14
 "lba_bytes" = 4096
+"logical_block_size" = 4096
+"physical_block_size" = 4096
+"disk_size_bytes" = 508194455552
+"disk_size_hex" = "0x7652C00000"
+"disk_sectors_4k" = 124070912
+"disk_sectors_512" = 992567296
+"disk_guid" = "29bcf46b-99e3-7c33-0c2c-ae0470800933"
+"first_lba" = 4813548
+"last_lba" = 124070906
+"sectors_4k" = 119257359
+"partition_size_bytes" = 488478142464
+"partition_size_hex" = "0x71BB90F000"
+"partition_gib" = 454.930721283
+"type_guid" = "1b81e7e6-f50d-419b-a739-2aeef8da3335"
+"partition_uuid" = "312fba10-62c5-f1ac-4d9a-4c1b9e86c3ce"
+"unique_guid" = "312fba10-62c5-f1ac-4d9a-4c1b9e86c3ce"
+# Live F2FS from /data (direct /dev/block/sda15, rw inlinecrypt; not dm-default-key).
+"fs_type" = "f2fs"
+"f2fs_uuid" = "1827f3e2-5b97-4e05-a7ca-1996a2435f33"
+"f2fs_block_size" = 4096
+"f2fs_block_count" = 119257355
+"f2fs_total_bytes" = 488478126080
+"f2fs_segment_blocks" = 512
+"f2fs_segment_bytes" = 2097152
+"f2fs_segment_count" = 232923
+"f2fs_main_segment_count" = 232346
+"f2fs_features" = "encryption, extra_attr, projquota, quota_ino, verity, casefold, pin_file"
+"f2fs_compression_supported" = false
+# v35 df -k /data: integer KiB exactly as df reports; available 191857360 KiB =
+# 182.969437 GiB (total 477027372 KiB = 454.928753 GiB; used 285170012 KiB =
+# 271.959316 GiB). stat -f /data bsize=4096 blocks=119256843 free=47964340
+# bavail=47931572; used=71292503 blocks = 292014092288 B = 271.959316 GiB.
+"df_1k_blocks" = 477027372
+"df_used_1k_blocks" = 285170012
+"df_available_1k_blocks" = 191857360
+"statfs_bsize" = 4096
+"statfs_blocks" = 119256843
+"statfs_bfree" = 47964340
+"statfs_bavail" = 47931572
+"statfs_used_blocks" = 71292503
+"statfs_used_bytes" = 292014092288
+"fs_total_bytes" = 488476028928
+"partition_minus_fs_total_bytes" = 2113536
+# 2,113,536 B = 516 4K blocks below partition end (4 blocks past F2FS block_count
+# 488,478,126,080 B; a further 512 blocks are statfs accounting).
+# Historical note only: old 216.85 GiB came from static build constant
+# BOARD_USERDATAIMAGE_PARTITION_SIZE 232,843,702,272 B in sm8850-common
+# BoardConfigCommon.mk; it is NOT the live partition. Live sda15 is 454.930721 GiB
+# (difference +255,634,440,192 B = +238.078125 GiB vs that static constant).
+# Never use placeholder LBA or 216.85 GiB for live partitioning.
+# v36 64 GiB M2 dry-run (proposed_only, NOT applied; M2 requested by user but
+# stopped before any write because offline gaps remain: no maintenance env/tools,
+# no real APFS Data seed, no persistent NVRAM code, no SHNGROOT image):
+# unixnu entry15 first_lba=107293440 last_lba=124070906 sectors=16777467
+# bytes=68720504832 (64.000957489 GiB); shrunk userdata entry14 last_lba=107293439
+# sectors=102479892 bytes=419757637632 (390.929763794 GiB); M2 accepts data loss
+# and rebuilds fresh F2FS (mkfs.f2fs; no in-place resize). See v36/gpt-plan.json,
+# v36/64gib-layout.json, v36/gap-status.json. Never use 32 GiB/v35 LBA for M2.
 
 ["kernel"]
 "defconfig" = "fairlady_defconfig"
@@ -65,13 +124,20 @@
 "target_darwin" = "25.6.0"
 "annibale_kernel_pin" = "8ef044f2"
 "annibale_userland_pin" = "9d1d5bcc"
-"root_required_bytes_gib" = 21
+"root_required_bytes_gib" = 15
+# v33 measured: decrypted raw OS 9,758,048,256 B + SystemOS 5,261,754,368 B +
+# AppOS 14,680,064 B = 15,034,482,688 B = 14.001953 GiB; + trustcache bundle 89,080 B
+# + reference Data seed ~70 MiB + NVRAM 32 MiB = 14.101646 GiB read-only budget
+# (ceil 15 GiB). Writable Data/var is separate. Do not double-count DSC: it lives
+# inside the 4.900391 GiB SystemOS volume. See v33/apfs-real-tree-summary.json.
+"root_measured_raw_images_gib" = 14.001953
+"root_measured_readonly_gib" = 14.101646
 "reference_uses_prelink" = false
 "reference_packed_data_ramdisk" = "not-in-reference"
 "reference_size_mib" = "not-in-reference"
 "ram_root_feasible" = false
 "requires_ufs_partition" = true
-"kconfig_note" = "xnu-12377.121.6 + annibale port integrated in fork; run24 built kernel.macho 21,120,600 B with loadable/runtime_qualified/instruction_relocation_complete=true, device_runtime_tested=false, 0 Apple prelinked kexts. Full 21 GiB root, Apple kext prelink, Data seed and real fairlady UFS geometry remain missing."
+"kconfig_note" = "xnu-12377.121.6 + annibale port integrated in fork; run24 built kernel.macho 21,120,600 B with loadable/runtime_qualified/instruction_relocation_complete=true, device_runtime_tested=false, 0 Apple prelinked kexts. v33 decrypted real OS/SystemOS AEA images (14.002 GiB raw total) and parsed APFS trees; v35 obtained live GPT/F2FS geometry read-only via ADB root; v36 final dry-run changes unixnu to 64 GiB (userdata 390.929764 GiB) for M2, still NOT executed: offline maintenance env/tools, real APFS Data seed, 32 MiB persistent NVRAM implementation and SHNGROOT image remain missing. No UFS/GPT/F2FS write; never infer launchd/desktop before real boot."
 
 # iPhone18,3 iOS 26.6.2 (23G90) restore IPSW, identity read from live BuildManifest.plist
 # (v57ap, ApChipID 0x8150, ApBoardID 0x08, Erase). BuildManifest Digest values are
@@ -79,6 +145,75 @@
 # resources/fairlady-userland-resources.json. [ipsw.sha256] holds only locally verified
 # extracted-file SHA-256 pins; the remaining big members (OS / SystemOS) stay unpinned
 # until their downloads finish and are verified.
+# v35 live GPT/F2FS verified read-only; partition plan is dry-run only. Requires
+# second explicit user approval before any GPT/F2FS/root write. No placeholder LBA.
+"live_gpt_status" = "verified-live-readonly-v35"
+"live_gpt_plan" = "v35/gpt-plan.json"
+"live_gpt_validation_valid" = true
+"live_geometry_evidence" = "v35/readonly-summary.json; v35/live/adb/root/ (24 files SHA256SUMS verified)"
+"live_userdata_partition_gib" = 454.930721283
+"live_disk_bytes" = 508194455552
+"unixnu_target_gib" = 64
+"unixnu_first_lba" = 107293440
+"unixnu_last_lba" = 124070906
+"unixnu_sectors_4k" = 16777467
+"unixnu_bytes" = 68720504832
+"unixnu_gib" = 64.000957489
+"shrunk_userdata_last_lba" = 107293439
+"shrunk_userdata_sectors_4k" = 102479892
+"shrunk_userdata_bytes" = 419757637632
+"shrunk_userdata_gib" = 390.929763794
+"m2_mode" = "accept-data-loss-rebuild-fresh-f2fs"
+"m2_f2fs_rebuild_target_bytes" = 419757637632
+"m2_f2fs_2m_floor_bytes" = 419757555712
+"m2_f2fs_2m_floor_sectors_512" = 819838976
+"v36_plan_version" = "v36"
+"v36_gpt_plan" = "v36/gpt-plan.json"
+"v36_layout_plan" = "v36/64gib-layout.json"
+"v36_gap_status" = "v36/gap-status.json"
+"v36_m2_requested" = true
+"v36_m2_executed" = false
+"root_storage_action_status" = "v37 executed: GPT entry14/15 updated, /data rebuilt, unixnu written and readback-verified, NVRAM 32 MiB zeroed; v37 RAM-only boot failed at S6.04 because NativeUfs root chain not wired; v38 pending approval"
+"device_write_approved" = true
+"data_seed_local_present" = true
+"persistent_nvram_implemented" = false
+"trustcache_device_validated" = false
+"root_wiring_live_tested" = false
+"v36_unixnu_data_logical_gib_planned" = 44
+"v36_unixnu_data_window_blocks" = 11534689
+"v36_unixnu_nvram_relative_offset_hex" = "0x380300000"
+"v36_unixnu_nvram_abs_first_lba" = 110964224
+"v36_unixnu_nvram_abs_last_lba" = 110972415
+"v36_unixnu_store_available_gib" = 48.962872
+"v36_fastboot_boot_maintenance_env_ready" = false
+# --- v37 actual execution (2026-12-21; GptMaint v3 approved and executed) ---
+# M2, unixnu write and NVRAM zero-initialisation are complete and verified; the
+# RAM-only v11 boot reached XNU IOFindBSDRoot but failed S6.04 because the
+# NativeUfs root publication chain was not wired into the reused v31 kernel.
+# No launchd/desktop evidence; any v38 kernel build/CI/payload or device write
+# requires explicit user approval.
+"v37_m2_executed" = true
+"v37_gptmaint_version" = "v3-write"
+"v37_gpt_post_verify_json" = "v37/m2/post-gpt/gpt-post-m2-verify.json"
+"v37_gpt_post_verify_valid" = true
+"v37_unixnu_written" = true
+"v37_unixnu_root_image_sha256" = "3e3712a29478b111a36500d7c019e186a5b267626140a577fa44c80468b921ee"
+"v37_unixnu_root_readback_sha256" = "3e3712a29478b111a36500d7c019e186a5b267626140a577fa44c80468b921ee"
+"v37_unixnu_written_bytes" = 15035531264
+"v37_nvram_32mib_zeroed" = true
+"v37_stay_on_while_plugged_in_restored" = 0
+"v37_kernel_source" = "v31/kernel.macho"
+"v37_kernel_sha256" = "4f6201bdad1d6c8bf8303459522aeaa2b3beddee6c08d271371e37b61f198312"
+"v37_payload" = "v37/Mu-fairlady-payload-v37.img"
+"v37_payload_sha256" = "19798662ce0cf0927d97a9bbf03dec2cd9dc1180dd517e4c76fbe5de22e77be2"
+"v37_ram_only_boot_attempted" = true
+"v37_root_mounted" = false
+"v37_launchd_reached" = false
+"v37_boot_result" = "PANIC S6.04 IOFINDBSD_WAIT_TIMEOUT / FAILED TO MOUNT ROOT DEVICE IOXITBSDInit.cpp:977; no root IOMedia published; no launchd"
+"v37_root_cause" = "NativeUfs root publication not wired: payload args lack native-ufs-root=1; reused v31 kernel lacks NativeUfsRoot IOKit personality (XNU_NATIVE_UFS), NATIVE_VERIFIED_BLOCK, VerifiedRoot sources, signed policies and owner key"
+"v37_evidence_doc" = "docs/2026-12-21-v37-write-boot-s604-root-mount-gap.zh.md"
+"v37_next_plan" = "v38 build fairlady kernel with compile-time VerifiedRoot bundle + NativeUfsRoot personality + native-ufs-root=1; pending explicit user approval"
+
 ["ipsw"]
 "url" = "https://updates.cdn-apple.com/2026SummerFCS/c2f9fa07-0acc-4038-99f4-d7a4b1ac9c06/iPhone18,3_26.6.2_23G90_Restore.ipsw"
 "product" = "iPhone18,3"
@@ -127,6 +262,10 @@
 "size_mib" = 180
 "loader" = "firmware"
 "title" = "OnePlus 15T (fairlady) UniXNU"
+# v34 wiring prep: whitelist for the offline DarwinBoot v2 trust-cache bundle
+# (v33/fairlady-trustcache.bundle: 3 modules / 3,708 entries, not yet live-tested).
+# Only enforced when tools/build-fairlady-payload.py --trust-cache is passed.
+"trust_cache_sha256" = ["ff0ed48a9c18276919faa745dff17f01e4874f083f460a06fdc0aec47492ee1c"]
 # TODO(fairlady): 0x20000000 (512 MiB) in the original file cannot hold an XNU image plus
 # its ramdisk; every boot failed in VM init before it could print why.
 # v22 (2026-12-19): emit the all-zero DarwinBoot rewrite sentinel instead of the stale
@@ -141,7 +280,14 @@
 # Bring-up order: one CPU, no serial (there is no UART on this board), verbose kernel.
 # serial=0 means "do not look for a UART"; -v still prints to the framebuffer.
 # v11: no initrd-backed root any more (oem ramdisk payload publishes its own volume), so rd=md0 is gone.
-"kernel_args" = ["-v", "serial=0", "debug=0x14e", "cpus=1", "kt_fixed_zones=240", "-no_slto_panic"]
+# v37: 44 GiB APFS Data seed is a packed secondary ramdisk (PackedRAMDisk,
+# initrd without rd=md0); sheng-data-persist=2 opens the 44 GiB unixnu tail
+# store read-write (required for the >2 GiB SeedDisk direct path).
+# v37 boot (2026-12-21) reused v31 kernel without native-ufs-root=1 and failed
+# S6.04 root mount. v38 adds native-ufs-root=1 and native-ufs-diagnostics=1
+# together with the owner-signed VerifiedRoot policies (OS/SystemOS/AppOS) and
+# NativeUfsRoot personality; all v37 args are retained.
+"kernel_args" = ["-v", "serial=0", "debug=0x14e", "cpus=1", "kt_fixed_zones=240", "sheng-data-persist=2", "-no_slto_panic", "native-ufs-root=1", "native-ufs-diagnostics=1"]
 
 ["payload"."adt"]
 "tool" = "scripts/make-fairlady-adt.py"
@@ -156,6 +302,14 @@
 "dram_base" = "0x0"
 "owned_memory_size" = "0x130000000"
 "cpu_regs" = "0"
+# v34 wiring prep: OS volume UUID (LuckG23G90.V57OS), NOT the container UUID.
+# scripts/make-fairlady-adt.py emits upstream XML plist /chosen/root-matching with
+# this UUID uppercased (IOMedia + IOPropertyMatch/UUID); tools/build-fairlady-payload.py
+# forwards it only when regenerating the ADT. Not live-tested; disk-root only.
+"root_match_volume_uuid" = "8b502f54-95fa-40d0-b5cc-2cefa737dfd0"
+# v37/v38: packed APFS Data seed remains the secondary RAMDisk; trust-cache and
+# the Data seed are preserved in the v38 payload (see v38/verified-root/verification.json).
+"packed_data_ramdisk" = true
 # v21 static audit: generated ADT /cpus/cpu0 only has timebase-frequency=19200000 and lacks
 # clock-frequency / bus-frequency / memory-frequency / peripheral-frequency / fixed-frequency.
 # pe_identify_machine.c defaults do not panic immediately, but bus_clock_rate_hz and
@@ -171,6 +325,9 @@
 # SM8850 has no CTRR. XNU assumes iBoot already set the kernel text up for it, and
 # crashes while applying text page protections unless it is told otherwise.
 "kernel-ctrr-to-be-enabled" = 0
+# v37: writable Data seed supplied (upstream make-dt.py sets this whenever a
+# Data ramdisk is present).
+"ephemeral-storage" = 1
 
 ["bootimg"]
 # Produced by fetch-fairlady-firmware.py from vendor_boot/dtbo. Must be this board's own
