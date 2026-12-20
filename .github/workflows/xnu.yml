@@ -145,10 +145,28 @@ jobs:
           for tool in cmake ninja unifdef; do
             command -v "$tool" >/dev/null 2>&1 || missing+=("$tool")
           done
-          command -v mformat >/dev/null 2>&1 || missing+=(mtools)
           command -v gmake >/dev/null 2>&1 || missing+=(make)
           if [ ${#missing[@]} -gt 0 ]; then
             HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install "${missing[@]}"
+          fi
+          # Build mtools from the kernel.org GNU mirror rather than letting Homebrew fetch
+          # ftp.gnu.org directly: run 33 timed out repeatedly on ftp.gnu.org (12+ min) and
+          # failed before XNU compilation.  The mirror carries mtools-4.0.50 (the same
+          # version as the current Homebrew formula); retry and fall back to ftpmirror.
+          if ! command -v mformat >/dev/null 2>&1 || ! command -v mcopy >/dev/null 2>&1; then
+            mtools_tar="$RUNNER_TEMP/mtools-4.0.50.tar.gz"
+            curl -fL --retry 4 --retry-all-errors --connect-timeout 15 --max-time 120               -o "$mtools_tar" "https://mirrors.kernel.org/gnu/mtools/mtools-4.0.50.tar.gz"               || curl -fL --retry 4 --retry-all-errors --connect-timeout 15 --max-time 120               -o "$mtools_tar" "https://ftpmirror.gnu.org/mtools/mtools-4.0.50.tar.gz"
+            mkdir -p "$RUNNER_TEMP/mtools-build"
+            tar -xzf "$mtools_tar" -C "$RUNNER_TEMP/mtools-build"
+            (
+              cd "$RUNNER_TEMP/mtools-build"/mtools-4.0.50
+              ./configure --prefix="$RUNNER_TEMP/mtools-local" --disable-floppyd >/tmp/mtools-configure.log 2>&1
+              make -j"$(sysctl -n hw.ncpu)" >/tmp/mtools-make.log 2>&1
+              make install >/tmp/mtools-install.log 2>&1
+            )
+            echo "$RUNNER_TEMP/mtools-local/bin" >> "$GITHUB_PATH"
+            export PATH="$RUNNER_TEMP/mtools-local/bin:$PATH"
+            mformat --version | head -1
           fi
           # The image ships keg-only llvm@18; build-boot-progress.py needs llvm-objdump.
           llvm_prefix=""
