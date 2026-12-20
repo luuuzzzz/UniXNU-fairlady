@@ -236,6 +236,27 @@ def main():
         b'EARLY DIAGNOSTIC V26 MINICRYPTO_SHA384_FIX',
     )
     v26_missing = [m.decode('ascii') for m in v26_markers if m not in data]
+    v27_markers = (
+        b'FAIRLADY XNU V27', b'FAIRLADY XNU V27 FAULT_REGS_BACKTRACE',
+        b'EARLY DIAGNOSTIC V27 FAULT_REGS_BACKTRACE',
+        b'S5.68 PRE_VM_RESTRICT', b'S5.69 VM_RESTRICT_DONE',
+        b'S5.70 PRE_KPERF_EARLY', b'S5.71 KPERF_EARLY_DONE',
+        b'S5.72 PRE_BSD_INIT', b'S5.73 BSD_INIT_ENTER',
+        b'S5.74 PRE_SKYWALK', b'S5.75 PRE_SKMEM_INIT',
+        b'S5.76 PRE_SK_REGION_INIT', b'S5.77 PRE_SK_SYS_REGION',
+        b'S5.78 SK_REGION_CREATED', b'S5.79 SK_OBJ_ALLOCATED',
+        b'S5.80 PRE_SK_SYSCTL_INIT', b'S5.81 SK_SYSCTL_INIT_DONE',
+        b'S5.82 SKMEM_INIT_DONE', b'S5.83 PRE_NEXUS_INIT',
+        b'S5.84 NEXUS_INIT_DONE', b'S5.85 SKYWALK_INIT_DONE',
+        b'S5.86 PRE_MEMSTATUS', b'S5.87 MEMSTATUS_DONE',
+        b'S5.88 PRE_SYSCTL_MIB', b'S5.89 SYSCTL_MIB_DONE',
+        b'S5.90 PRE_BSD_AUTOCONF', b'S5.91 BSD_AUTOCONF_DONE',
+        b'S5.94 PRE_VFS_MOUNTROOT', b'S5.95 VFS_MOUNTROOT_FAIL',
+        b'S5.96 VFS_MOUNTROOT_OK', b'S5.97 BSD_INIT_RET',
+        b'FAULT HANDLED FAR=0X', b'BTC=', b'SP=0X', b'FP=0X',
+        b'LR=0X', b'PC=0X',
+    )
+    v27_missing = [m.decode('ascii') for m in v27_markers if m not in data]
 
     loadable_checks = {
         'thin_arm64_mh_execute': info['header']['cputype'] == CPU_TYPE_ARM64 and info['header']['filetype'] == MH_EXECUTE,
@@ -261,6 +282,7 @@ def main():
         'fairlady_v24_post_vm_markers': not v24_missing,
         'fairlady_v25_gic_node_fix': not v25_missing,
         'fairlady_v26_minicrypto_sha384_fix': not v26_missing,
+        'fairlady_v27_fault_regs_backtrace': not v27_missing,
     }
     report = {
         'schema': 'fairlady-xnu12377-source-qualification/v1',
@@ -305,7 +327,9 @@ def main():
                    'fairlady_v25_gic_node_fix': not v25_missing,
                    'v25_missing_markers': v25_missing,
                    'fairlady_v26_minicrypto_sha384_fix': not v26_missing,
-                   'v26_missing_markers': v26_missing},
+                   'v26_missing_markers': v26_missing,
+                   'fairlady_v27_fault_regs_backtrace': not v27_missing,
+                   'v27_missing_markers': v27_missing},
         'loadable': all(loadable_checks.values()),
         'instruction_relocation_complete': all(reloc_checks.values()),
         'runtime_qualified': all(runtime_checks.values()),

@@ -49,7 +49,7 @@
  *  - the v25 device photo reached S5.36 PRE_STARTUP_EARLY after the logo and
  *    panicked in mc_provider.c:505 (SHA-384 self-test failed); v26 fixes the
  *    minicrypto SHA2 capability field and forces SHA-384/SHA-512 to scalar
- *    compression (the marker banner bumps V25 -> V26).
+ *    compression (the marker banner bumps V25 -> V26; v27 adds fault regs/backtrace).
  *
  * The code uses no FP/SIMD and no external library calls (constant /10 is
  * lowered to arm64 udiv), and is built with -ffreestanding -fno-builtin
@@ -130,7 +130,8 @@ static f_u32 g_fb_use;
 static f_u32 g_sub_count;
 static f_u32 g_last_stage;
 static const char *g_last_label;
-static f_u32 g_banner_done;
+static f_u32 g_fault_banner_done;
+static f_u32 g_panic_banner_done;
 
 /* Keep all v20/v21/v22 marker literals and add the v23 build marker in one used blob. */
 static const char fairlady_build_markers[] __attribute__((used)) =
@@ -141,7 +142,9 @@ static const char fairlady_build_markers[] __attribute__((used)) =
 	"FAIRLADY XNU V24 POST_VM_MARKERS FAULT_BANNER\0"
 	"FAIRLADY XNU V25 GIC_NODE_FIX POST_S4_87\0"
 	"EARLY DIAGNOSTIC V25 ALIAS-ONLY FB WRITE\0"
-	"FAIRLADY XNU V26 MINICRYPTO_SHA384_FIX\0";
+	"FAIRLADY XNU V26 MINICRYPTO_SHA384_FIX\0"
+	"FAIRLADY XNU V27 FAULT_REGS_BACKTRACE\0"
+	"EARLY DIAGNOSTIC V27 FAULT_REGS_BACKTRACE\0";
 
 static f_u32 stage_color(f_u32 stage);
 f_u64 fairlady_early_fb_bytes(void);
@@ -642,68 +645,169 @@ draw_reason_text(f_u32 x, f_u32 y, const char *s, f_u32 scale, f_u32 color, f_u3
 	}
 }
 
-/* v24: visible FAULT/PANIC banner through the v23-verified g_fb_alias only.
- * It deliberately overwrites only rows 0..429, keeping the 12-row stage
- * window (430+), diagnostic band and footer intact for a single photo. */
-static void
-fairlady_early_banner(const char *title, const char *reason,
-    f_u64 esr, f_u64 elr, f_u64 far, f_u64 spsr)
+/* v27: compact FAULT/PANIC banner through the v23-verified g_fb_alias only.
+ * The FAULT banner overwrites rows 0..429, keeping the 12-row stage window
+ * (430+), diagnostic band and footer intact.  A later real PANIC banner uses
+ * rows 1480..1909 so the first FAULT banner and the "FAULT HANDLED" strip at
+ * 1400..1443 remain visible in the same photo. */
+typedef struct fairlady_saved_state64 {
+	f_u32 flavor;
+	f_u32 count;
+	f_u64 x[29];
+	f_u64 fp;
+	f_u64 lr;
+	f_u64 sp;
+	f_u64 pc;
+	f_u32 cpsr;
+	f_u32 reserved;
+	f_u64 far;
+	f_u64 esr;
+} fairlady_saved_state64_t;
+
+static f_u32
+draw_label_hex(f_u32 x, f_u32 y, const char *label, f_u64 v, f_u32 digits,
+    f_u32 scale, f_u32 color)
 {
-	f_u32 x, y;
-	if (g_banner_done != 0U || g_screen_ready == 0U ||
-	    g_fb_alias < 0xFFFF000000000000ULL || g_fb_width < 640U ||
-	    g_fb_height < 1400U) {
+	x = draw_text(x, y, label, scale, 0xFFA0A0A0U);
+	return draw_hex(x, y, v, digits, scale, color) + 12U;
+}
+
+static f_u32
+draw_prefixed_index_hex(f_u32 x, f_u32 y, const char *prefix, f_u32 idx,
+    f_u64 v, f_u32 scale, f_u32 color)
+{
+	char label[16];
+	f_u32 n = 0U;
+	f_u32 i = 0U;
+
+	while (prefix[i] != '\0' && n < 8U) {
+		label[n++] = prefix[i++];
+	}
+	if (idx >= 10U) {
+		label[n++] = (char)('0' + ((idx / 10U) % 10U));
+	}
+	label[n++] = (char)('0' + (idx % 10U));
+	label[n++] = '=';
+	label[n++] = '0';
+	label[n++] = 'X';
+	label[n] = '\0';
+	x = draw_text(x, y, label, scale, 0xFFA0A0A0U);
+	return draw_hex(x, y, v, 16U, scale, color) + 12U;
+}
+
+static void
+fairlady_early_banner(f_u32 y0, const char *title, const char *reason,
+    f_u64 esr, f_u64 elr, f_u64 far, f_u64 spsr,
+    const f_u64 *regs8, f_u64 sp, f_u64 fp, f_u64 lr, f_u64 pc,
+    const f_u64 *bt, f_u32 bt_count, f_u32 show_regs)
+{
+	f_u32 x, y, i;
+
+	if (g_screen_ready == 0U || g_fb_alias < 0xFFFF000000000000ULL ||
+	    g_fb_width < 640U || g_fb_height < 1400U ||
+	    y0 + 430U > g_fb_height) {
 		return;
 	}
-	g_banner_done = 1U;
 	g_draw_base = g_fb_alias;
 	g_vm_phase = 1U;
-	fill_rect(0U, 0U, g_fb_width, 430U, 0xFF300000U);
-	fill_rect(0U, 0U, g_fb_width, 14U, 0xFFFFFFFFU);
-	fill_rect(0U, 14U, g_fb_width, 6U, 0xFFFF0000U);
-	draw_text(40U, 36U, title, 6U, 0xFFFFFFFFU);
+	fill_rect(0U, y0, g_fb_width, 430U, 0xFF300000U);
+	fill_rect(0U, y0, g_fb_width, 14U, 0xFFFFFFFFU);
+	fill_rect(0U, y0 + 14U, g_fb_width, 6U, 0xFFFF0000U);
+	draw_text(40U, y0 + 26U, title, 5U, 0xFFFFFFFFU);
 
+	y = y0 + 76U;
 	x = 40U;
-	y = 120U;
 	x = draw_text(x, y, "STG=", 3U, 0xFFA0A0A0U);
 	x = draw_stage_id(x, y, g_last_stage, 3U, 0xFFFFFF00U);
 	draw_text(x + 18U, y, (g_last_label != (const char *)0) ? g_last_label : "?",
 	    3U, 0xFFFFFFFFU);
 
+	y = y0 + 108U;
 	x = 40U;
-	y = 176U;
-	x = draw_text(x, y, "ESR=0X", 3U, 0xFFA0A0A0U);
-	x = draw_hex(x, y, esr, 16U, 3U, 0xFFFFFFFFU);
-	x = draw_text(x, y, " ELR=0X", 3U, 0xFFA0A0A0U);
-	draw_hex(x, y, elr, 16U, 3U, 0xFFFFFFFFU);
+	x = draw_label_hex(x, y, "ESR=0X", esr, 16U, 2U, 0xFFFFFFFFU);
+	x = draw_label_hex(x, y, "ELR=0X", elr, 16U, 2U, 0xFFFFFFFFU);
+	x = draw_label_hex(x, y, "FAR=0X", far, 16U, 2U, 0xFFFFFFFFU);
+	(void)draw_label_hex(x, y, "SPSR=0X", spsr, 8U, 2U, 0xFFFFFFFFU);
+
+	if (show_regs != 0U && regs8 != (const f_u64 *)0) {
+		y = y0 + 138U;
+		x = 40U;
+		for (i = 0U; i < 4U; i++) {
+			x = draw_prefixed_index_hex(x, y, "X", i, regs8[i],
+			    2U, 0xFFFFFFFFU);
+		}
+		y = y0 + 168U;
+		x = 40U;
+		for (i = 4U; i < 8U; i++) {
+			x = draw_prefixed_index_hex(x, y, "X", i, regs8[i],
+			    2U, 0xFFFFFFFFU);
+		}
+		y = y0 + 198U;
+		x = 40U;
+		x = draw_label_hex(x, y, "SP=0X", sp, 16U, 2U, 0xFFFFFFFFU);
+		x = draw_label_hex(x, y, "FP=0X", fp, 16U, 2U, 0xFFFFFFFFU);
+		x = draw_label_hex(x, y, "LR=0X", lr, 16U, 2U, 0xFFFFFFFFU);
+		(void)draw_label_hex(x, y, "PC=0X", pc, 16U, 2U, 0xFFFFFFFFU);
+
+		y = y0 + 228U;
+		x = 40U;
+		for (i = 0U; i < 4U; i++) {
+			f_u64 v = (bt != (const f_u64 *)0 && i < bt_count) ?
+			    bt[i] : 0ULL;
+			x = draw_prefixed_index_hex(x, y, "BT", i, v,
+			    2U, 0xFF00FFFFU);
+		}
+		y = y0 + 258U;
+		x = 40U;
+		for (i = 4U; i < 8U; i++) {
+			f_u64 v = (bt != (const f_u64 *)0 && i < bt_count) ?
+			    bt[i] : 0ULL;
+			x = draw_prefixed_index_hex(x, y, "BT", i, v,
+			    2U, 0xFF00FFFFU);
+		}
+		y = y0 + 288U;
+		x = 40U;
+		x = draw_text(x, y, "BTC=", 2U, 0xFFA0A0A0U);
+		x = draw_dec(x, y, bt_count, 2U, 0xFFFFFFFFU);
+		draw_text(x + 12U, y, "REASON ", 2U, 0xFFA0A0A0U);
+		draw_reason_text(x + 12U + 7U * 12U, y + 2U, reason, 2U,
+		    0xFFFFFFFFU, 58U);
+	} else {
+		y = y0 + 138U;
+		draw_text(40U, y, "REASON ", 3U, 0xFFA0A0A0U);
+		draw_reason_text(40U + 7U * 18U, y + 4U, reason, 2U,
+		    0xFFFFFFFFU, 78U);
+	}
 
 	x = 40U;
-	y = 226U;
-	x = draw_text(x, y, "FAR=0X", 3U, 0xFFA0A0A0U);
-	x = draw_hex(x, y, far, 16U, 3U, 0xFFFFFFFFU);
-	x = draw_text(x, y, " SPSR=0X", 3U, 0xFFA0A0A0U);
-	draw_hex(x, y, spsr, 8U, 3U, 0xFFFFFFFFU);
-
-	draw_text(40U, 286U, "REASON ", 3U, 0xFFA0A0A0U);
-	draw_reason_text(40U + 7U * 18U, 290U, reason, 2U, 0xFFFFFFFFU, 78U);
-
-	x = 40U;
-	y = 350U;
+	y = y0 + 326U;
 	x = draw_text(x, y, "ALIAS=0X", 2U, 0xFFA0A0A0U);
 	x = draw_hex(x, y, g_fb_alias, 16U, 2U, 0xFF00FFFFU);
-	draw_text(x + 12U, y, " STAGE=0X", 2U, 0xFFA0A0A0U);
-	draw_hex(x + 12U + 9U * 12U, y, (f_u64)g_last_stage, 4U, 2U, 0xFFFFFFFFU);
-	draw_text(40U, 384U, "EARLY DIAGNOSTIC V26 MINICRYPTO_SHA384_FIX", 2U, 0xFFFFC0C0U);
+	x += 12U;
+	x = draw_text(x, y, "STAGE=0X", 2U, 0xFFA0A0A0U);
+	x = draw_hex(x, y, (f_u64)g_last_stage, 4U, 2U, 0xFFFFFFFFU);
+	draw_text(x + 12U, y, "V27 REG_BT", 2U, 0xFFFFC0C0U);
+	draw_text(40U, y0 + 356U, "EARLY DIAGNOSTIC V27 FAULT_REGS_BACKTRACE",
+	    2U, 0xFFFFC0C0U);
 
 	screen_barrier();
-	flush_fb_rows(0U, 430U);
+	flush_fb_rows(y0, 430U);
 }
 
 /* Called from sleh_synchronous() before current_thread()/panic paths. */
 void
-fairlady_early_fault_report(f_u64 esr, f_u64 far)
+fairlady_early_fault_report(f_u64 esr, f_u64 far, const void *saved_state,
+    const f_u64 *bt, f_u32 bt_count)
 {
 	f_u64 spsr = fairlady_read_spsr_el1();
+	f_u64 elr = fairlady_read_elr_el1();
+	f_u64 regs8[8] = { 0, 0, 0, 0, 0, 0, 0, 0 };
+	f_u64 sp = 0ULL;
+	f_u64 fp = 0ULL;
+	f_u64 lr = 0ULL;
+	f_u64 pc = 0ULL;
+	f_u32 i;
+
 	if ((spsr & 0xFULL) == 0ULL) {
 		/* EL0t user fault: do not overwrite the kernel bring-up screen. */
 		return;
@@ -713,21 +817,81 @@ fairlady_early_fault_report(f_u64 esr, f_u64 far)
 		/* Before S4.1 or long after early boot: leave normal handling alone. */
 		return;
 	}
+	if (saved_state != (const void *)0) {
+		const fairlady_saved_state64_t *st =
+		    (const fairlady_saved_state64_t *)saved_state;
+		if (st->flavor == 21U) {
+			for (i = 0U; i < 8U; i++) {
+				regs8[i] = st->x[i];
+			}
+			sp = st->sp;
+			fp = st->fp;
+			lr = st->lr;
+			pc = st->pc;
+			if (elr == 0ULL) {
+				elr = pc;
+			}
+		}
+	}
 	if (esr == 0ULL && far == 0ULL) {
 		esr = fairlady_read_esr_el1();
 		far = fairlady_read_far_el1();
 	}
-	fairlady_early_banner("FAULT SYNC", "EL1 SYNCHRONOUS EXCEPTION",
-	    esr, fairlady_read_elr_el1(), far, spsr);
+	if (g_fault_banner_done != 0U) {
+		return;
+	}
+	g_fault_banner_done = 1U;
+	fairlady_early_banner(0U, "FAULT SYNC", "EL1 SYNCHRONOUS EXCEPTION",
+	    esr, elr, far, spsr, regs8, sp, fp, lr, pc, bt, bt_count, 1U);
+}
+
+/* Called only after a handler (arm_fast_fault/vm_fault) returns KERN_SUCCESS. */
+void
+fairlady_early_fault_handled(f_u64 far)
+{
+	f_u32 x;
+
+	if (g_screen_ready == 0U || g_fault_banner_done == 0U ||
+	    g_fb_alias < 0xFFFF000000000000ULL || g_fb_width < 640U) {
+		return;
+	}
+	if (!((g_last_stage >= 41U && g_last_stage < 600U) ||
+	    (g_last_stage >= 5U && g_last_stage <= 7U))) {
+		return;
+	}
+	g_draw_base = g_fb_alias;
+	g_vm_phase = 1U;
+	fill_rect(0U, 1400U, g_fb_width, 44U, 0xFF003000U);
+	fill_rect(0U, 1400U, g_fb_width, 4U, 0xFF00FF00U);
+	x = 40U;
+	x = draw_text(x, 1414U, "FAULT HANDLED FAR=0X", 2U, 0xFFFFFFFFU);
+	x = draw_hex(x, 1414U, far, 16U, 2U, 0xFF00FF00U);
+	draw_text(x + 12U, 1414U, "VM_FAULT_OK", 2U, 0xFF00FF00U);
+	screen_barrier();
+	flush_fb_rows(1400U, 44U);
 }
 
 /* Called from boot_progress_panic() before loader_panic_log(). */
 void
 fairlady_early_panic_report(const char *reason)
 {
-	fairlady_early_banner("PANIC", reason,
+	f_u32 y0;
+
+	if (g_panic_banner_done != 0U) {
+		return;
+	}
+	y0 = (g_fault_banner_done != 0U) ? 1480U : 0U;
+	if (g_screen_ready == 0U || g_fb_alias < 0xFFFF000000000000ULL ||
+	    g_fb_width < 640U || g_fb_height < 1400U ||
+	    y0 + 430U > g_fb_height) {
+		return;
+	}
+	g_panic_banner_done = 1U;
+	fairlady_early_banner(y0, "PANIC", reason,
 	    fairlady_read_esr_el1(), fairlady_read_elr_el1(),
-	    fairlady_read_far_el1(), fairlady_read_spsr_el1());
+	    fairlady_read_far_el1(), fairlady_read_spsr_el1(),
+	    (const f_u64 *)0, 0ULL, 0ULL, 0ULL, 0ULL,
+	    (const f_u64 *)0, 0U, 0U);
 }
 
 static f_u32 stage_color(f_u32 stage)
@@ -1113,7 +1277,7 @@ fairlady_early_entry_c(f_u64 boot_args_pa)
 	if (g_fb_width > 148U) {
 		fill_rect(g_fb_width - 88U, 64U, 48U, 48U, 0xFFFF00FFU);
 	}
-	draw_text(40U, 64U, "FAIRLADY XNU V26", 6U, 0xFFFFFFFFU);
+	draw_text(40U, 64U, "FAIRLADY XNU V27", 6U, 0xFFFFFFFFU);
 	draw_text(40U, 196U, "ULTRA-EARLY SCREEN MARKER", 4U, 0xFF00FFFFU);
 	draw_text(40U, 300U, "BA=0X", 3U, 0xFFA0A0A0U);
 	draw_hex(40U + 7U * 18U, 300U, boot_args_pa, 8U, 3U, 0xFFFFFFFFU);
