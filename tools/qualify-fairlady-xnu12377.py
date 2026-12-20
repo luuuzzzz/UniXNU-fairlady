@@ -274,6 +274,17 @@ def main():
         b'S5.99 SETCONF_DONE',
     )
     v28_missing = [m.decode('ascii') for m in v28_markers if m not in data]
+    v29_markers = (
+        b'FAIRLADY XNU V29', b'FAIRLADY XNU V29 DISPCC_SM8850 LOGO_CLEAN',
+        b'EARLY DIAGNOSTIC V29 DISPCC_SM8850 LOGO_CLEAN',
+        b'EARLY DIAGNOSTIC V29 ENTRY REPORT NOT PANIC',
+        b'EARLY DIAGNOSTIC V29 PANIC CONFIRMED', b'V29 REG_BT_SLOT EVT=',
+        b'V29 LOGO MODE',
+        b'MINIIOMFB SM8850 DISPCC=0X09BA2000 DSI0=0X09AC0000 DCS_DEFAULT=0',
+        b'S6.00 PRE_IOFINDBSDRoot', b'S6.01 IOFINDBSDRoot_DONE',
+        b'S6.02 PRE_VFS_MOUNTROOT_S6', b'S6.03 VFS_MOUNTROOT_RETURN',
+    )
+    v29_missing = [m.decode('ascii') for m in v29_markers if m not in data]
 
     loadable_checks = {
         'thin_arm64_mh_execute': info['header']['cputype'] == CPU_TYPE_ARM64 and info['header']['filetype'] == MH_EXECUTE,
@@ -301,6 +312,7 @@ def main():
         'fairlady_v26_minicrypto_sha384_fix': not v26_missing,
         'fairlady_v27_fault_regs_backtrace': not v27_missing,
         'fairlady_v28_fault_attrs_slot_guard': not v28_missing,
+        'fairlady_v29_sm8850_display_logo_clean': not v29_missing,
     }
     report = {
         'schema': 'fairlady-xnu12377-source-qualification/v1',
@@ -349,7 +361,9 @@ def main():
                    'fairlady_v27_fault_regs_backtrace': not v27_missing,
                    'v27_missing_markers': v27_missing,
                    'fairlady_v28_fault_attrs_slot_guard': not v28_missing,
-                   'v28_missing_markers': v28_missing},
+                   'v28_missing_markers': v28_missing,
+                   'fairlady_v29_sm8850_display_logo_clean': not v29_missing,
+                   'v29_missing_markers': v29_missing},
         'loadable': all(loadable_checks.values()),
         'instruction_relocation_complete': all(reloc_checks.values()),
         'runtime_qualified': all(runtime_checks.values()),

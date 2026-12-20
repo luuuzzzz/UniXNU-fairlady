@@ -1,0 +1,112 @@
+--- a/iokit/Kernel/MiniFramebufferFlip.inc
++++ b/iokit/Kernel/MiniFramebufferFlip.inc
+@@ -14,12 +14,19 @@
+  * the display controller alone, unless fb_dim asks for its layer mixers (MiniFramebufferDim.inc) or
+  * fb_dcs for the register clocks and INTF1's frame count (MiniFramebufferDCS.inc).
+  *
+- * SM8750's MDSS (0x0ae00000) has a DPU 12.0; the offsets are mainline Linux's (drivers/gpu/drm/msm/
+- * disp/dpu1, dpu_hw_sspp.c, dpu_hw_ctl.c, dpu_hw_intf.c), counted from the MDP block at MDSS + 0x1000.
+- * On the Xiaomi 15 the display could fetch from the splash region only, which is why B is there.
+- * Ported from hakios-arm64e-dada's bsd/dev/hakios_dada_dpu.c (APSL 2.0). Included by
+- * MiniIOMobileFramebuffer.cpp.
++ * fairlady SM8850 (OnePlus 15T, canoe/kaanapali) uses the Kaanapali display map: MDSS at
++ * 0x09800000 (0x1c8800 bytes from the downstream mdss_mdp reg), DISPCC at 0x09ba2000
++ * (0x20000 bytes; mainline drivers/clk/qcom/dispcc-kaanapali.c and downstream
++ * canoe.dtsi/fairlady display overlay).  disp_cc_mdss_core_gdsc stays at +0x9000, while
++ * AHB is at +0x80c4, MDP +0x8010, VSYNC +0x8040, AHB1 +0xa028 and non-GDSC AHB +0xc004.
++ * The old SM8750 constants (MDSS 0x0ae00000 / DISPCC 0x0af00000 / AHB +0x80b0) point at an
++ * unmapped device on fairlady: a read of 0x0af09000 raises a synchronous external abort.
++ * Early boot only owns the GOP framebuffer; fb_flip/fb_dim/fb_dcs default to 0, so this
++ * optional panel path is skipped until the panel power/DCS sequence is validated.
++ * Included by MiniIOMobileFramebuffer.cpp.
+  */
++static const char fairlady_v29_display_marker[] __attribute__((used)) =
++	"MINIIOMFB SM8850 DISPCC=0X09BA2000 DSI0=0X09AC0000 DCS_DEFAULT=0";
+ extern "C" vm_offset_t ml_io_map(vm_offset_t phys_addr, vm_size_t size);
+ extern "C" vm_offset_t ml_io_map_wcomb(vm_offset_t phys_addr, vm_size_t size);
+ extern "C" boolean_t pmap_valid_address(uint64_t pa);
+@@ -29,8 +36,8 @@
+ 
+ static TUNABLE(uint32_t, gFlip, "fb_flip", 0);
+ 
+-#define FLIP_MDSS_PHYS          0x0ae00000UL
+-#define FLIP_MDSS_SIZE          0x94000UL
++#define FLIP_MDSS_PHYS          0x09800000UL
++#define FLIP_MDSS_SIZE          0x1c8800UL
+ #define FLIP_MDP                0x1000u
+ #define FLIP_CTL(n)             (FLIP_MDP + 0x15000u + 0x1000u * (n))
+ #define FLIP_CTL_LAYER(n)       (4u * (n))
+@@ -130,9 +137,9 @@
+ 		const char *    name;
+ 		bool            needed;
+ 	} branches[] = {
+-		{ 0x80b0, "disp_cc_mdss_ahb_clk", true }, { 0xc004, "disp_cc_mdss_non_gdsc_ahb_clk", false },
++		{ 0x80c4, "disp_cc_mdss_ahb_clk", true }, { 0xc004, "disp_cc_mdss_non_gdsc_ahb_clk", false },
+ 		{ 0xa028, "disp_cc_mdss_ahb1_clk", false }, { 0x8010, "disp_cc_mdss_mdp_clk", true },
+-		{ 0x8030, "disp_cc_mdss_vsync_clk", false },
++		{ 0x8040, "disp_cc_mdss_vsync_clk", false },
+ 	};
+ 	vm_offset_t gcc = ml_io_map(0x127000UL, 0x1000), dispcc;
+ 	uint32_t gdsc;
+@@ -140,7 +147,7 @@
+ 	if (gcc == 0 || !flip_branch_on(gcc + 0x004, "gcc_disp_ahb_clk")) {
+ 		return false;
+ 	}
+-	dispcc = ml_io_map(0x0af00000UL, 0x10000);
++	dispcc = ml_io_map(0x09ba2000UL, 0x20000UL);
+ 	if (dispcc == 0) {
+ 		return false;
+ 	}
+@@ -334,6 +341,8 @@
+ {
+ 	uint64_t b;
+ 
++	/* fairlady SM8850 early boot: all optional panel controls default to 0
++	 * (gDcs default was 4 on annibale), so no display-register MMIO is touched. */
+ 	if ((gFlip == 0 && gDim == 0 && gDcs == 0) || !flip_clocks() ||
+ 	    (flip.mdss = ml_io_map(FLIP_MDSS_PHYS, FLIP_MDSS_SIZE)) == 0) {
+ 		return;
+--- a/iokit/Kernel/MiniFramebufferDCS.inc
++++ b/iokit/Kernel/MiniFramebufferDCS.inc
+@@ -42,7 +42,7 @@
+  * Included by MiniFramebufferFlip.inc, after MiniFramebufferDim.inc.
+  */
+ 
+-#define DCS_DEFAULT             4u              /* fb_dcs without the boot-arg */
++#define DCS_DEFAULT             0u              /* fairlady SM8850 v29: opt-in fb_dcs only; annibale used 4 */
+ 
+ static TUNABLE(uint32_t, gDcs, "fb_dcs", DCS_DEFAULT);
+ 
+@@ -52,7 +52,7 @@
+ void annibale_tl(const char * format, ...) __printflike(1, 2);
+ }
+ 
+-#define DCS_DSI0_PHYS           0x0ae94000UL
++#define DCS_DSI0_PHYS           0x09ac0000UL  /* canoe/fairlady SM8850 DSI0 (old SM8750 was 0x0ae94000) */
+ #define DCS_DSI_SIZE            0x1000UL
+ 
+ #define DSI_HW_VERSION          0x000
+--- a/bsd/kern/bsd_init.c
++++ b/bsd/kern/bsd_init.c
+@@ -922,7 +922,10 @@
+ 
+ 		bsd_init_kprintf("vfs_mountroot\n");
+ 	fairlady_early_screen_stage_alias(582, "S5.82 PRE_VFS_MOUNTROOT");
+-		if (0 == (err = vfs_mountroot())) {
++		fairlady_early_screen_stage_alias(602, "S6.02 PRE_VFS_MOUNTROOT_S6");
++		err = vfs_mountroot();
++		fairlady_early_screen_stage_alias(603, "S6.03 VFS_MOUNTROOT_RETURN");
++		if (0 == err) {
+ 		fairlady_early_screen_stage_alias(584, "S5.84 VFS_MOUNTROOT_OK");
+ 			break;
+ 		}
+@@ -1169,7 +1172,9 @@
+ 	u_int32_t       flags;
+ 	kern_return_t   err;
+ 
++	fairlady_early_screen_stage_alias(600, "S6.00 PRE_IOFINDBSDRoot");
+ 	err = IOFindBSDRoot(rootdevice, sizeof(rootdevice), &rootdev, &flags);
++	fairlady_early_screen_stage_alias(601, "S6.01 IOFINDBSDRoot_DONE");
+ 	if (err) {
+ 		printf("setconf: IOFindBSDRoot returned an error (%d);"
+ 		    "setting rootdevice to 'sd0a'.\n", err);     /* XXX DEBUG TEMP */

@@ -1,9 +1,10 @@
 /*
- * fairlady v26 minicrypto SHA-384 fix (v20 S1..S7, v21 S4.1..S4.10, v22
- * diagnostics, v23 high-VA FB alias, v24 post-VM markers/fault banner,
- * v25 /arm-io/gic ADT fix and v27 fault regs/backtrace retained; v28 adds
- * slot-guarded multi-banner reporting, fault-attribute diagnostics and
- * S5.85..S5.99 post-autoconf markers).
+ * fairlady v27 fault regs/backtrace, v28 slot-guarded multi-banner reporting
+ * and S5.85..S5.99 markers retained; v29 adds the SM8850 DISPCC/gdsc and
+ * DSI0 address correction in IOMobileFramebuffer (with optional panel paths
+ * skipped by default), S6.00..S6.03 setconf/mountroot markers, and a compact
+ * LOGO_MODE footer that stops the early stage list/diag band from erasing
+ * the 192x240 Apple logo and 1216x2640 progress bar after LOGO_ENTER).
  *
  * This file is linked into xnu-12377.121.6 for the OnePlus 15T (fairlady /
  * SM8850) and is deliberately freestanding: fairlady_early_entry_c() runs from
@@ -133,6 +134,7 @@ static f_u32 g_sub_count;
 static f_u32 g_last_stage;
 static const char *g_last_label;
 static f_u32 g_banner_events;
+static f_u32 g_logo_mode;       /* v29: logo handoff; compact footer only */
 static f_u32 g_banner_slot_kind[3]; /* v28: 0 empty, 1 entry report, 2 confirmed panic */
 static f_u32 g_hk_count;
 static f_u32 g_vf_ok_count;
@@ -169,9 +171,16 @@ static const char fairlady_build_markers[] __attribute__((used)) =
 	"EARLY DIAGNOSTIC V28 FAULT_ATTRS_SLOT_GUARD\0"
 	"EARLY DIAGNOSTIC V28 ENTRY REPORT NOT PANIC\0"
 	"EARLY DIAGNOSTIC V28 PANIC CONFIRMED\0"
-	"V28 REG_BT_SLOT EVT=\0";
+	"V28 REG_BT_SLOT EVT=\0"
+	"FAIRLADY XNU V29 DISPCC_SM8850 LOGO_CLEAN\0"
+	"EARLY DIAGNOSTIC V29 DISPCC_SM8850 LOGO_CLEAN\0"
+	"EARLY DIAGNOSTIC V29 ENTRY REPORT NOT PANIC\0"
+	"EARLY DIAGNOSTIC V29 PANIC CONFIRMED\0"
+	"V29 REG_BT_SLOT EVT=\0"
+	"V29 LOGO MODE\0";
 
 static f_u32 stage_color(f_u32 stage);
+static f_u32 draw_stage_id(f_u32 x, f_u32 y, f_u32 stage, f_u32 scale, f_u32 color);
 f_u64 fairlady_early_fb_bytes(void);
 
 /* 5x7 glyphs, five bits per row, MSB = leftmost column. */
@@ -401,7 +410,7 @@ static void fairlady_select_draw_base(void)
 static f_u32
 fairlady_fault_stage_active(void)
 {
-	return ((g_last_stage >= 41U && g_last_stage < 600U) ||
+	return ((g_last_stage >= 41U && g_last_stage < 700U) ||
 	    (g_last_stage >= 5U && g_last_stage <= 7U)) ? 1U : 0U;
 }
 
@@ -417,10 +426,21 @@ fairlady_fault_ui_active(void)
 	return 1U;
 }
 
+static f_u32
+fairlady_fault_status_y(void)
+{
+	/* v29: once the logo is on screen, keep the status line above the compact
+	 * bottom footer so the logo and progress bar remain unobstructed. */
+	if (g_logo_mode != 0U && g_fb_height > 220U) {
+		return g_fb_height - 126U;
+	}
+	return 1354U;
+}
+
 static void
 draw_fault_status_line(void)
 {
-	f_u32 x;
+	f_u32 x, y;
 	const f_u32 grey = 0xFFA0A0A0U;
 	const f_u32 white = 0xFFFFFFFFU;
 	const f_u32 green = 0xFF00FF00U;
@@ -429,37 +449,40 @@ draw_fault_status_line(void)
 	if (g_screen_ready == 0U || g_fb_width < 640U || g_fb_height < 1400U) {
 		return;
 	}
-	fill_rect(0U, 1354U, g_fb_width, 32U, 0xFF000000U);
-	fill_rect(0U, 1354U, g_fb_width, 2U, 0xFF808080U);
+	y = fairlady_fault_status_y();
+	fill_rect(0U, y, g_fb_width, 32U, 0xFF000000U);
+	fill_rect(0U, y, g_fb_width, 2U, 0xFF808080U);
 	x = 40U;
-	x = draw_text(x, 1360U, "HK=", 2U, grey);
-	x = draw_dec(x, 1360U, g_hk_count, 2U, white);
-	x = draw_text(x, 1360U, " VFOK=", 2U, grey);
-	x = draw_dec(x, 1360U, g_vf_ok_count, 2U, green);
-	x = draw_text(x, 1360U, " VFFL=", 2U, grey);
-	x = draw_dec(x, 1360U, g_vf_fail_count, 2U, red);
-	x = draw_text(x, 1360U, " VFR=0X", 2U, grey);
-	x = draw_hex(x, 1360U, g_vf_last_result, 8U, 2U, white);
-	x = draw_text(x, 1360U, " FAST=", 2U, grey);
-	x = draw_dec(x, 1360U, g_fast_ok_count, 2U, green);
-	x = draw_text(x, 1360U, " REC=", 2U, grey);
-	x = draw_dec(x, 1360U, g_recover_ok_count, 2U, green);
-	x = draw_text(x, 1360U, " FE=", 2U, grey);
-	x = draw_dec(x, 1360U, g_fault_entry_count, 2U, white);
-	x = draw_text(x, 1360U, " PAN=", 2U, grey);
-	draw_dec(x, 1360U, g_panic_count, 2U, red);
+	x = draw_text(x, y + 6U, "HK=", 2U, grey);
+	x = draw_dec(x, y + 6U, g_hk_count, 2U, white);
+	x = draw_text(x, y + 6U, " VFOK=", 2U, grey);
+	x = draw_dec(x, y + 6U, g_vf_ok_count, 2U, green);
+	x = draw_text(x, y + 6U, " VFFL=", 2U, grey);
+	x = draw_dec(x, y + 6U, g_vf_fail_count, 2U, red);
+	x = draw_text(x, y + 6U, " VFR=0X", 2U, grey);
+	x = draw_hex(x, y + 6U, g_vf_last_result, 8U, 2U, white);
+	x = draw_text(x, y + 6U, " FAST=", 2U, grey);
+	x = draw_dec(x, y + 6U, g_fast_ok_count, 2U, green);
+	x = draw_text(x, y + 6U, " REC=", 2U, grey);
+	x = draw_dec(x, y + 6U, g_recover_ok_count, 2U, green);
+	x = draw_text(x, y + 6U, " FE=", 2U, grey);
+	x = draw_dec(x, y + 6U, g_fault_entry_count, 2U, white);
+	x = draw_text(x, y + 6U, " PAN=", 2U, grey);
+	draw_dec(x, y + 6U, g_panic_count, 2U, red);
 }
 
 static void
 fairlady_redraw_fault_status(void)
 {
+	f_u32 y;
 	if (fairlady_fault_ui_active() == 0U) {
 		return;
 	}
 	fairlady_select_draw_base();
 	draw_fault_status_line();
 	screen_barrier();
-	flush_fb_rows(1354U, 32U);
+	y = fairlady_fault_status_y();
+	flush_fb_rows(y, 32U);
 }
 
 /* Fixed RAM-only diagnostic band.  Rows 1036..1314 are chosen so that even if
@@ -551,7 +574,10 @@ static void draw_footer(f_u32 stage, const char *label, f_u32 color)
 	fill_rect(0, y, g_fb_width, 8U, color);
 	x = 40U;
 	x = draw_text(x, y + 32U, "LAST STAGE ", 4U, 0xFFFFFFFFU);
-	if (stage >= 500U && stage < 600U) {
+	if (stage >= 600U && stage < 700U) {
+		draw_text(x, y + 32U, "S6.", 4U, color);
+		draw_dec(x + 3U * 24U, y + 32U, stage - 600U, 4U, color);
+	} else if (stage >= 500U && stage < 600U) {
 		draw_text(x, y + 32U, "S5.", 4U, color);
 		draw_dec(x + 3U * 24U, y + 32U, stage - 500U, 4U, color);
 	} else if (stage >= 400U) {
@@ -594,11 +620,40 @@ static void draw_footer(f_u32 stage, const char *label, f_u32 color)
 	}
 }
 
+/* v29: after LOGO_ENTER/LOGO_BODY the full 12-row stage list, diagnostic
+ * band and 220-row footer would repaint rows 1036..1386 on every marker and
+ * overwrite the centred 192x240 Apple logo (rows 1140..1379) and progress bar
+ * (1410..1417).  Keep only a compact bottom status strip in logo mode. */
+static void
+draw_logo_status(f_u32 stage, const char *label, f_u32 color)
+{
+	f_u32 y, x;
+
+	if (!g_screen_ready || g_fb_width < 640U || g_fb_height < 1400U) {
+		return;
+	}
+	y = g_fb_height - 86U;
+	fill_rect(0U, y, g_fb_width, 86U, 0xFF000000U);
+	fill_rect(0U, y, g_fb_width, 4U, color);
+	x = 40U;
+	x = draw_text(x, y + 14U, "V29 LOGO MODE ", 3U, 0xFFA0A0A0U);
+	x = draw_stage_id(x, y + 14U, stage, 3U, color);
+	draw_text(x + 18U, y + 14U, (label != (const char *)0) ? label : "?", 3U, 0xFFFFFFFFU);
+	draw_text(40U, y + 52U, "APPLE LOGO + PROGRESS BAR PRESERVED", 2U, 0xFF80FF80U);
+	screen_barrier();
+	if (g_vm_phase) {
+		flush_fb_rows(y, 86U);
+	}
+}
+
 static void screen_stage(f_u32 stage, const char *label, f_u32 color)
 {
 	f_u32 slot, count, base, i, y;
 	if (!g_screen_ready) {
 		return;
+	}
+	if (stage == 560U || stage == 7U) {
+		g_logo_mode = 1U;
 	}
 	g_last_stage = stage;
 	g_last_label = label;
@@ -612,6 +667,10 @@ static void screen_stage(f_u32 stage, const char *label, f_u32 color)
 	g_stage_lines++;
 	count = (g_stage_lines < STAGE_RING) ? g_stage_lines : STAGE_RING;
 	base = g_stage_lines - count;
+	if (g_logo_mode != 0U) {
+		draw_logo_status(stage, label, color);
+		return;
+	}
 	fill_rect(56U, STAGE_TOP_Y, g_fb_width - 112U, STAGE_RING * STAGE_STEP_Y, 0xFF101820U);
 	for (i = 0U; i < count; i++) {
 		f_u32 idx = (base + i) % STAGE_RING;
@@ -701,6 +760,10 @@ fairlady_read_spsr_el1(void)
 static f_u32
 draw_stage_id(f_u32 x, f_u32 y, f_u32 stage, f_u32 scale, f_u32 color)
 {
+	if (stage >= 600U && stage < 700U) {
+		x = draw_text(x, y, "S6.", scale, color);
+		return draw_dec(x, y, stage - 600U, scale, color);
+	}
 	if (stage >= 500U && stage < 600U) {
 		x = draw_text(x, y, "S5.", scale, color);
 		return draw_dec(x, y, stage - 500U, scale, color);
@@ -879,11 +942,11 @@ fairlady_early_banner(f_u32 y0, const char *title, const char *reason,
 	x += 12U;
 	x = draw_text(x, y, "STAGE=0X", 2U, 0xFFA0A0A0U);
 	x = draw_hex(x, y, (f_u64)g_last_stage, 4U, 2U, 0xFFFFFFFFU);
-	x = draw_text(x + 12U, y, "V28 REG_BT_SLOT EVT=", 2U, 0xFFFFC0C0U);
+	x = draw_text(x + 12U, y, "V29 REG_BT_SLOT EVT=", 2U, 0xFFFFC0C0U);
 	draw_dec(x, y, g_banner_events, 2U, 0xFFFFC0C0U);
 	draw_text(40U, y0 + 356U, (confirmed_panic != 0U) ?
-	    "EARLY DIAGNOSTIC V28 PANIC CONFIRMED" :
-	    "EARLY DIAGNOSTIC V28 ENTRY REPORT NOT PANIC", 2U, 0xFFFFC0C0U);
+	    "EARLY DIAGNOSTIC V29 PANIC CONFIRMED" :
+	    "EARLY DIAGNOSTIC V29 ENTRY REPORT NOT PANIC", 2U, 0xFFFFC0C0U);
 
 	screen_barrier();
 	flush_fb_rows(y0, 430U);
@@ -1034,6 +1097,7 @@ fairlady_early_fault_handled(f_u64 far)
 	f_u32 x;
 	f_u32 kind;
 	f_u32 new_page;
+	f_u32 y;
 	f_u64 result;
 
 	if (fairlady_fault_ui_active() == 0U) {
@@ -1044,28 +1108,31 @@ fairlady_early_fault_handled(f_u64 far)
 	new_page = (result == 0ULL && (kind == 0U || kind == 1U)) ? 1U : 0U;
 	g_draw_base = g_fb_alias;
 	g_vm_phase = 1U;
-	fill_rect(0U, 1400U, g_fb_width, 44U, 0xFF003000U);
-	fill_rect(0U, 1400U, g_fb_width, 4U, 0xFF00FF00U);
+	/* v29: rows 1400..1443 overlap the progress bar (1410..1417) after the
+	 * logo is shown; move the green strip to the free gap 1428..1471. */
+	y = (g_logo_mode != 0U) ? 1428U : 1400U;
+	fill_rect(0U, y, g_fb_width, 44U, 0xFF003000U);
+	fill_rect(0U, y, g_fb_width, 4U, 0xFF00FF00U);
 	x = 40U;
-	x = draw_text(x, 1414U, "FAULT HANDLED FAR=0X", 2U, 0xFFFFFFFFU);
-	x = draw_hex(x, 1414U, far, 16U, 2U, 0xFF00FF00U);
+	x = draw_text(x, y + 14U, "FAULT HANDLED FAR=0X", 2U, 0xFFFFFFFFU);
+	x = draw_hex(x, y + 14U, far, 16U, 2U, 0xFF00FF00U);
 	x += 12U;
-	x = draw_text(x, 1414U, "VFR=0X", 2U, 0xFFA0A0A0U);
-	x = draw_hex(x, 1414U, result, 8U, 2U, 0xFF00FF00U);
+	x = draw_text(x, y + 14U, "VFR=0X", 2U, 0xFFA0A0A0U);
+	x = draw_hex(x, y + 14U, result, 8U, 2U, 0xFF00FF00U);
 	x += 12U;
-	x = draw_text(x, 1414U, "K=", 2U, 0xFFA0A0A0U);
-	x = draw_dec(x, 1414U, kind, 2U, 0xFFFFFFFFU);
-	x = draw_text(x + 12U, 1414U, "FST=", 2U, 0xFFA0A0A0U);
-	x = draw_dec(x, 1414U, g_fault_enter_first, 2U, 0xFFFFFFFFU);
-	x = draw_text(x + 12U, 1414U, "WR=", 2U, 0xFFA0A0A0U);
-	x = draw_dec(x, 1414U, g_fault_enter_write, 2U, 0xFFFFFFFFU);
-	x = draw_text(x + 12U, 1414U, "NEW=", 2U, 0xFFA0A0A0U);
-	x = draw_dec(x, 1414U, new_page, 2U, 0xFFFFFFFFU);
+	x = draw_text(x, y + 14U, "K=", 2U, 0xFFA0A0A0U);
+	x = draw_dec(x, y + 14U, kind, 2U, 0xFFFFFFFFU);
+	x = draw_text(x + 12U, y + 14U, "FST=", 2U, 0xFFA0A0A0U);
+	x = draw_dec(x, y + 14U, g_fault_enter_first, 2U, 0xFFFFFFFFU);
+	x = draw_text(x + 12U, y + 14U, "WR=", 2U, 0xFFA0A0A0U);
+	x = draw_dec(x, y + 14U, g_fault_enter_write, 2U, 0xFFFFFFFFU);
+	x = draw_text(x + 12U, y + 14U, "NEW=", 2U, 0xFFA0A0A0U);
+	x = draw_dec(x, y + 14U, new_page, 2U, 0xFFFFFFFFU);
 	x += 12U;
-	draw_text(x, 1414U, (kind == 1U) ? "VM_FAULT_OK" : "FAST_FAULT_OK",
+	draw_text(x, y + 14U, (kind == 1U) ? "VM_FAULT_OK" : "FAST_FAULT_OK",
 	    2U, 0xFF00FF00U);
 	screen_barrier();
-	flush_fb_rows(1400U, 44U);
+	flush_fb_rows(y, 44U);
 }
 
 /* Called from boot_progress_panic() before loader_panic_log().  This is the
@@ -1096,6 +1163,9 @@ static f_u32 stage_color(f_u32 stage)
 	}
 	if (stage >= 480U && stage <= 499U) {
 		return 0xFF80FF80U;
+	}
+	if (stage >= 600U && stage < 700U) {
+		return 0xFF80FFFFU;
 	}
 	if (stage >= 500U && stage < 600U) {
 		return 0xFFFFA000U;
@@ -1358,6 +1428,7 @@ fairlady_early_entry_c(f_u64 boot_args_pa)
 	f_u32 raw_ok = 0U;
 
 	g_screen_ready = 0U;
+	g_logo_mode = 0U;
 	g_screen_kva = 0U;
 	g_stage_lines = 0U;
 	g_trace_count = 0U;
@@ -1469,7 +1540,7 @@ fairlady_early_entry_c(f_u64 boot_args_pa)
 	if (g_fb_width > 148U) {
 		fill_rect(g_fb_width - 88U, 64U, 48U, 48U, 0xFFFF00FFU);
 	}
-	draw_text(40U, 64U, "FAIRLADY XNU V27", 6U, 0xFFFFFFFFU);
+	draw_text(40U, 64U, "FAIRLADY XNU V29", 6U, 0xFFFFFFFFU);
 	draw_text(40U, 196U, "ULTRA-EARLY SCREEN MARKER", 4U, 0xFF00FFFFU);
 	draw_text(40U, 300U, "BA=0X", 3U, 0xFFA0A0A0U);
 	draw_hex(40U + 7U * 18U, 300U, boot_args_pa, 8U, 3U, 0xFFFFFFFFU);

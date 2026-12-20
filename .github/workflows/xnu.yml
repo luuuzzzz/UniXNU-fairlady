@@ -294,6 +294,16 @@ jobs:
           for marker in ('fairlady_early_fault_enter', 'fairlady_early_fault_enter((unsigned long)fault_addr, (unsigned long)esr)', 'S5.85 PRE_DTRACE', 'S5.86 DTRACE_DONE', 'S5.87 PRE_LOOPATTACH', 'S5.88 LOOPATTACH_DONE', 'S5.89 PRE_GIF_PFLOG', 'S5.90 GIF_PFLOG_DONE', 'S5.91 PRE_ETHER_FAMILY', 'S5.92 ETHER_FAMILY_DONE', 'S5.93 PRE_NET_SUBSYS', 'S5.94 PRE_NET_INIT_RUN', 'S5.95 NET_INIT_RUN_DONE', 'S5.96 PRE_INITTODR', 'S5.97 INITTODR_DONE', 'S5.98 PRE_SETCONF', 'S5.99 SETCONF_DONE'):
               if marker not in p8:
                   raise SystemExit(f'BLOCKED: v28 fault-attrs/slot-guard patch missing {marker}')
+          patch9 = (repo / 'xnu12377/patches/0009-fairlady-v29-sm8850-display-s6-markers.patch')
+          if not patch9.is_file():
+              raise SystemExit('BLOCKED: v29 SM8850 display/S6-marker patch missing')
+          p9 = patch9.read_text(encoding='utf-8')
+          for marker in ('MiniFramebufferFlip.inc', 'MiniFramebufferDCS.inc', '0x09ba2000UL', '0x09ac0000UL', 'DCS_DEFAULT             0u', '0x80c4', '0x8040', 'S6.00 PRE_IOFINDBSDRoot', 'S6.01 IOFINDBSDRoot_DONE', 'S6.02 PRE_VFS_MOUNTROOT_S6', 'S6.03 VFS_MOUNTROOT_RETURN'):
+              if marker not in p9:
+                  raise SystemExit(f'BLOCKED: v29 SM8850 display/S6-marker patch missing {marker}')
+          p9_added = [line for line in p9.splitlines() if line.startswith('+') and not line.startswith('+++')]
+          if not any('ml_io_map(0x09ba2000UL, 0x20000UL)' in line for line in p9_added) or any('ml_io_map(0x0af00000UL' in line for line in p9_added):
+              raise SystemExit('BLOCKED: v29 patch must replace DISPCC ml_io_map(0x0af00000) with 0x09ba2000/0x20000')
           if any(line.startswith('+') and 'phystokv' in line for line in p6.splitlines()):
               raise SystemExit('BLOCKED: v24 patch adds a phystokv call after the MMU switch')
           early_c = (repo / 'xnu12377/files/osfmk/console/fairlady_early_screen.c').read_text(encoding='utf-8')
@@ -315,6 +325,9 @@ jobs:
           for marker in ('FAIRLADY XNU V28', 'FAIRLADY XNU V28 FAULT_ATTRS_SLOT_GUARD', 'EARLY DIAGNOSTIC V28 FAULT_ATTRS_SLOT_GUARD', 'EARLY DIAGNOSTIC V28 ENTRY REPORT NOT PANIC', 'EARLY DIAGNOSTIC V28 PANIC CONFIRMED', 'V28 REG_BT_SLOT EVT=', 'g_banner_slot_kind', 'fairlady_next_banner_y(1U)', 'fairlady_next_banner_y(0U)', 'g_fault_enter_first', 'g_fault_enter_write', 'g_fault_handler_result', 'VFR=0X', 'FST=', 'WR=', 'NEW=', 'FAST_FAULT_OK', 'VM_FAULT_OK'):
               if marker not in early_c:
                   raise SystemExit(f'BLOCKED: v28 early screen C missing {marker}')
+          for marker in ('FAIRLADY XNU V29', 'FAIRLADY XNU V29 DISPCC_SM8850 LOGO_CLEAN', 'EARLY DIAGNOSTIC V29 DISPCC_SM8850 LOGO_CLEAN', 'EARLY DIAGNOSTIC V29 ENTRY REPORT NOT PANIC', 'EARLY DIAGNOSTIC V29 PANIC CONFIRMED', 'V29 REG_BT_SLOT EVT=', 'V29 LOGO MODE', 'g_logo_mode', 'draw_logo_status', 'stage == 560U || stage == 7U', 'S6.', 'fairlady_fault_status_y'):
+              if marker not in early_c:
+                  raise SystemExit(f'BLOCKED: v29 early screen C missing {marker}')
           mc_ce = (repo / 'xnu12377/files/osfmk/minicrypto/mc_ce_arm64.c').read_text(encoding='utf-8')
           if '(isar0 >> 16)' in mc_ce or 'sha512_val' in mc_ce:
               raise SystemExit('BLOCKED: v26 mc_ce_arm64.c still reads CRC32[19:16] as SHA512')
@@ -332,6 +345,8 @@ jobs:
               raise SystemExit('BLOCKED: build script must apply v27 fault-regs/backtrace patch in a fresh source tree')
           if '0008-fairlady-v28-fault-attrs-slot-guard.patch' not in build_script:
               raise SystemExit('BLOCKED: build script must apply v28 fault-attrs/slot-guard patch in a fresh source tree')
+          if '0009-fairlady-v29-sm8850-display-s6-markers.patch' not in build_script:
+              raise SystemExit('BLOCKED: build script must apply v29 SM8850 display/S6-marker patch in a fresh source tree')
           adt_gen = (repo / 'scripts/make-fairlady-adt.py').read_text(encoding='utf-8')
           if "node('gic', [" not in adt_gen or "node('intc', [" in adt_gen:
               raise SystemExit('BLOCKED: ADT generator must emit the GIC node as /arm-io/gic (not /arm-io/intc)')
@@ -459,6 +474,22 @@ jobs:
                          b'S5.97 INITTODR_DONE', b'S5.98 PRE_SETCONF',
                          b'S5.99 SETCONF_DONE'):
               assert marker in kernel, f'fairlady v28 fault-attrs/slot-guard marker missing from kernel: {marker!r}'
+          for marker in (b'FAIRLADY XNU V29', b'FAIRLADY XNU V29 DISPCC_SM8850 LOGO_CLEAN',
+                         b'EARLY DIAGNOSTIC V29 DISPCC_SM8850 LOGO_CLEAN',
+                         b'EARLY DIAGNOSTIC V29 ENTRY REPORT NOT PANIC',
+                         b'EARLY DIAGNOSTIC V29 PANIC CONFIRMED',
+                         b'V29 REG_BT_SLOT EVT=', b'V29 LOGO MODE',
+                         b'MINIIOMFB SM8850 DISPCC=0X09BA2000 DSI0=0X09AC0000 DCS_DEFAULT=0',
+                         b'S6.00 PRE_IOFINDBSDRoot', b'S6.01 IOFINDBSDRoot_DONE',
+                         b'S6.02 PRE_VFS_MOUNTROOT_S6', b'S6.03 VFS_MOUNTROOT_RETURN'):
+              assert marker in kernel, f'fairlady v29 SM8850 display/logo marker missing from kernel: {marker!r}'
+          flip_src = Path('out/fairlady/xnu12377/src/iokit/Kernel/MiniFramebufferFlip.inc').read_text(encoding='utf-8')
+          dcs_src = Path('out/fairlady/xnu12377/src/iokit/Kernel/MiniFramebufferDCS.inc').read_text(encoding='utf-8')
+          assert 'ml_io_map(0x09ba2000UL, 0x20000UL)' in flip_src and 'ml_io_map(0x0af00000UL' not in flip_src, 'built MiniFramebufferFlip.inc DISPCC base not updated to SM8850 0x09ba2000'
+          assert '#define FLIP_MDSS_PHYS          0x09800000UL' in flip_src, 'built MiniFramebufferFlip.inc MDSS base not updated to SM8850 0x09800000'
+          assert '{ 0x80c4, "disp_cc_mdss_ahb_clk", true }' in flip_src and '{ 0x8040, "disp_cc_mdss_vsync_clk", false }' in flip_src, 'built MiniFramebufferFlip.inc SM8850 branch offsets missing'
+          assert '#define DCS_DEFAULT             0u' in dcs_src, 'built MiniFramebufferDCS.inc must default fb_dcs off on fairlady'
+          assert '#define DCS_DSI0_PHYS           0x09ac0000UL' in dcs_src and '#define DCS_DSI0_PHYS           0x0ae94000UL' not in dcs_src, 'built MiniFramebufferDCS.inc DSI0 base not updated to SM8850 0x09ac0000'
           src_mc_ce = Path('out/fairlady/xnu12377/src/osfmk/minicrypto/mc_ce_arm64.c').read_text(encoding='utf-8')
           src_mc_digest = Path('out/fairlady/xnu12377/src/osfmk/minicrypto/mc_digests.c').read_text(encoding='utf-8')
           assert '(isar0 >> 12) & 0xf' in src_mc_ce and 'mc_ce_caps.has_sha512 = (sha2_val >= 2);' in src_mc_ce, 'built mc_ce_arm64.c missing v26 SHA2 field fix'
@@ -475,6 +506,7 @@ jobs:
           assert q['checks']['fairlady_v26_minicrypto_sha384_fix'] is True and q['checks']['v26_missing_markers'] == [], q['checks']
           assert q['checks']['fairlady_v27_fault_regs_backtrace'] is True and q['checks']['v27_missing_markers'] == [], q['checks']
           assert q['checks']['fairlady_v28_fault_attrs_slot_guard'] is True and q['checks']['v28_missing_markers'] == [], q['checks']
+          assert q['checks']['fairlady_v29_sm8850_display_logo_clean'] is True and q['checks']['v29_missing_markers'] == [], q['checks']
           assert q['provenance']['xnu_tag'] == 'xnu-12377.121.6'
           assert q['provenance']['xnu_commit'] == json.loads(Path('resources/fairlady-xnu12377-source.json').read_text())['pins']['apple_xnu']['commit']
           payload = Path('out/fairlady/payload/payload.img')
@@ -495,7 +527,7 @@ jobs:
           assert struct.unpack('<Q', gic['redistributor-stride']) == (0x40000,), 'payload ADT /arm-io/gic redistributor-stride != 0x40000'
           assert struct.unpack('<3Q', adt_nodes['/device-tree/arm-io']['ranges']) == (0, 0x17000000, 0x280000), 'payload ADT /arm-io/ranges != <0,0x17000000,0x280000>'
           print(f'payload ADT GIC verified: /arm-io/gic compatible=arm,gic-v3 reg=<0,0x10000,0x80000,0x200000> stride=0x40000 ranges=<0,0x17000000,0x280000> adt_sha256={report.get("adt_sha256")}')
-          print(f'iOS26 target verify: xnu=12377.121.6 Darwin=25.6.0 kernel={len(kernel)} bytes, payload={payload.stat().st_size} bytes, loadable/runtime_qualified/instruction_relocation_complete true, NativeUfs and v21/v22/v23/v24 post-VM markers plus v25 /arm-io/gic ADT plus v26 minicrypto SHA-384 scalar fix plus v27 fault regs/backtrace, vm_fault counters and S5.68-S5.84 stage markers plus v28 slot-guarded banners, fault-attribute green strip and S5.85-S5.99 markers verified, ADT dram-base/dram-size zero sentinel')
+          print(f'iOS26 target verify: xnu=12377.121.6 Darwin=25.6.0 kernel={len(kernel)} bytes, payload={payload.stat().st_size} bytes, loadable/runtime_qualified/instruction_relocation_complete true, NativeUfs and v21/v22/v23/v24 post-VM markers plus v25 /arm-io/gic ADT plus v26 minicrypto SHA-384 scalar fix plus v27 fault regs/backtrace, vm_fault counters and S5.68-S5.84 stage markers plus v28 slot-guarded banners, fault-attribute green strip and S5.85-S5.99 markers plus v29 SM8850 DISPCC/gdsc 0x09ba2000 + DSI0 0x09ac0000 guarded display defaults, LOGO_MODE preservation and S6.00-S6.03 markers verified, ADT dram-base/dram-size zero sentinel')
           PY
 
       - name: Check the native panic argument path

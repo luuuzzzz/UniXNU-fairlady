@@ -58,6 +58,7 @@ if [ ! -d "$SRC/.git" ]; then
   git -C "$SRC" apply --whitespace=nowarn "$REPO/xnu12377/patches/0006-fairlady-v24-post-vm-markers.patch"
   git -C "$SRC" apply --whitespace=nowarn "$REPO/xnu12377/patches/0007-fairlady-v27-fault-regs-markers.patch"
   git -C "$SRC" apply --whitespace=nowarn "$REPO/xnu12377/patches/0008-fairlady-v28-fault-attrs-slot-guard.patch"
+  git -C "$SRC" apply --whitespace=nowarn "$REPO/xnu12377/patches/0009-fairlady-v29-sm8850-display-s6-markers.patch"
 fi
 
 # Export headers, build the two open-source kernel libraries against them, then build the kernel.
