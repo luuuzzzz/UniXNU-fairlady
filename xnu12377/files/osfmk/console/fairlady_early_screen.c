@@ -130,8 +130,15 @@ static f_u32 g_fb_use;
 static f_u32 g_sub_count;
 static f_u32 g_last_stage;
 static const char *g_last_label;
-static f_u32 g_fault_banner_done;
-static f_u32 g_panic_banner_done;
+static f_u32 g_banner_events;
+static f_u32 g_hk_count;
+static f_u32 g_vf_ok_count;
+static f_u32 g_vf_fail_count;
+static f_u32 g_fast_ok_count;
+static f_u32 g_recover_ok_count;
+static f_u32 g_fault_entry_count;
+static f_u32 g_panic_count;
+static f_u64 g_vf_last_result;
 
 /* Keep all v20/v21/v22 marker literals and add the v23 build marker in one used blob. */
 static const char fairlady_build_markers[] __attribute__((used)) =
@@ -370,6 +377,73 @@ static void fairlady_select_draw_base(void)
 	}
 }
 
+/* v27: fault-handler counters shown at rows 1354..1385 in the diagnostic
+ * band.  HK counts handle_kernel_abort entries, VFOK/VFFL count vm_fault()
+ * results and VFR records the last KERN_* return value. */
+static f_u32
+fairlady_fault_stage_active(void)
+{
+	return ((g_last_stage >= 41U && g_last_stage < 600U) ||
+	    (g_last_stage >= 5U && g_last_stage <= 7U)) ? 1U : 0U;
+}
+
+static f_u32
+fairlady_fault_ui_active(void)
+{
+	if (g_screen_ready == 0U || g_fb_width < 640U ||
+	    g_fb_height < 1400U ||
+	    g_fb_alias < 0xFFFF000000000000ULL ||
+	    fairlady_fault_stage_active() == 0U) {
+		return 0U;
+	}
+	return 1U;
+}
+
+static void
+draw_fault_status_line(void)
+{
+	f_u32 x;
+	const f_u32 grey = 0xFFA0A0A0U;
+	const f_u32 white = 0xFFFFFFFFU;
+	const f_u32 green = 0xFF00FF00U;
+	const f_u32 red = 0xFFFF6060U;
+
+	if (g_screen_ready == 0U || g_fb_width < 640U || g_fb_height < 1400U) {
+		return;
+	}
+	fill_rect(0U, 1354U, g_fb_width, 32U, 0xFF000000U);
+	fill_rect(0U, 1354U, g_fb_width, 2U, 0xFF808080U);
+	x = 40U;
+	x = draw_text(x, 1360U, "HK=", 2U, grey);
+	x = draw_dec(x, 1360U, g_hk_count, 2U, white);
+	x = draw_text(x, 1360U, " VFOK=", 2U, grey);
+	x = draw_dec(x, 1360U, g_vf_ok_count, 2U, green);
+	x = draw_text(x, 1360U, " VFFL=", 2U, grey);
+	x = draw_dec(x, 1360U, g_vf_fail_count, 2U, red);
+	x = draw_text(x, 1360U, " VFR=0X", 2U, grey);
+	x = draw_hex(x, 1360U, g_vf_last_result, 8U, 2U, white);
+	x = draw_text(x, 1360U, " FAST=", 2U, grey);
+	x = draw_dec(x, 1360U, g_fast_ok_count, 2U, green);
+	x = draw_text(x, 1360U, " REC=", 2U, grey);
+	x = draw_dec(x, 1360U, g_recover_ok_count, 2U, green);
+	x = draw_text(x, 1360U, " FE=", 2U, grey);
+	x = draw_dec(x, 1360U, g_fault_entry_count, 2U, white);
+	x = draw_text(x, 1360U, " PAN=", 2U, grey);
+	draw_dec(x, 1360U, g_panic_count, 2U, red);
+}
+
+static void
+fairlady_redraw_fault_status(void)
+{
+	if (fairlady_fault_ui_active() == 0U) {
+		return;
+	}
+	fairlady_select_draw_base();
+	draw_fault_status_line();
+	screen_barrier();
+	flush_fb_rows(1354U, 32U);
+}
+
 /* Fixed RAM-only diagnostic band.  Rows 1036..1314 are chosen so that even if
  * the base is still off by the v21-observed 1024 rows, this band lands at
  * screen rows 12..290 and remains visible.  All values are read before any
@@ -443,6 +517,7 @@ static void draw_diag_block(void)
 	x = draw_hex(x, 1284U, g_fb_alias, 16U, 3U, cyan);
 	x = draw_text(x, 1284U, " B=0X", 3U, grey);
 	draw_hex(x, 1284U, fairlady_early_fb_bytes(), 9U, 3U, white);
+	draw_fault_status_line();
 }
 
 static void draw_footer(f_u32 stage, const char *label, f_u32 color)
@@ -699,7 +774,7 @@ static void
 fairlady_early_banner(f_u32 y0, const char *title, const char *reason,
     f_u64 esr, f_u64 elr, f_u64 far, f_u64 spsr,
     const f_u64 *regs8, f_u64 sp, f_u64 fp, f_u64 lr, f_u64 pc,
-    const f_u64 *bt, f_u32 bt_count, f_u32 show_regs)
+    const f_u64 *bt, f_u32 bt_count, f_u32 show_regs, f_u32 confirmed_panic)
 {
 	f_u32 x, y, i;
 
@@ -786,15 +861,65 @@ fairlady_early_banner(f_u32 y0, const char *title, const char *reason,
 	x += 12U;
 	x = draw_text(x, y, "STAGE=0X", 2U, 0xFFA0A0A0U);
 	x = draw_hex(x, y, (f_u64)g_last_stage, 4U, 2U, 0xFFFFFFFFU);
-	draw_text(x + 12U, y, "V27 REG_BT", 2U, 0xFFFFC0C0U);
-	draw_text(40U, y0 + 356U, "EARLY DIAGNOSTIC V27 FAULT_REGS_BACKTRACE",
-	    2U, 0xFFFFC0C0U);
+	x = draw_text(x + 12U, y, "V27 REG_BT EVT=", 2U, 0xFFFFC0C0U);
+	draw_dec(x, y, g_banner_events, 2U, 0xFFFFC0C0U);
+	draw_text(40U, y0 + 356U, (confirmed_panic != 0U) ?
+	    "EARLY DIAGNOSTIC V27 FAULT_REGS_BACKTRACE PANIC" :
+	    "EARLY DIAGNOSTIC V27 FAULT_REGS_BACKTRACE ENTRY", 2U, 0xFFFFC0C0U);
 
 	screen_barrier();
 	flush_fb_rows(y0, 430U);
 }
 
-/* Called from sleh_synchronous() before current_thread()/panic paths. */
+static f_u32
+fairlady_next_banner_y(void)
+{
+	f_u32 n = g_banner_events;
+	g_banner_events++;
+	if (n == 0U) {
+		return 0U;
+	}
+	if (n == 1U) {
+		return 1480U;
+	}
+	return 1920U; /* overwrite the lowest slot for a third or later event */
+}
+
+/* v27: hook from handle_kernel_abort() entry.  This counts entries; it does
+ * not itself imply that the fault will be handled successfully. */
+void
+fairlady_early_fault_enter(f_u64 far)
+{
+	(void)far;
+	g_hk_count++;
+	fairlady_redraw_fault_status();
+}
+
+/* v27: hook for arm_fast_fault()/vm_fault() results.  kind 0 = fast fault,
+ * 1 = vm_fault, 2 = copyio recovery; result is the raw KERN_* status. */
+void
+fairlady_early_fault_result(f_u64 far, f_u32 kind, f_u32 result)
+{
+	(void)far;
+	if (kind == 1U) {
+		if (result == 0U) {
+			g_vf_ok_count++;
+		} else {
+			g_vf_fail_count++;
+		}
+		g_vf_last_result = (f_u64)result;
+	} else if (kind == 0U) {
+		if (result == 0U) {
+			g_fast_ok_count++;
+		}
+	} else if (kind == 2U) {
+		g_recover_ok_count++;
+	}
+	fairlady_redraw_fault_status();
+}
+
+/* Called from sleh_synchronous() before current_thread()/panic paths.
+ * This is an exception-entry report, not confirmation of a real panic. */
 void
 fairlady_early_fault_report(f_u64 esr, f_u64 far, const void *saved_state,
     const f_u64 *bt, f_u32 bt_count)
@@ -806,14 +931,14 @@ fairlady_early_fault_report(f_u64 esr, f_u64 far, const void *saved_state,
 	f_u64 fp = 0ULL;
 	f_u64 lr = 0ULL;
 	f_u64 pc = 0ULL;
+	f_u32 y0;
 	f_u32 i;
 
 	if ((spsr & 0xFULL) == 0ULL) {
 		/* EL0t user fault: do not overwrite the kernel bring-up screen. */
 		return;
 	}
-	if (!((g_last_stage >= 41U && g_last_stage < 600U) ||
-	    (g_last_stage >= 5U && g_last_stage <= 7U))) {
+	if (fairlady_fault_stage_active() == 0U) {
 		/* Before S4.1 or long after early boot: leave normal handling alone. */
 		return;
 	}
@@ -837,12 +962,11 @@ fairlady_early_fault_report(f_u64 esr, f_u64 far, const void *saved_state,
 		esr = fairlady_read_esr_el1();
 		far = fairlady_read_far_el1();
 	}
-	if (g_fault_banner_done != 0U) {
-		return;
-	}
-	g_fault_banner_done = 1U;
-	fairlady_early_banner(0U, "FAULT SYNC", "EL1 SYNCHRONOUS EXCEPTION",
-	    esr, elr, far, spsr, regs8, sp, fp, lr, pc, bt, bt_count, 1U);
+	g_fault_entry_count++;
+	y0 = fairlady_next_banner_y();
+	fairlady_early_banner(y0, "FAULT SYNC ENTRY", "EL1 SYNCHRONOUS EXCEPTION",
+	    esr, elr, far, spsr, regs8, sp, fp, lr, pc, bt, bt_count, 1U, 0U);
+	fairlady_redraw_fault_status();
 }
 
 /* Called only after a handler (arm_fast_fault/vm_fault) returns KERN_SUCCESS. */
@@ -851,12 +975,7 @@ fairlady_early_fault_handled(f_u64 far)
 {
 	f_u32 x;
 
-	if (g_screen_ready == 0U || g_fault_banner_done == 0U ||
-	    g_fb_alias < 0xFFFF000000000000ULL || g_fb_width < 640U) {
-		return;
-	}
-	if (!((g_last_stage >= 41U && g_last_stage < 600U) ||
-	    (g_last_stage >= 5U && g_last_stage <= 7U))) {
+	if (fairlady_fault_ui_active() == 0U) {
 		return;
 	}
 	g_draw_base = g_fb_alias;
@@ -871,27 +990,22 @@ fairlady_early_fault_handled(f_u64 far)
 	flush_fb_rows(1400U, 44U);
 }
 
-/* Called from boot_progress_panic() before loader_panic_log(). */
+/* Called from boot_progress_panic() before loader_panic_log().  This is the
+ * only path that labels a banner "PANIC CONFIRMED"; every call gets a new
+ * slot (top, 1480, then 1920) instead of being swallowed by the first fault. */
 void
 fairlady_early_panic_report(const char *reason)
 {
 	f_u32 y0;
 
-	if (g_panic_banner_done != 0U) {
-		return;
-	}
-	y0 = (g_fault_banner_done != 0U) ? 1480U : 0U;
-	if (g_screen_ready == 0U || g_fb_alias < 0xFFFF000000000000ULL ||
-	    g_fb_width < 640U || g_fb_height < 1400U ||
-	    y0 + 430U > g_fb_height) {
-		return;
-	}
-	g_panic_banner_done = 1U;
-	fairlady_early_banner(y0, "PANIC", reason,
+	g_panic_count++;
+	y0 = fairlady_next_banner_y();
+	fairlady_early_banner(y0, "PANIC CONFIRMED", reason,
 	    fairlady_read_esr_el1(), fairlady_read_elr_el1(),
 	    fairlady_read_far_el1(), fairlady_read_spsr_el1(),
 	    (const f_u64 *)0, 0ULL, 0ULL, 0ULL, 0ULL,
-	    (const f_u64 *)0, 0U, 0U);
+	    (const f_u64 *)0, 0U, 0U, 1U);
+	fairlady_redraw_fault_status();
 }
 
 static f_u32 stage_color(f_u32 stage)

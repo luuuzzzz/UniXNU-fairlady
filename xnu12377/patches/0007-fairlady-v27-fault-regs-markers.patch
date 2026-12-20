@@ -1,5 +1,5 @@
 diff --git a/bsd/kern/bsd_init.c b/bsd/kern/bsd_init.c
-index 1759d44..0e5c264 100644
+index 1759d44..1f94eda 100644
 --- a/bsd/kern/bsd_init.c
 +++ b/bsd/kern/bsd_init.c
 @@ -493,6 +493,8 @@ bsd_rooted_ramdisk(void)
@@ -11,65 +11,64 @@ index 1759d44..0e5c264 100644
  void
  bsd_init(void)
  {
-@@ -506,6 +508,8 @@ bsd_init(void)
+@@ -506,6 +508,7 @@ bsd_init(void)
  	boolean_t       netboot = FALSE;
  #endif
  
-+	fairlady_early_screen_stage_alias(573, "S5.73 BSD_INIT_ENTER");
 +
  #if HAS_UPSI_FAILURE_INJECTION
  	check_for_failure_injection(XNU_STAGE_BSD_INIT_START);
  #endif
-@@ -800,7 +804,9 @@ bsd_init(void)
+@@ -800,7 +803,9 @@ bsd_init(void)
  #endif /* SOCKETS */
  #if SKYWALK
  	bsd_init_kprintf("calling skywalk_init\n");
-+	fairlady_early_screen_stage_alias(574, "S5.74 PRE_SKYWALK");
++fairlady_early_screen_stage_alias(568, "S5.68 PRE_SKYWALK");
  	(void) skywalk_init();
-+	fairlady_early_screen_stage_alias(585, "S5.85 SKYWALK_INIT_DONE");
++fairlady_early_screen_stage_alias(575, "S5.75 SKYWALK_INIT_DONE");
  #endif /* SKYWALK */
  #if NETWORKING
  #if NECP
-@@ -823,7 +829,9 @@ bsd_init(void)
+@@ -823,7 +828,9 @@ bsd_init(void)
  #if CONFIG_MEMORYSTATUS
  	/* Initialize kernel memory status notifications */
  	bsd_init_kprintf("calling memorystatus_init\n");
-+	fairlady_early_screen_stage_alias(586, "S5.86 PRE_MEMSTATUS");
++fairlady_early_screen_stage_alias(576, "S5.76 PRE_MEMSTATUS");
  	memorystatus_init();
-+	fairlady_early_screen_stage_alias(587, "S5.87 MEMSTATUS_DONE");
++fairlady_early_screen_stage_alias(577, "S5.77 MEMSTATUS_DONE");
  
  	/* Fixup memorystatus fields of the kernel process (only for logging purposes) */
  	kernproc->p_memstat_state |= P_MEMSTAT_INTERNAL;
-@@ -832,10 +840,14 @@ bsd_init(void)
+@@ -832,10 +839,14 @@ bsd_init(void)
  #endif /* CONFIG_MEMORYSTATUS */
  
  	bsd_init_kprintf("calling sysctl_mib_init\n");
-+	fairlady_early_screen_stage_alias(588, "S5.88 PRE_SYSCTL_MIB");
++fairlady_early_screen_stage_alias(578, "S5.78 PRE_SYSCTL_MIB");
  	sysctl_mib_init();
-+	fairlady_early_screen_stage_alias(589, "S5.89 SYSCTL_MIB_DONE");
++fairlady_early_screen_stage_alias(579, "S5.79 SYSCTL_MIB_DONE");
  
  	bsd_init_kprintf("calling bsd_autoconf\n");
-+	fairlady_early_screen_stage_alias(590, "S5.90 PRE_BSD_AUTOCONF");
++fairlady_early_screen_stage_alias(580, "S5.80 PRE_BSD_AUTOCONF");
  	bsd_autoconf();
-+	fairlady_early_screen_stage_alias(591, "S5.91 BSD_AUTOCONF_DONE");
++fairlady_early_screen_stage_alias(581, "S5.81 BSD_AUTOCONF_DONE");
  
  #if CONFIG_DTRACE
  	dtrace_postinit();
-@@ -923,9 +935,12 @@ bsd_init(void)
+@@ -923,9 +934,12 @@ bsd_init(void)
  #endif
  
  		bsd_init_kprintf("vfs_mountroot\n");
-+		fairlady_early_screen_stage_alias(594, "S5.94 PRE_VFS_MOUNTROOT");
++	fairlady_early_screen_stage_alias(582, "S5.82 PRE_VFS_MOUNTROOT");
  		if (0 == (err = vfs_mountroot())) {
-+			fairlady_early_screen_stage_alias(596, "S5.96 VFS_MOUNTROOT_OK");
++		fairlady_early_screen_stage_alias(584, "S5.84 VFS_MOUNTROOT_OK");
  			break;
  		}
-+		fairlady_early_screen_stage_alias(595, "S5.95 VFS_MOUNTROOT_FAIL");
++	fairlady_early_screen_stage_alias(583, "S5.83 VFS_MOUNTROOT_FAIL");
  		rootdevice[0] = '\0';
  #if CONFIG_NETBOOT
  		if (netboot) {
 diff --git a/bsd/skywalk/core/skywalk.c b/bsd/skywalk/core/skywalk.c
-index b66fdc9..c959067 100644
+index b66fdc9..3f1822a 100644
 --- a/bsd/skywalk/core/skywalk.c
 +++ b/bsd/skywalk/core/skywalk.c
 @@ -324,6 +324,8 @@ skywalk_fini(void)
@@ -81,24 +80,22 @@ index b66fdc9..c959067 100644
  int
  skywalk_init(void)
  {
-@@ -469,8 +471,12 @@ skywalk_init(void)
+@@ -469,7 +471,10 @@ skywalk_init(void)
  	__sk_inited = 1;
  
  	SK_LOCK();
-+	fairlady_early_screen_stage_alias(575, "S5.75 PRE_SKMEM_INIT");
++	fairlady_early_screen_stage_alias(569, "S5.69 SKYWALK_ENTER");
++	fairlady_early_screen_stage_alias(570, "S5.70 PRE_SKMEM_INIT");
  	skmem_init();
-+	fairlady_early_screen_stage_alias(582, "S5.82 SKMEM_INIT_DONE");
-+	fairlady_early_screen_stage_alias(583, "S5.83 PRE_NEXUS_INIT");
++	fairlady_early_screen_stage_alias(574, "S5.74 SKMEM_INIT_DONE");
  	error = nexus_init();
-+	fairlady_early_screen_stage_alias(584, "S5.84 NEXUS_INIT_DONE");
  	if (error == 0) {
  		error = channel_init();
- 	}
 diff --git a/bsd/skywalk/mem/skmem.c b/bsd/skywalk/mem/skmem.c
-index f363eab..c2a5335 100644
+index f363eab..ebd69a2 100644
 --- a/bsd/skywalk/mem/skmem.c
 +++ b/bsd/skywalk/mem/skmem.c
-@@ -438,6 +438,8 @@ static char *__indexable skmem_dump_buf;
+@@ -438,9 +438,12 @@ static char *__indexable skmem_dump_buf;
  
  static int __skmem_inited = 0;
  
@@ -107,46 +104,25 @@ index f363eab..c2a5335 100644
  void
  skmem_init(void)
  {
-@@ -454,7 +456,9 @@ skmem_init(void)
- 	__skmem_inited = 1;
++	fairlady_early_screen_stage_alias(571, "S5.71 SKMEM_ENTER");
+ 	ASSERT(!__skmem_inited);
  
- 	/* set up system-wide region for sysctls */
-+	fairlady_early_screen_stage_alias(576, "S5.76 PRE_SK_REGION_INIT");
- 	skmem_sys_region_init();
-+	fairlady_early_screen_stage_alias(581, "S5.81 SK_SYSCTL_INIT_DONE");
- }
- 
- void
-@@ -545,6 +549,7 @@ skmem_sys_region_init(void)
- 	skmem_region_params_config(&srp);
- 
- 	static_assert(SK_SYS_OBJSIZE_DEFAULT >= sizeof(skmem_sysctl));
-+	fairlady_early_screen_stage_alias(577, "S5.77 PRE_SK_SYS_REGION");
- 	sk_sys_region = skmem_region_create("global", &srp, NULL, NULL, NULL);
- 	if (sk_sys_region == NULL) {
- 		panic("failed to allocate global sysctls region");
-@@ -552,6 +557,7 @@ skmem_sys_region_init(void)
+ 	/* get CPU cache line size */
+@@ -562,7 +565,9 @@ skmem_sys_region_init(void)
  		__builtin_unreachable();
  	}
  
-+	fairlady_early_screen_stage_alias(578, "S5.78 SK_REGION_CREATED");
- 	sk_sys_obj = skmem_region_alloc(sk_sys_region, &maddr, NULL,
- 	    NULL, SKMEM_SLEEP, sk_sys_region->skr_c_obj_size, &msize);
- 	sk_sys_objsize = SK_SYS_OBJSIZE_DEFAULT;
-@@ -562,6 +568,8 @@ skmem_sys_region_init(void)
- 		__builtin_unreachable();
- 	}
- 
-+	fairlady_early_screen_stage_alias(579, "S5.79 SK_OBJ_ALLOCATED");
-+	fairlady_early_screen_stage_alias(580, "S5.80 PRE_SK_SYSCTL_INIT");
++	fairlady_early_screen_stage_alias(572, "S5.72 PRE_SK_SYSCTL_INIT");
  	skmem_sysctl_init();
++	fairlady_early_screen_stage_alias(573, "S5.73 SK_SYSCTL_INIT_DONE");
  }
  
+ static void
 diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
-index dbb7e02..c17f21a 100644
+index dbb7e02..50ebe78 100644
 --- a/osfmk/arm64/sleh.c
 +++ b/osfmk/arm64/sleh.c
-@@ -84,8 +84,32 @@
+@@ -84,8 +84,35 @@
  
  #include <arm64/platform_error_handler.h>
  
@@ -157,6 +133,9 @@ index dbb7e02..c17f21a 100644
 +extern void fairlady_early_fault_report(unsigned long esr, unsigned long far,
 +    const void *saved_state, const unsigned long *bt, unsigned int bt_count);
 +extern void fairlady_early_fault_handled(unsigned long far);
++extern void fairlady_early_fault_enter(unsigned long far);
++extern void fairlady_early_fault_result(unsigned long far, unsigned int kind,
++    unsigned int result);
 +
 +static void
 +fairlady_sleh_fault_report(arm_context_t *context, uint64_t esr, vm_offset_t far)
@@ -181,7 +160,7 @@ index dbb7e02..c17f21a 100644
  
  #if KASAN_TBI
  #include <san/kasan.h>
-@@ -677,7 +701,7 @@ panic_with_thread_kernel_state(const char *msg, arm_saved_state_t *ss)
+@@ -677,7 +704,7 @@ panic_with_thread_kernel_state(const char *msg, arm_saved_state_t *ss)
  void
  sleh_synchronous_sp1(arm_context_t *context, uint64_t esr, vm_offset_t far __unused)
  {
@@ -190,7 +169,7 @@ index dbb7e02..c17f21a 100644
  	esr_exception_class_t  class = ESR_EC(esr);
  	arm_saved_state_t    * state = &context->ss;
  
-@@ -779,7 +803,7 @@ is_platform_error(uint64_t esr)
+@@ -779,7 +806,7 @@ is_platform_error(uint64_t esr)
  void
  sleh_synchronous(arm_context_t *context, uint64_t esr, vm_offset_t far, __unused bool did_initiate_panic_lockdown)
  {
@@ -199,15 +178,32 @@ index dbb7e02..c17f21a 100644
  	esr_exception_class_t  class   = ESR_EC(esr);
  	arm_saved_state_t    * state   = &context->ss;
  	thread_t               thread  = current_thread();
-@@ -2712,6 +2736,7 @@ handle_kernel_abort(arm_saved_state_t *state, uint64_t esr, vm_offset_t fault_ad
+@@ -2604,6 +2631,8 @@ handle_kernel_abort(arm_saved_state_t *state, uint64_t esr, vm_offset_t fault_ad
+ 	struct copyio_recovery_entry *recover = find_copyio_recovery_entry(
+ 		get_saved_state_pc(state));
+ 
++	fairlady_early_fault_enter((unsigned long)fault_addr);
++
+ #ifndef CONFIG_XNUPOST
+ 	(void)expected_fault_handler;
+ #endif /* CONFIG_XNUPOST */
+@@ -2711,7 +2740,10 @@ handle_kernel_abort(arm_saved_state_t *state, uint64_t esr, vm_offset_t fault_ad
+ 			result = arm_fast_fault(map->pmap,
  			    fault_addr,
  			    fault_type, (fault_code == FSC_ACCESS_FLAG_FAULT_L3), FALSE);
++			fairlady_early_fault_result((unsigned long)fault_addr, 0U,
++			    (unsigned int)result);
  			if (result == KERN_SUCCESS) {
 +				fairlady_early_fault_handled((unsigned long)fault_addr);
  				return;
  			}
  		}
-@@ -2746,6 +2771,7 @@ handle_kernel_abort(arm_saved_state_t *state, uint64_t esr, vm_offset_t fault_ad
+@@ -2743,9 +2775,12 @@ handle_kernel_abort(arm_saved_state_t *state, uint64_t esr, vm_offset_t fault_ad
+ 				    /* caller_pmap */ NULL, /* caller_pmap_addr */ 0);
+ 
+ 				thread->recover = was_recover;
++				fairlady_early_fault_result((unsigned long)fault_addr, 1U,
++				    (unsigned int)result);
  			}
  
  			if (result == KERN_SUCCESS) {
@@ -215,32 +211,3 @@ index dbb7e02..c17f21a 100644
  				return;
  			}
  		}
-diff --git a/osfmk/kern/startup.c b/osfmk/kern/startup.c
-index af703f8..4ea6c29 100644
---- a/osfmk/kern/startup.c
-+++ b/osfmk/kern/startup.c
-@@ -982,18 +982,24 @@ kernel_bootstrap_thread(void)
- 	 * max_cpus must be nailed down by the time PE_lockdown_iokit() finishes,
- 	 * at the latest
- 	 */
-+	fairlady_early_screen_stage_alias(568, "S5.68 PRE_VM_RESTRICT");
- 	vm_set_restrictions(machine_info.max_cpus);
-+	fairlady_early_screen_stage_alias(569, "S5.69 VM_RESTRICT_DONE");
- 
- 
- #if KPERF
-+	fairlady_early_screen_stage_alias(570, "S5.70 PRE_KPERF_EARLY");
- 	kperf_init_early();
-+	fairlady_early_screen_stage_alias(571, "S5.71 KPERF_EARLY_DONE");
- #endif
- 
- 	/*
- 	 *	Start the user bootstrap.
- 	 */
- #ifdef  MACH_BSD
-+	fairlady_early_screen_stage_alias(572, "S5.72 PRE_BSD_INIT");
- 	bsd_init();
-+	fairlady_early_screen_stage_alias(597, "S5.97 BSD_INIT_RET");
- #endif
- 
- 
