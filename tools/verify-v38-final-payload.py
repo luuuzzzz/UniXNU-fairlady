@@ -315,7 +315,11 @@ def main() -> int:
         handle.write(seed_bytes)
         handle.flush()
         meta, _header = packed_ramdisk.inspect(Path(handle.name))
-    if (meta["packed"], meta["bytes"], meta["sha256"]) != (True, seed_pin["logical_bytes"], seed_pin["sha256"]):
+    # packed_ramdisk.inspect reports sha256 as the logical sparse-disk identity
+    # (SHA256 over the nonzero pages) and encoded_sha256 as the SHA-256 of the
+    # DBRDISK1 file itself. verification.json's pin is the encoded file hash.
+    if (meta["packed"], meta["bytes"], meta["encoded_bytes"], meta["encoded_sha256"]) != (
+            True, seed_pin["logical_bytes"], seed_pin["bytes"], seed_pin["sha256"]):
         fail(f"packed Data seed inspection mismatch: {meta}")
 
     adt_nodes = load_adt_helpers().decode(adt_bytes)
