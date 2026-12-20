@@ -9,7 +9,7 @@
 #include <vm/vm_map.h>
 #include <sys/param.h>
 #if defined(NATIVE_VERIFIED_BLOCK) && NATIVE_VERIFIED_BLOCK
-#include <vm/vm_map_internal.h>
+extern "C" kern_return_t vm_map_protect (vm_map_t, vm_map_offset_t, vm_map_offset_t, boolean_t, vm_prot_t);
 #include "verified_root.h"
 #include "VerifiedBlockPolicy.h"
 extern "C" {
