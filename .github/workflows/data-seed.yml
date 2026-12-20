@@ -1,0 +1,84 @@
+name: Fairlady APFS Data Seed (44 GiB)
+
+on:
+  workflow_dispatch:
+    inputs:
+      var_url:
+        description: URL of fairlady-private-var.tgz (real OS /private/var tree)
+        required: true
+        type: string
+      var_sha256:
+        description: Expected SHA-256 of the var tar
+        required: true
+        default: e65ac08e2fbb6dfd5ecd6a7ad4c4effb6b9c5ed6e14a633184caf171c791dae6
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fairlady-data-seed
+  cancel-in-progress: false
+
+jobs:
+  build-data-seed:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - name: Check out fairlady configuration
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Download and verify real fairlady private/var tree
+        env:
+          VAR_URL: ${{ inputs.var_url }}
+          VAR_SHA256: ${{ inputs.var_sha256 }}
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 "$VAR_URL" -o "$RUNNER_TEMP/fairlady-private-var.tgz"
+          actual="$(shasum -a 256 "$RUNNER_TEMP/fairlady-private-var.tgz" | awk '{print $1}')"
+          echo "var tar sha256: $actual"
+          test "$actual" = "$VAR_SHA256"
+
+      - name: Create and grow fairlady APFS Data seed to 44 GiB
+        env:
+          VAR_SHA256: ${{ inputs.var_sha256 }}
+        run: |
+          set -euo pipefail
+          sudo "$(command -v python3)" scripts/prepare-fairlady-data-seed.py \
+            --var-tar "$RUNNER_TEMP/fairlady-private-var.tgz" \
+            --output-dir "$PWD/build/fairlady-data-seed" \
+            --grow-gib 44 \
+            --var-tar-sha256 "$VAR_SHA256"
+
+      - name: Verify generated seed
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, sys
+          sys.path.insert(0, 'tools')
+          import packed_ramdisk
+          report = json.load(open('build/fairlady-data-seed/seed-44gib.json'))
+          meta, header = packed_ramdisk.inspect(__import__('pathlib').Path('build/fairlady-data-seed/owner-data-44gib.dbr'))
+          assert meta['packed'] is True
+          assert meta['bytes'] == 44 * 1024**3, meta
+          assert header[32:36] == b'NXSB'
+          assert report['raw_seed_volume_uuid']
+          assert report['launchd_pin']['upstream_guard_matches_fairlady'] is False
+          print(json.dumps({'packed_grown': meta, 'volume_uuid': report['raw_seed_volume_uuid']}, indent=2))
+          PY
+
+      - name: Upload 44 GiB packed Data seed
+        uses: actions/upload-artifact@v4
+        with:
+          name: fairlady-data-seed-44gib
+          path: |
+            build/fairlady-data-seed/owner-data-44gib.dbr
+            build/fairlady-data-seed/seed-44gib.json
+          if-no-files-found: error
+          retention-days: 7
