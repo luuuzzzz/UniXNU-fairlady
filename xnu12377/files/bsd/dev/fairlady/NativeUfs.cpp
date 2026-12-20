@@ -9,6 +9,7 @@
 #include <vm/vm_map.h>
 #include <sys/param.h>
 #if defined(NATIVE_VERIFIED_BLOCK) && NATIVE_VERIFIED_BLOCK
+#include <vm/vm_map_internal.h>
 #include "verified_root.h"
 #include "VerifiedBlockPolicy.h"
 extern "C" {
@@ -1515,7 +1516,7 @@ bool NativeUfsBlock::configureVerification ()
   memcpy (key, verified_root_key, VR_KEY_BYTES);
   gRootDiagnostic.stage = "policy read-only protection";
   if (vm_map_protect (kernel_map, verifiedStorage, verifiedStorage + verifiedStorageBytes,
-                      VM_PROT_READ, TRUE) != KERN_SUCCESS) {
+                      TRUE, VM_PROT_READ) != KERN_SUCCESS) {
     return false;
   }
   gRootDiagnostic.stage = "owner signature and hash table";
