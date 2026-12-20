@@ -445,7 +445,7 @@ def main():
         b'FAIRLADY XNU V38 NATIVEUFS_ROOT_VERIFIEDROOT',
         b'NativeUfsRoot',
         b"'IOMatchCategory' = NativeUfsRoot;",
-        b'policy selection',
+        b'policy envelope invalid',
         b'policy count invalid',
         b'duplicate capacity-matching policy',
         b'no capacity-matching policy',

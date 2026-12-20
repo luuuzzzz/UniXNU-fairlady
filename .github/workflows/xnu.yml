@@ -639,7 +639,7 @@ jobs:
               assert marker in kernel, f'fairlady v31 post-mount/platform-guard marker missing from kernel: {marker!r}'
           for marker in (b'FAIRLADY XNU V38 NATIVEUFS_ROOT_VERIFIEDROOT',
                          b'NativeUfsRoot', b"'IOMatchCategory' = NativeUfsRoot;",
-                         b'policy selection', b'policy count invalid',
+                         b'policy envelope invalid', b'policy count invalid',
                          b'duplicate capacity-matching policy', b'no capacity-matching policy',
                          b'owner signature and hash table', b'read block integrity',
                          b'root window service start', b'signed window identities'):
