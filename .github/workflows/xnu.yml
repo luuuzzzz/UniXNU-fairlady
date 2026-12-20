@@ -232,7 +232,7 @@ jobs:
       - name: Verify reference XNU 12377.121.6 source target (fail closed)
         run: |
           python3 - <<'PY'
-          import json, re, subprocess
+          import json, re, subprocess, tomllib
           from pathlib import Path
           repo = Path('.').resolve()
           lock = json.loads((repo / 'resources/fairlady-xnu12377-source.json').read_text(encoding='utf-8'))
@@ -458,6 +458,7 @@ jobs:
           for asset in verification['policy_bundle']['asset_names']:
               if not (repo / 'out/fairlady/verified-root' / asset).is_file():
                   raise SystemExit(f'BLOCKED: verified-root asset not fetched: {asset}')
+          board = tomllib.loads((repo / 'board.toml').read_text(encoding='utf-8'))
           v38_args = board['payload']['kernel_args']
           for required_arg in ('native-ufs-root=1', 'native-ufs-diagnostics=1'):
               if required_arg not in v38_args:
