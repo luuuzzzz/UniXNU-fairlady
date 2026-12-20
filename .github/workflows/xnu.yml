@@ -304,6 +304,10 @@ jobs:
           mc_digest_src = (repo / 'xnu12377/files/osfmk/minicrypto/mc_digests.c').read_text(encoding='utf-8')
           if 'mc_ce_has_sha512()' in mc_digest_src or 'sha512_compress_scalar(state, nblocks, in);' not in mc_digest_src:
               raise SystemExit('BLOCKED: v26 mc_digests.c must route SHA-384/SHA-512 to the scalar compressor')
+          build_script = (repo / 'tools/build-fairlady-xnu12377.sh').read_text(encoding='utf-8')
+          for marker in ('xnu26/files/osfmk/minicrypto/mc_ce_arm64.c', 'xnu26/files/osfmk/minicrypto/mc_digests.c'):
+              if marker not in build_script:
+                  raise SystemExit(f'BLOCKED: build script must stage v26 minicrypto override into annibale xnu26/files: {marker}')
           adt_gen = (repo / 'scripts/make-fairlady-adt.py').read_text(encoding='utf-8')
           if "node('gic', [" not in adt_gen or "node('intc', [" in adt_gen:
               raise SystemExit('BLOCKED: ADT generator must emit the GIC node as /arm-io/gic (not /arm-io/intc)')

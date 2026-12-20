@@ -31,6 +31,18 @@ run_logged() {
 
 run_logged bash "$ANNIBALE_KERNEL/xnu26/deps-macos.sh" --stage1
 
+# annibale's build-macos.sh re-syncs $ANNIBALE_KERNEL/xnu/files and xnu26/files into
+# $SRC on every invocation when contents differ.  Files that override a file shipped
+# by annibale's xnu/files (v26 minicrypto mc_ce_arm64.c / mc_digests.c) must therefore
+# be staged into the second overlay directory (xnu26/files), which build-macos.sh
+# copies last.  This only touches the ephemeral out/fairlady build workspace.
+mkdir -p "$ANNIBALE_KERNEL/xnu26/files/osfmk/minicrypto"
+cp "$REPO/xnu12377/files/osfmk/minicrypto/mc_ce_arm64.c" \
+   "$ANNIBALE_KERNEL/xnu26/files/osfmk/minicrypto/mc_ce_arm64.c"
+cp "$REPO/xnu12377/files/osfmk/minicrypto/mc_digests.c" \
+   "$ANNIBALE_KERNEL/xnu26/files/osfmk/minicrypto/mc_digests.c"
+echo "+ staged v26 minicrypto overrides into $ANNIBALE_KERNEL/xnu26/files/osfmk/minicrypto" | tee -a "$LOG"
+
 if [ ! -d "$SRC/.git" ]; then
   run_logged bash "$ANNIBALE_KERNEL/xnu26/apply.sh" "$SRC"
   cp -a "$REPO/xnu12377/files/." "$SRC/"
