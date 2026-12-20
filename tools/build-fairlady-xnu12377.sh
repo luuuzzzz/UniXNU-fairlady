@@ -59,6 +59,7 @@ if [ ! -d "$SRC/.git" ]; then
   git -C "$SRC" apply --whitespace=nowarn "$REPO/xnu12377/patches/0007-fairlady-v27-fault-regs-markers.patch"
   git -C "$SRC" apply --whitespace=nowarn "$REPO/xnu12377/patches/0008-fairlady-v28-fault-attrs-slot-guard.patch"
   git -C "$SRC" apply --whitespace=nowarn "$REPO/xnu12377/patches/0009-fairlady-v29-sm8850-display-s6-markers.patch"
+  git -C "$SRC" apply --whitespace=nowarn "$REPO/xnu12377/patches/0010-fairlady-v30-root-markers-logo-clean.patch"
 fi
 
 # annibale's build-macos.sh re-syncs xnu/files over $SRC on every invocation, so the
@@ -70,6 +71,14 @@ if ! grep -q '0x09ba2000UL' "$SRC/iokit/Kernel/MiniFramebufferFlip.inc"; then
 fi
 if ! grep -q '#define DCS_DEFAULT             0u' "$SRC/iokit/Kernel/MiniFramebufferDCS.inc"; then
   echo "BLOCKED: v29 MiniFramebufferDCS.inc patch not present in $SRC" >&2
+  exit 1
+fi
+if ! grep -q 'S6.01 IOFINDBSD_ENTER' "$SRC/iokit/bsddev/IOKitBSDInit.cpp"; then
+  echo "BLOCKED: v30 IOFindBSDRoot S6.01–S6.05 markers not present in $SRC" >&2
+  exit 1
+fi
+if ! grep -q 'V30 LOGO MODE' "$SRC/osfmk/console/fairlady_early_screen.c"; then
+  echo "BLOCKED: v30 logo-clean early screen override not present in $SRC" >&2
   exit 1
 fi
 mkdir -p "$ANNIBALE_KERNEL/xnu26/files/iokit/Kernel"

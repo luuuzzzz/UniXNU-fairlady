@@ -304,6 +304,21 @@ jobs:
           p9_added = [line for line in p9.splitlines() if line.startswith('+') and not line.startswith('+++')]
           if not any('ml_io_map(0x09ba2000UL, 0x20000UL)' in line for line in p9_added) or any('ml_io_map(0x0af00000UL' in line for line in p9_added):
               raise SystemExit('BLOCKED: v29 patch must replace DISPCC ml_io_map(0x0af00000) with 0x09ba2000/0x20000')
+          patch10 = (repo / 'xnu12377/patches/0010-fairlady-v30-root-markers-logo-clean.patch')
+          if not patch10.is_file():
+              raise SystemExit('BLOCKED: v30 root-markers/logo-clean patch missing')
+          p10 = patch10.read_text(encoding='utf-8')
+          for marker in ('S6.01 IOFINDBSD_ENTER', 'S6.02 IOFINDBSD_IOBSD_RES_OK', 'S6.02 IOFINDBSD_IOBSD_RES_MISSING',
+                         'S6.03 IOFINDBSD_MD_SELECTED', 'S6.03 IOFINDBSD_WAIT_APPLE_HFS', 'S6.03 IOFINDBSD_WAIT_ROOTDEV',
+                         'S6.03 IOFINDBSD_WAIT_BOOT_UUID', 'S6.03 IOFINDBSD_WAIT_ROOT_MATCHING',
+                         'S6.04 IOFINDBSD_RD_MD_MISSING', 'S6.04 IOFINDBSD_SERVICE_FOUND', 'S6.04 IOFINDBSD_WAIT_TIMEOUT',
+                         'S6.05 IOFINDBSD_ROOT_SELECTED', 'S6.05 IOFINDBSD_ROOT_NOT_FOUND',
+                         'S6.06 IOFINDBSDRoot_DONE', 'S6.07 PRE_VFS_MOUNTROOT_S6',
+                         'S6.08 VFS_MOUNTROOT_OK', 'S6.08 VFS_MOUNTROOT_FAIL_RETRY'):
+              if marker not in p10:
+                  raise SystemExit(f'BLOCKED: v30 patch missing {marker}')
+          if 'fairlady_early_screen_stage_alias(601, "S6.01 IOFINDBSD_ENTER")' not in p10 or 'fairlady_early_screen_stage_alias(606, "S6.06 IOFINDBSDRoot_DONE")' not in p10:
+              raise SystemExit('BLOCKED: v30 patch does not wire IOFindBSDRoot entry/done markers')
           if any(line.startswith('+') and 'phystokv' in line for line in p6.splitlines()):
               raise SystemExit('BLOCKED: v24 patch adds a phystokv call after the MMU switch')
           early_c = (repo / 'xnu12377/files/osfmk/console/fairlady_early_screen.c').read_text(encoding='utf-8')
@@ -328,6 +343,11 @@ jobs:
           for marker in ('FAIRLADY XNU V29', 'FAIRLADY XNU V29 DISPCC_SM8850 LOGO_CLEAN', 'EARLY DIAGNOSTIC V29 DISPCC_SM8850 LOGO_CLEAN', 'EARLY DIAGNOSTIC V29 ENTRY REPORT NOT PANIC', 'EARLY DIAGNOSTIC V29 PANIC CONFIRMED', 'V29 REG_BT_SLOT EVT=', 'V29 LOGO MODE', 'g_logo_mode', 'draw_logo_status', 'stage == 560U || stage == 7U', 'S6.', 'fairlady_fault_status_y'):
               if marker not in early_c:
                   raise SystemExit(f'BLOCKED: v29 early screen C missing {marker}')
+          for marker in ('FAIRLADY XNU V30 ROOT_MARKERS LOGO_CLEAN', 'V30 LOGO MODE', 'EARLY DIAGNOSTIC V30 ENTRY REPORT NOT PANIC',
+                         'V30 REG_BT_SLOT EVT=', 'clear_screen(0xFF000000U)', 'stage == 7U',
+                         'if (g_logo_mode != 0U) {', 'keep the Apple logo/progress-bar screen clean'):
+              if marker not in early_c:
+                  raise SystemExit(f'BLOCKED: v30 early screen C missing {marker}')
           mc_ce = (repo / 'xnu12377/files/osfmk/minicrypto/mc_ce_arm64.c').read_text(encoding='utf-8')
           if '(isar0 >> 16)' in mc_ce or 'sha512_val' in mc_ce:
               raise SystemExit('BLOCKED: v26 mc_ce_arm64.c still reads CRC32[19:16] as SHA512')
@@ -347,6 +367,8 @@ jobs:
               raise SystemExit('BLOCKED: build script must apply v28 fault-attrs/slot-guard patch in a fresh source tree')
           if '0009-fairlady-v29-sm8850-display-s6-markers.patch' not in build_script:
               raise SystemExit('BLOCKED: build script must apply v29 SM8850 display/S6-marker patch in a fresh source tree')
+          if '0010-fairlady-v30-root-markers-logo-clean.patch' not in build_script:
+              raise SystemExit('BLOCKED: build script must apply v30 root-markers/logo-clean patch in a fresh source tree')
           for marker in ('xnu26/files/iokit/Kernel', 'MiniFramebufferFlip.inc', 'MiniFramebufferDCS.inc', 'staged v29 patched MiniFramebufferFlip.inc/MiniFramebufferDCS.inc'):
               if marker not in build_script:
                   raise SystemExit(f'BLOCKED: build script must stage v29 patched display overlay into xnu26/files: {marker}')
@@ -483,9 +505,23 @@ jobs:
                          b'EARLY DIAGNOSTIC V29 PANIC CONFIRMED',
                          b'V29 REG_BT_SLOT EVT=', b'V29 LOGO MODE',
                          b'MINIIOMFB SM8850 DISPCC=0X09BA2000 DSI0=0X09AC0000 DCS_DEFAULT=0',
-                         b'S6.00 PRE_IOFINDBSDRoot', b'S6.01 IOFINDBSDRoot_DONE',
-                         b'S6.02 PRE_VFS_MOUNTROOT_S6', b'S6.03 VFS_MOUNTROOT_RETURN'):
+                         b'S6.00 PRE_IOFINDBSDRoot'):
               assert marker in kernel, f'fairlady v29 SM8850 display/logo marker missing from kernel: {marker!r}'
+          for marker in (b'FAIRLADY XNU V30 ROOT_MARKERS LOGO_CLEAN',
+                         b'EARLY DIAGNOSTIC V30 ROOT_MARKERS LOGO_CLEAN',
+                         b'EARLY DIAGNOSTIC V30 ENTRY REPORT NOT PANIC',
+                         b'EARLY DIAGNOSTIC V30 PANIC CONFIRMED', b'V30 REG_BT_SLOT EVT=', b'V30 LOGO MODE',
+                         b'S6.00 PRE_IOFINDBSDRoot', b'S6.01 IOFINDBSD_ENTER',
+                         b'S6.02 IOFINDBSD_IOBSD_RES_OK', b'S6.02 IOFINDBSD_IOBSD_RES_MISSING',
+                         b'S6.03 IOFINDBSD_MD_SELECTED', b'S6.03 IOFINDBSD_WAIT_APPLE_HFS',
+                         b'S6.03 IOFINDBSD_WAIT_ROOTDEV', b'S6.03 IOFINDBSD_WAIT_BOOT_UUID',
+                         b'S6.03 IOFINDBSD_WAIT_ROOT_MATCHING',
+                         b'S6.04 IOFINDBSD_RD_MD_MISSING', b'S6.04 IOFINDBSD_SERVICE_FOUND',
+                         b'S6.04 IOFINDBSD_WAIT_TIMEOUT',
+                         b'S6.05 IOFINDBSD_ROOT_SELECTED', b'S6.05 IOFINDBSD_ROOT_NOT_FOUND',
+                         b'S6.06 IOFINDBSDRoot_DONE', b'S6.07 PRE_VFS_MOUNTROOT_S6',
+                         b'S6.08 VFS_MOUNTROOT_OK', b'S6.08 VFS_MOUNTROOT_FAIL_RETRY'):
+              assert marker in kernel, f'fairlady v30 root-marker/logo-clean marker missing from kernel: {marker!r}'
           flip_src = Path('out/fairlady/xnu12377/src/iokit/Kernel/MiniFramebufferFlip.inc').read_text(encoding='utf-8')
           dcs_src = Path('out/fairlady/xnu12377/src/iokit/Kernel/MiniFramebufferDCS.inc').read_text(encoding='utf-8')
           assert 'ml_io_map(0x09ba2000UL, 0x20000UL)' in flip_src and 'ml_io_map(0x0af00000UL' not in flip_src, 'built MiniFramebufferFlip.inc DISPCC base not updated to SM8850 0x09ba2000'
@@ -510,6 +546,7 @@ jobs:
           assert q['checks']['fairlady_v27_fault_regs_backtrace'] is True and q['checks']['v27_missing_markers'] == [], q['checks']
           assert q['checks']['fairlady_v28_fault_attrs_slot_guard'] is True and q['checks']['v28_missing_markers'] == [], q['checks']
           assert q['checks']['fairlady_v29_sm8850_display_logo_clean'] is True and q['checks']['v29_missing_markers'] == [], q['checks']
+          assert q['checks']['fairlady_v30_root_markers_logo_clean'] is True and q['checks']['v30_missing_markers'] == [], q['checks']
           assert q['provenance']['xnu_tag'] == 'xnu-12377.121.6'
           assert q['provenance']['xnu_commit'] == json.loads(Path('resources/fairlady-xnu12377-source.json').read_text())['pins']['apple_xnu']['commit']
           payload = Path('out/fairlady/payload/payload.img')
@@ -530,7 +567,7 @@ jobs:
           assert struct.unpack('<Q', gic['redistributor-stride']) == (0x40000,), 'payload ADT /arm-io/gic redistributor-stride != 0x40000'
           assert struct.unpack('<3Q', adt_nodes['/device-tree/arm-io']['ranges']) == (0, 0x17000000, 0x280000), 'payload ADT /arm-io/ranges != <0,0x17000000,0x280000>'
           print(f'payload ADT GIC verified: /arm-io/gic compatible=arm,gic-v3 reg=<0,0x10000,0x80000,0x200000> stride=0x40000 ranges=<0,0x17000000,0x280000> adt_sha256={report.get("adt_sha256")}')
-          print(f'iOS26 target verify: xnu=12377.121.6 Darwin=25.6.0 kernel={len(kernel)} bytes, payload={payload.stat().st_size} bytes, loadable/runtime_qualified/instruction_relocation_complete true, NativeUfs and v21/v22/v23/v24 post-VM markers plus v25 /arm-io/gic ADT plus v26 minicrypto SHA-384 scalar fix plus v27 fault regs/backtrace, vm_fault counters and S5.68-S5.84 stage markers plus v28 slot-guarded banners, fault-attribute green strip and S5.85-S5.99 markers plus v29 SM8850 DISPCC/gdsc 0x09ba2000 + DSI0 0x09ac0000 guarded display defaults, LOGO_MODE preservation and S6.00-S6.03 markers verified, ADT dram-base/dram-size zero sentinel')
+          print(f'iOS26 target verify: xnu=12377.121.6 Darwin=25.6.0 kernel={len(kernel)} bytes, payload={payload.stat().st_size} bytes, loadable/runtime_qualified/instruction_relocation_complete true, NativeUfs and v21/v22/v23/v24 post-VM markers plus v25 /arm-io/gic ADT plus v26 minicrypto SHA-384 scalar fix plus v27 fault regs/backtrace, vm_fault counters and S5.68-S5.84 stage markers plus v28 slot-guarded banners, fault-attribute green strip and S5.85-S5.99 markers plus v29 SM8850 DISPCC/gdsc 0x09ba2000 + DSI0 0x09ac0000 guarded display defaults, LOGO_MODE preservation and S6.00-S6.03 markers plus v30 IOFindBSDRoot S6.01-S6.05 branch markers, S6.06-S6.08 mountroot result markers and clean logo screen verified, ADT dram-base/dram-size zero sentinel')
           PY
 
       - name: Check the native panic argument path

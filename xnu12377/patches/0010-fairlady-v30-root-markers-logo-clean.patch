@@ -1,0 +1,115 @@
+--- a/bsd/kern/bsd_init.c
++++ b/bsd/kern/bsd_init.c
+@@ -922,14 +922,15 @@
+ 
+ 		bsd_init_kprintf("vfs_mountroot\n");
+ 	fairlady_early_screen_stage_alias(582, "S5.82 PRE_VFS_MOUNTROOT");
+-		fairlady_early_screen_stage_alias(602, "S6.02 PRE_VFS_MOUNTROOT_S6");
++		fairlady_early_screen_stage_alias(607, "S6.07 PRE_VFS_MOUNTROOT_S6");
+ 		err = vfs_mountroot();
+-		fairlady_early_screen_stage_alias(603, "S6.03 VFS_MOUNTROOT_RETURN");
+ 		if (0 == err) {
+-		fairlady_early_screen_stage_alias(584, "S5.84 VFS_MOUNTROOT_OK");
++			fairlady_early_screen_stage_alias(608, "S6.08 VFS_MOUNTROOT_OK");
++			fairlady_early_screen_stage_alias(584, "S5.84 VFS_MOUNTROOT_OK");
+ 			break;
+ 		}
+-	fairlady_early_screen_stage_alias(583, "S5.83 VFS_MOUNTROOT_FAIL");
++		fairlady_early_screen_stage_alias(608, "S6.08 VFS_MOUNTROOT_FAIL_RETRY");
++		fairlady_early_screen_stage_alias(583, "S5.83 VFS_MOUNTROOT_FAIL");
+ 		rootdevice[0] = '\0';
+ #if CONFIG_NETBOOT
+ 		if (netboot) {
+@@ -1174,7 +1175,7 @@
+ 
+ 	fairlady_early_screen_stage_alias(600, "S6.00 PRE_IOFINDBSDRoot");
+ 	err = IOFindBSDRoot(rootdevice, sizeof(rootdevice), &rootdev, &flags);
+-	fairlady_early_screen_stage_alias(601, "S6.01 IOFINDBSDRoot_DONE");
++	fairlady_early_screen_stage_alias(606, "S6.06 IOFINDBSDRoot_DONE");
+ 	if (err) {
+ 		printf("setconf: IOFindBSDRoot returned an error (%d);"
+ 		    "setting rootdevice to 'sd0a'.\n", err);     /* XXX DEBUG TEMP */
+--- a/iokit/bsddev/IOKitBSDInit.cpp
++++ b/iokit/bsddev/IOKitBSDInit.cpp
+@@ -68,6 +68,7 @@
+ extern void mdevremoveall(void);
+ extern int mdevgetrange(int devid, uint64_t *base, uint64_t *size);
+ extern void di_root_ramfile(IORegistryEntry * entry);
++extern "C" void fairlady_early_screen_stage_alias(unsigned int stage, const char *label);
+ extern int IODTGetDefault(const char *key, void *infoAddr, unsigned int infoSize);
+ extern boolean_t cpuid_vmm_present(void);
+ 
+@@ -703,6 +704,8 @@
+ 
+ 	int xchar, dchar;
+ 
++	fairlady_early_screen_stage_alias(601, "S6.01 IOFINDBSD_ENTER");
++
+ 	// stall here for anyone matching on the IOBSD resource to finish (filesystems)
+ 	matching = IOService::serviceMatching(gIOResourcesKey);
+ 	assert(matching);
+@@ -710,8 +713,10 @@
+ 
+ 	if ((service = IOService::waitForMatchingService(matching, 30ULL * kSecondScale))) {
+ 		OSSafeReleaseNULL(service);
++		fairlady_early_screen_stage_alias(602, "S6.02 IOFINDBSD_IOBSD_RES_OK");
+ 	} else {
+ 		IOLog("!BSD\n");
++		fairlady_early_screen_stage_alias(602, "S6.02 IOFINDBSD_IOBSD_RES_MISSING");
+ 	}
+ 	matching->release();
+ 	matching = NULL;
+@@ -820,6 +825,8 @@
+ 				rootName[1] = 'd';                                                              /* Build root name */
+ 				rootName[2] = (char) dchar;                                                     /* Build root name */
+ 				rootName[3] = 0;                                                                /* Build root name */
++				fairlady_early_screen_stage_alias(603, "S6.03 IOFINDBSD_MD_SELECTED");
++				fairlady_early_screen_stage_alias(605, "S6.05 IOFINDBSD_ROOT_SELECTED");
+ 				IOLog("BSD root: %s, major %d, minor %d\n", rootName, major(*root), minor(*root));
+ 				*oflags = 0;                                                                    /* Show that this is not network */
+ 
+@@ -834,6 +841,7 @@
+ 
+ 				goto iofrootx;                                                                  /* Join common exit... */
+ 			}
++			fairlady_early_screen_stage_alias(604, "S6.04 IOFINDBSD_RD_MD_MISSING");
+ 			panic("IOFindBSDRoot: specified root memory device, %s, has not been configured", rdBootVar); /* Not there */
+ 		}
+ 	}
+@@ -882,6 +890,13 @@
+ 			matching->setObject("Content", astring);
+ 			astring->release();
+ 		}
++		fairlady_early_screen_stage_alias(603, "S6.03 IOFINDBSD_WAIT_APPLE_HFS");
++	} else if (rdBootVar[0] && strncmp(rdBootVar, "uuid", 4) != 0) {
++		fairlady_early_screen_stage_alias(603, "S6.03 IOFINDBSD_WAIT_ROOTDEV");
++	} else if (uuidStr != NULL || (rdBootVar[0] && strncmp(rdBootVar, "uuid", 4) == 0)) {
++		fairlady_early_screen_stage_alias(603, "S6.03 IOFINDBSD_WAIT_BOOT_UUID");
++	} else {
++		fairlady_early_screen_stage_alias(603, "S6.03 IOFINDBSD_WAIT_ROOT_MATCHING");
+ 	}
+ 
+ 	if (gIOKitDebug & kIOWaitQuietBeforeRoot) {
+@@ -910,6 +925,11 @@
+ 		t.tv_nsec = 0;
+ 		matching->retain();
+ 		service = IOService::waitForService( matching, &t );
++		if (service) {
++			fairlady_early_screen_stage_alias(604, "S6.04 IOFINDBSD_SERVICE_FOUND");
++		} else {
++			fairlady_early_screen_stage_alias(604, "S6.04 IOFINDBSD_WAIT_TIMEOUT");
++		}
+ 		if ((-1 != wdt) && (!service || (mountAttempts == 10))) {
+ #if !XNU_TARGET_OS_OSX || !defined(__arm64__)
+ 			PE_display_icon( 0, "noroot");
+@@ -980,8 +1000,10 @@
+ 		if (service->metaCast( "IONetworkInterface" )) {
+ 			flags |= 1;
+ 		}
++		fairlady_early_screen_stage_alias(605, "S6.05 IOFINDBSD_ROOT_SELECTED");
+ 	} else {
+ 		IOLog( "Wait for root failed\n" );
++		fairlady_early_screen_stage_alias(605, "S6.05 IOFINDBSD_ROOT_NOT_FOUND");
+ 		strlcpy( rootName, "en0", rootNameSize );
+ 		flags |= 1;
+ 	}

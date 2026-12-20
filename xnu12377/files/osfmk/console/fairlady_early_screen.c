@@ -1,5 +1,6 @@
 /*
- * fairlady v27 fault regs/backtrace, v28 slot-guarded multi-banner reporting
+ * fairlady v27 fault regs/backtrace, v28 slot-guarded multi-banner reporting,
+ * v30 clean logo screen (suppress recoverable entry banner/substage overlays)
  * and S5.85..S5.99 markers retained; v29 adds the SM8850 DISPCC/gdsc and
  * DSI0 address correction in IOMobileFramebuffer (with optional panel paths
  * skipped by default), S6.00..S6.03 setconf/mountroot markers, and a compact
@@ -177,7 +178,13 @@ static const char fairlady_build_markers[] __attribute__((used)) =
 	"EARLY DIAGNOSTIC V29 ENTRY REPORT NOT PANIC\0"
 	"EARLY DIAGNOSTIC V29 PANIC CONFIRMED\0"
 	"V29 REG_BT_SLOT EVT=\0"
-	"V29 LOGO MODE\0";
+	"V29 LOGO MODE\0"
+	"FAIRLADY XNU V30 ROOT_MARKERS LOGO_CLEAN\0"
+	"EARLY DIAGNOSTIC V30 ROOT_MARKERS LOGO_CLEAN\0"
+	"EARLY DIAGNOSTIC V30 ENTRY REPORT NOT PANIC\0"
+	"EARLY DIAGNOSTIC V30 PANIC CONFIRMED\0"
+	"V30 REG_BT_SLOT EVT=\0"
+	"V30 LOGO MODE\0";
 
 static f_u32 stage_color(f_u32 stage);
 static f_u32 draw_stage_id(f_u32 x, f_u32 y, f_u32 stage, f_u32 scale, f_u32 color);
@@ -636,7 +643,7 @@ draw_logo_status(f_u32 stage, const char *label, f_u32 color)
 	fill_rect(0U, y, g_fb_width, 86U, 0xFF000000U);
 	fill_rect(0U, y, g_fb_width, 4U, color);
 	x = 40U;
-	x = draw_text(x, y + 14U, "V29 LOGO MODE ", 3U, 0xFFA0A0A0U);
+	x = draw_text(x, y + 14U, "V30 LOGO MODE ", 3U, 0xFFA0A0A0U);
 	x = draw_stage_id(x, y + 14U, stage, 3U, color);
 	draw_text(x + 18U, y + 14U, (label != (const char *)0) ? label : "?", 3U, 0xFFFFFFFFU);
 	draw_text(40U, y + 52U, "APPLE LOGO + PROGRESS BAR PRESERVED", 2U, 0xFF80FF80U);
@@ -668,6 +675,17 @@ static void screen_stage(f_u32 stage, const char *label, f_u32 color)
 	count = (g_stage_lines < STAGE_RING) ? g_stage_lines : STAGE_RING;
 	base = g_stage_lines - count;
 	if (g_logo_mode != 0U) {
+		/* v30: stage 560 is entered before vc_fairlady_boot_logo's black
+		 * fill and stage 7 just after it.  Clear the full framebuffer via
+		 * the verified g_fb_alias once before the logo is drawn so stale
+		 * S4.48 SUB/diagnostic rows cannot survive the vc_blit_rect clear. */
+		if (stage == 7U) {
+			clear_screen(0xFF000000U);
+			screen_barrier();
+			if (g_vm_phase) {
+				flush_fb_rows(0U, g_fb_height);
+			}
+		}
 		draw_logo_status(stage, label, color);
 		return;
 	}
@@ -702,6 +720,10 @@ fairlady_early_screen_substage(f_u32 stage, const char *label)
 		return;
 	}
 	g_sub_count++;
+	if (g_logo_mode != 0U) {
+		/* v30: keep the Apple logo/progress-bar screen clean. */
+		return;
+	}
 	if (g_fb_width < 640U || g_fb_height < 1400U) {
 		return;
 	}
@@ -942,11 +964,11 @@ fairlady_early_banner(f_u32 y0, const char *title, const char *reason,
 	x += 12U;
 	x = draw_text(x, y, "STAGE=0X", 2U, 0xFFA0A0A0U);
 	x = draw_hex(x, y, (f_u64)g_last_stage, 4U, 2U, 0xFFFFFFFFU);
-	x = draw_text(x + 12U, y, "V29 REG_BT_SLOT EVT=", 2U, 0xFFFFC0C0U);
+	x = draw_text(x + 12U, y, "V30 REG_BT_SLOT EVT=", 2U, 0xFFFFC0C0U);
 	draw_dec(x, y, g_banner_events, 2U, 0xFFFFC0C0U);
 	draw_text(40U, y0 + 356U, (confirmed_panic != 0U) ?
-	    "EARLY DIAGNOSTIC V29 PANIC CONFIRMED" :
-	    "EARLY DIAGNOSTIC V29 ENTRY REPORT NOT PANIC", 2U, 0xFFFFC0C0U);
+	    "EARLY DIAGNOSTIC V30 PANIC CONFIRMED" :
+	    "EARLY DIAGNOSTIC V30 ENTRY REPORT NOT PANIC", 2U, 0xFFFFC0C0U);
 
 	screen_barrier();
 	flush_fb_rows(y0, 430U);
@@ -1060,6 +1082,14 @@ fairlady_early_fault_report(f_u64 esr, f_u64 far, const void *saved_state,
 		/* Before S4.1 or long after early boot: leave normal handling alone. */
 		return;
 	}
+	if (g_logo_mode != 0U) {
+		/* v30: recoverable entry reports must not paint the top red banner
+		 * over the Apple logo.  Keep the entry count in the compact bottom
+		 * fault status line; a real panic still uses its dedicated banner. */
+		g_fault_entry_count++;
+		fairlady_redraw_fault_status();
+		return;
+	}
 	if (saved_state != (const void *)0) {
 		const fairlady_saved_state64_t *st =
 		    (const fairlady_saved_state64_t *)saved_state;
@@ -1101,6 +1131,11 @@ fairlady_early_fault_handled(f_u64 far)
 	f_u64 result;
 
 	if (fairlady_fault_ui_active() == 0U) {
+		return;
+	}
+	if (g_logo_mode != 0U) {
+		/* v30: the bottom HK/VFOK status line already records the handled
+		 * fault; do not overlay the green strip below the progress bar. */
 		return;
 	}
 	kind = (g_fault_handler_kind <= 2U) ? g_fault_handler_kind : 1U;

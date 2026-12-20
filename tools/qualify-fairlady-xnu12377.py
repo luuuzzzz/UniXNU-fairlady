@@ -281,10 +281,27 @@ def main():
         b'EARLY DIAGNOSTIC V29 PANIC CONFIRMED', b'V29 REG_BT_SLOT EVT=',
         b'V29 LOGO MODE',
         b'MINIIOMFB SM8850 DISPCC=0X09BA2000 DSI0=0X09AC0000 DCS_DEFAULT=0',
-        b'S6.00 PRE_IOFINDBSDRoot', b'S6.01 IOFINDBSDRoot_DONE',
-        b'S6.02 PRE_VFS_MOUNTROOT_S6', b'S6.03 VFS_MOUNTROOT_RETURN',
+        b'S6.00 PRE_IOFINDBSDRoot',
     )
     v29_missing = [m.decode('ascii') for m in v29_markers if m not in data]
+    v30_markers = (
+        b'FAIRLADY XNU V30 ROOT_MARKERS LOGO_CLEAN',
+        b'EARLY DIAGNOSTIC V30 ROOT_MARKERS LOGO_CLEAN',
+        b'EARLY DIAGNOSTIC V30 ENTRY REPORT NOT PANIC',
+        b'EARLY DIAGNOSTIC V30 PANIC CONFIRMED',
+        b'V30 REG_BT_SLOT EVT=', b'V30 LOGO MODE',
+        b'S6.00 PRE_IOFINDBSDRoot', b'S6.01 IOFINDBSD_ENTER',
+        b'S6.02 IOFINDBSD_IOBSD_RES_OK', b'S6.02 IOFINDBSD_IOBSD_RES_MISSING',
+        b'S6.03 IOFINDBSD_MD_SELECTED', b'S6.03 IOFINDBSD_WAIT_APPLE_HFS',
+        b'S6.03 IOFINDBSD_WAIT_ROOTDEV', b'S6.03 IOFINDBSD_WAIT_BOOT_UUID',
+        b'S6.03 IOFINDBSD_WAIT_ROOT_MATCHING',
+        b'S6.04 IOFINDBSD_RD_MD_MISSING', b'S6.04 IOFINDBSD_SERVICE_FOUND',
+        b'S6.04 IOFINDBSD_WAIT_TIMEOUT',
+        b'S6.05 IOFINDBSD_ROOT_SELECTED', b'S6.05 IOFINDBSD_ROOT_NOT_FOUND',
+        b'S6.06 IOFINDBSDRoot_DONE', b'S6.07 PRE_VFS_MOUNTROOT_S6',
+        b'S6.08 VFS_MOUNTROOT_OK', b'S6.08 VFS_MOUNTROOT_FAIL_RETRY',
+    )
+    v30_missing = [m.decode('ascii') for m in v30_markers if m not in data]
 
     loadable_checks = {
         'thin_arm64_mh_execute': info['header']['cputype'] == CPU_TYPE_ARM64 and info['header']['filetype'] == MH_EXECUTE,
@@ -313,6 +330,7 @@ def main():
         'fairlady_v27_fault_regs_backtrace': not v27_missing,
         'fairlady_v28_fault_attrs_slot_guard': not v28_missing,
         'fairlady_v29_sm8850_display_logo_clean': not v29_missing,
+        'fairlady_v30_root_markers_logo_clean': not v30_missing,
     }
     report = {
         'schema': 'fairlady-xnu12377-source-qualification/v1',
@@ -363,7 +381,9 @@ def main():
                    'fairlady_v28_fault_attrs_slot_guard': not v28_missing,
                    'v28_missing_markers': v28_missing,
                    'fairlady_v29_sm8850_display_logo_clean': not v29_missing,
-                   'v29_missing_markers': v29_missing},
+                   'v29_missing_markers': v29_missing,
+                   'fairlady_v30_root_markers_logo_clean': not v30_missing,
+                   'v30_missing_markers': v30_missing},
         'loadable': all(loadable_checks.values()),
         'instruction_relocation_complete': all(reloc_checks.values()),
         'runtime_qualified': all(runtime_checks.values()),
