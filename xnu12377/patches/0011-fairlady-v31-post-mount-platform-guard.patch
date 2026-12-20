@@ -1,0 +1,198 @@
+diff --git a/bsd/dev/annibale/annibale_adsp.c b/bsd/dev/annibale/annibale_adsp.c
+index 13aca20..68726c8 100644
+--- a/bsd/dev/annibale/annibale_adsp.c
++++ b/bsd/dev/annibale/annibale_adsp.c
+@@ -1,17 +1,16 @@
+ /*
+- * SM8750 (annibale) LPASS ADSP loader, RPMh rail/regulator voter, and GLINK/GPR transport.
++ * SM8850 (fairlady/canoe) LPASS ADSP loader, RPMh rail/regulator voter, and GLINK/GPR transport.
+  *
+- * Hardware map (SM8750 / REDMI K90):
++ * Hardware map checked against kaanapali-oneplus-fairlady.dtb (SM8850 / OnePlus 15T):
+  *   - SMEM:        0x81d00000 (size 0x00200000), remote PID 2 (SMEM_ADSP)
+  *                  SMP2P items: 443 (theirs, "slave-kernel"), 429 (ours, "master-kernel")
+  *                  Crash reason: 423
+  *                  GLINK items: 478 (descriptor), 479 (tx queue), 480 (rx queue)
+- *   - CMD DB:      0x81c60000 (size 0x00020000)
+- *   - Apps RSC:    0x16520000 (DRV 2, v3 TCS layout)
+  *   - AOSS QMP:    0x0c300000 (size 0x00000400)
+- *   - IPCC:        0x00406000 (client 3 = LPASS, signal 0 = GLINK, signal 2 = SMP2P)
+- *   - ADSP DTB:    0x9ed80000 (size 0x00080000), PAS ID 0x24 (adsp_dtb.mdt + .b00..b02)
+- *   - ADSP Image:  0x9ee00000 (size 0x04580000), PAS ID 1 (adsp.mdt + .b00..b56)
++ *   - IPCC:        0x01106000 (size 0x00001000; client 3 = LPASS, signal 0 = GLINK, signal 2 = SMP2P)
++ *   - ADSP DTB:    0xa1380000 (size 0x00080000), PAS ID 0x24 (adsp_dtb.mdt + .b00..b02)
++ *   - ADSP Image:  0xa1400000 (size 0x05000000), PAS ID 1 (adsp.mdt + .b00..b56)
++ * The legacy SM8750 bases were IPCC 0x00406000, DTB 0x9ed80000, image 0x9ee00000.
+  */
+ 
+ #include <kern/clock.h>
+@@ -37,6 +36,7 @@ extern vm_offset_t ml_io_map_wcomb(vm_offset_t phys_addr, vm_size_t size);
+ extern vm_offset_t ml_io_map_unmappable(vm_offset_t phys_addr, vm_size_t size, unsigned int flags);
+ extern void ml_io_unmap(vm_offset_t addr, vm_size_t sz);
+ extern uint64_t kvtophys(vm_offset_t va);
++extern bool annibale_platform_is_annibale(void);
+ extern kern_return_t thread_terminate(thread_t thread);
+ extern const uint8_t *annibale_image_file(const char *dir, const char *name, uint64_t *size, int *disk_out);
+ extern bool annibale_ufs_fat16_fw_read(const char *name, uint64_t *size_out, volatile void *dst_buf, uint64_t dst_cap);
+@@ -80,18 +80,18 @@ LCK_MTX_DECLARE(annibale_smem_alloc_lock, &annibale_ipc_lock_group);
+ #define QMP_OUR_BOX               0x38u
+ #define QMP_UP                    0x0000ffffu
+ #define QMP_MESSAGE               64u
+-#define IPCC_PHYS                 0x00406000UL
++#define IPCC_PHYS                 0x01106000UL
+ #define IPCC_SIZE                 0x00001000UL
+ #define IPCC_SEND                 0x0cu
+ #define IPCC_CLIENT_AOP           0u
+ #define IPCC_CLIENT_LPASS         3u
+ #define IPCC_SIGNAL_GLINK         0u
+ #define IPCC_SIGNAL_SMP2P         2u
+-#define ADSP_DTB_MEMORY           0x9ed80000u
++#define ADSP_DTB_MEMORY           0xa1380000u
+ #define ADSP_DTB_MEMORY_SIZE      0x00080000u
+ #define PAS_ADSP_DTB              0x24u
+-#define ADSP_MEMORY               0x9ee00000u
+-#define ADSP_MEMORY_SIZE          0x04580000u
++#define ADSP_MEMORY               0xa1400000u
++#define ADSP_MEMORY_SIZE          0x05000000u
+ #define PAS_ADSP                  1u
+ #define SCM_PAS_INIT_IMAGE        0x42000201UL
+ #define SCM_PAS_MEM_SETUP         0x42000202UL
+@@ -1124,7 +1124,10 @@ static void annibale_adsp_boot_thread(void *arg __unused, wait_result_t w __unus
+ 		(void)glink_init_queues(false);
+ 		adsp_hw_up = true;
+ 	} else {
+-		uint32_t try_boot = 1;
++		/* V31: do not cold-boot ADSP by default.  This loader still assumes
++		 * the annibale SMEM/GLINK item layout and has no fairlady TCSR mutex
++		 * or clock/power contract yet.  Opt in only after a dedicated port. */
++		uint32_t try_boot = 0;
+ 		PE_parse_boot_argn("annibale_adsp", &try_boot, sizeof(try_boot));
+ 		if (try_boot != 0) {
+ 			/* Let Adreno 830 GPU finish TrustZone SCM zap authentication first so PAS SMC calls do not contend. */
+@@ -1182,6 +1185,12 @@ static void annibale_adsp_boot_thread(void *arg __unused, wait_result_t w __unus
+ 
+ void annibale_adsp_init(void)
+ {
++	/* V31: the ADSP loader/GLINK resource layout is still SM8750-specific and
++	 * fairlady SM8850 needs its own TCSR mutex/QMP/PAS/GDSC sequence first. */
++	if (!annibale_platform_is_annibale()) {
++		printf("aadsp: V31 skip non-annibale platform (fairlady SM8850)\n");
++		return;
++	}
+ 	lck_mtx_lock(&aadsp_lock);
+ 	if (adsp_inited) {
+ 		lck_mtx_unlock(&aadsp_lock);
+diff --git a/bsd/dev/annibale/annibale_audio.c b/bsd/dev/annibale/annibale_audio.c
+index 10c7fd7..9736239 100644
+--- a/bsd/dev/annibale/annibale_audio.c
++++ b/bsd/dev/annibale/annibale_audio.c
+@@ -43,6 +43,7 @@
+ #include <vm/vm_kern.h>
+ 
+ extern uint64_t kvtophys(vm_offset_t va);       /* pmap_paddr_t */
++extern bool annibale_platform_is_annibale(void);
+ 
+ #define CHUNK_FRAMES    1024            /* what one pass of write() moves */
+ #define QUIET_MS        500             /* no write for this long: the writer has stopped */
+@@ -381,6 +382,13 @@ audio_recording_init(void)
+ void
+ annibale_audio_init(void)
+ {
++	/* V31: the annibale audio/ADSP/Reach/MHI/Adreno stack contains SM8750-only
++	 * MMIO/carveout bases.  On fairlady (SM8850) the platform probe is false:
++	 * do not create the audio device or start any of those hardware paths. */
++	if (!annibale_platform_is_annibale()) {
++		printf("annibale-audio: V31 skip non-annibale platform (fairlady SM8850)\n");
++		return;
++	}
+ 	annibale_reboot_probe();
+ 	annibale_pon_log();
+ 	int major = cdevsw_add(-1, &audio_cdevsw);
+diff --git a/bsd/dev/annibale/annibale_audio_reach.c b/bsd/dev/annibale/annibale_audio_reach.c
+index d26d344..9164ed2 100644
+--- a/bsd/dev/annibale/annibale_audio_reach.c
++++ b/bsd/dev/annibale/annibale_audio_reach.c
+@@ -33,6 +33,7 @@ extern vm_offset_t ml_io_map_wcomb(vm_offset_t phys_addr, vm_size_t size);
+ typedef bool (*annibale_gpr_event_fn)(uint32_t src_port, uint32_t dst_port, uint32_t opcode,
+     uint32_t token, const void *payload, uint32_t len);
+ 
++extern bool annibale_platform_is_annibale(void);
+ extern void annibale_adsp_init(void);
+ extern bool annibale_adsp_gpr_ready(void);
+ extern bool annibale_adsp_gpr_send(const void *pkt, uint32_t len, uint32_t wait_ms,
+@@ -1113,6 +1114,12 @@ annibale_audio_reach_init(void)
+ {
+ 	uint32_t speaker = 1;
+ 
++	/* V31: AudioReach still points at SM8750 Apps SMMU/TLMM/lowDMA.
++	 * Never touch those bases on fairlady (SM8850). */
++	if (!annibale_platform_is_annibale()) {
++		say("V31 skip non-annibale platform (fairlady SM8850)\n");
++		return;
++	}
+ 	/* The feeder powers the amplifiers for calibration before iOS submits PCM. */
+ 	(void)PE_parse_boot_argn("annibale_speaker", &speaker, sizeof(speaker));
+ 	if (speaker == 0) {
+diff --git a/bsd/kern/bsd_init.c b/bsd/kern/bsd_init.c
+index 1c88447..d53e613 100644
+--- a/bsd/kern/bsd_init.c
++++ b/bsd/kern/bsd_init.c
+@@ -978,7 +978,9 @@ fairlady_early_screen_stage_alias(581, "S5.81 BSD_AUTOCONF_DONE");
+ 		printf("cannot mount root, errno = %d\n", err);
+ 	}
+ 
++	fairlady_early_screen_stage_alias(609, "S6.09 PRE_SECURE_BSDROOT");
+ 	IOSecureBSDRoot(rootdevice);
++	fairlady_early_screen_stage_alias(610, "S6.10 POST_MOUNT_SECURED");
+ 
+ 	mountlist.tqh_first->mnt_flag |= MNT_ROOTFS;
+ 
+@@ -987,6 +989,7 @@ fairlady_early_screen_stage_alias(581, "S5.81 BSD_AUTOCONF_DONE");
+ 	if (VFS_ROOT(mountlist.tqh_first, &init_rootvnode, vfs_context_kernel())) {
+ 		panic("bsd_init: cannot find root vnode: %s", PE_boot_args());
+ 	}
++	fairlady_early_screen_stage_alias(611, "S6.11 VFS_ROOT_OK");
+ 	(void)vnode_ref(init_rootvnode);
+ 	(void)vnode_put(init_rootvnode);
+ 
+@@ -1066,15 +1069,22 @@ fairlady_early_screen_stage_alias(581, "S5.81 BSD_AUTOCONF_DONE");
+ 		char mounthere[] = "/dev"; /* !const because of internal casting */
+ 
+ 		bsd_init_kprintf("calling devfs_kernel_mount\n");
++		fairlady_early_screen_stage_alias(612, "S6.12 PRE_DEVFS_MOUNT");
+ 		devfs_kernel_mount(mounthere);
++		fairlady_early_screen_stage_alias(613, "S6.13 DEVFS_MOUNTED");
++		fairlady_early_screen_stage_alias(614, "S6.14 PRE_INPUT_INIT");
+ 		annibale_input_init();           /* /dev/annibale-touch */
++		fairlady_early_screen_stage_alias(615, "S6.15 INPUT_INIT_DONE");
++		fairlady_early_screen_stage_alias(616, "S6.16 PRE_AUDIO_INIT");
+ 		annibale_audio_init();           /* /dev/annibale-audio */
++		fairlady_early_screen_stage_alias(617, "S6.17 AUDIO_INIT_DONE");
+ 		annibale_virtio_blk_init();      /* /dev/rvblk0, a disk image of the host (QEMU) */
+ 		annibale_sparse_init();          /* /dev/rsp0, part of an image too big to hold */
+ #if APFS
+ 		/* mounts and walks /dev/rvblk0 once userland has /private/var up */
+ 		annibale_apfs_check_init();
+ #endif
++		fairlady_early_screen_stage_alias(618, "S6.18 POST_MOUNT_INIT_DONE");
+ 	}
+ #endif /* DEVFS */
+ 
+@@ -1150,6 +1160,7 @@ fairlady_early_screen_stage_alias(581, "S5.81 BSD_AUTOCONF_DONE");
+ #endif
+ 
+ 	bsd_init_kprintf("done\n");
++	fairlady_early_screen_stage_alias(619, "S6.19 BSD_INIT_DONE");
+ }
+ 
+ void
+@@ -1178,7 +1189,9 @@ bsdinit_task(void)
+ 
+ 	bsd_init_kprintf("bsd_do_post - done");
+ 
++	fairlady_early_screen_stage_alias(620, "S6.20 PRE_LOAD_INIT_PROGRAM");
+ 	load_init_program(p);
++	fairlady_early_screen_stage_alias(621, "S6.21 LOAD_INIT_RETURNED");
+ 	lock_trace = 1;
+ }
+ 

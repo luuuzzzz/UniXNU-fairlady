@@ -302,6 +302,24 @@ def main():
         b'S6.08 VFS_MOUNTROOT_OK', b'S6.08 VFS_MOUNTROOT_FAIL_RETRY',
     )
     v30_missing = [m.decode('ascii') for m in v30_markers if m not in data]
+    v31_markers = (
+        b'FAIRLADY XNU V31 POST_MOUNT_PLATFORM_GUARD',
+        b'EARLY DIAGNOSTIC V31 POST_MOUNT_PLATFORM_GUARD',
+        b'EARLY DIAGNOSTIC V31 ENTRY REPORT NOT PANIC',
+        b'EARLY DIAGNOSTIC V31 PANIC CONFIRMED',
+        b'V31 REG_BT_SLOT EVT=', b'V31 LOGO MODE',
+        b'S6.09 PRE_SECURE_BSDROOT', b'S6.10 POST_MOUNT_SECURED',
+        b'S6.11 VFS_ROOT_OK', b'S6.12 PRE_DEVFS_MOUNT',
+        b'S6.13 DEVFS_MOUNTED', b'S6.14 PRE_INPUT_INIT',
+        b'S6.15 INPUT_INIT_DONE', b'S6.16 PRE_AUDIO_INIT',
+        b'S6.17 AUDIO_INIT_DONE', b'S6.18 POST_MOUNT_INIT_DONE',
+        b'S6.19 BSD_INIT_DONE', b'S6.20 PRE_LOAD_INIT_PROGRAM',
+        b'S6.21 LOAD_INIT_RETURNED',
+        b'annibale-audio: V31 skip non-annibale platform',
+        b'aadsp: V31 skip non-annibale platform',
+        b'daudio: V31 skip non-annibale platform',
+    )
+    v31_missing = [m.decode('ascii') for m in v31_markers if m not in data]
 
     loadable_checks = {
         'thin_arm64_mh_execute': info['header']['cputype'] == CPU_TYPE_ARM64 and info['header']['filetype'] == MH_EXECUTE,
@@ -331,6 +349,7 @@ def main():
         'fairlady_v28_fault_attrs_slot_guard': not v28_missing,
         'fairlady_v29_sm8850_display_logo_clean': not v29_missing,
         'fairlady_v30_root_markers_logo_clean': not v30_missing,
+        'fairlady_v31_post_mount_platform_guard': not v31_missing,
     }
     report = {
         'schema': 'fairlady-xnu12377-source-qualification/v1',
@@ -383,7 +402,9 @@ def main():
                    'fairlady_v29_sm8850_display_logo_clean': not v29_missing,
                    'v29_missing_markers': v29_missing,
                    'fairlady_v30_root_markers_logo_clean': not v30_missing,
-                   'v30_missing_markers': v30_missing},
+                   'v30_missing_markers': v30_missing,
+                   'fairlady_v31_post_mount_platform_guard': not v31_missing,
+                   'v31_missing_markers': v31_missing},
         'loadable': all(loadable_checks.values()),
         'instruction_relocation_complete': all(reloc_checks.values()),
         'runtime_qualified': all(runtime_checks.values()),

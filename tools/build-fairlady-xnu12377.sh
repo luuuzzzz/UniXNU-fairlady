@@ -60,6 +60,12 @@ if [ ! -d "$SRC/.git" ]; then
   git -C "$SRC" apply --whitespace=nowarn "$REPO/xnu12377/patches/0008-fairlady-v28-fault-attrs-slot-guard.patch"
   git -C "$SRC" apply --whitespace=nowarn "$REPO/xnu12377/patches/0009-fairlady-v29-sm8850-display-s6-markers.patch"
   git -C "$SRC" apply --whitespace=nowarn "$REPO/xnu12377/patches/0010-fairlady-v30-root-markers-logo-clean.patch"
+  git -C "$SRC" apply --whitespace=nowarn "$REPO/xnu12377/patches/0011-fairlady-v31-post-mount-platform-guard.patch"
+fi
+
+# Keep the cached-workspace path idempotent if a previous build stopped before 0011.
+if ! grep -q 'S6.09 PRE_SECURE_BSDROOT' "$SRC/bsd/kern/bsd_init.c"; then
+  git -C "$SRC" apply --whitespace=nowarn "$REPO/xnu12377/patches/0011-fairlady-v31-post-mount-platform-guard.patch"
 fi
 
 # annibale's build-macos.sh re-syncs xnu/files over $SRC on every invocation, so the
@@ -81,10 +87,41 @@ if ! grep -q 'V30 LOGO MODE' "$SRC/osfmk/console/fairlady_early_screen.c"; then
   echo "BLOCKED: v30 logo-clean early screen override not present in $SRC" >&2
   exit 1
 fi
+if ! grep -q 'V31 LOGO MODE' "$SRC/osfmk/console/fairlady_early_screen.c"; then
+  echo "BLOCKED: v31 logo-clean early screen version not present in $SRC" >&2
+  exit 1
+fi
+if ! grep -q 'S6.09 PRE_SECURE_BSDROOT' "$SRC/bsd/kern/bsd_init.c" ||
+   ! grep -q 'S6.21 LOAD_INIT_RETURNED' "$SRC/bsd/kern/bsd_init.c"; then
+  echo "BLOCKED: v31 post-mount S6.09-S6.21 markers not present in $SRC" >&2
+  exit 1
+fi
+if ! grep -q 'V31 skip non-annibale platform' "$SRC/bsd/dev/annibale/annibale_audio.c" ||
+   ! grep -q 'V31 skip non-annibale platform' "$SRC/bsd/dev/annibale/annibale_adsp.c" ||
+   ! grep -q 'V31 skip non-annibale platform' "$SRC/bsd/dev/annibale/annibale_audio_reach.c"; then
+  echo "BLOCKED: v31 non-annibale platform guards missing in annibale audio/ADSP/Reach" >&2
+  exit 1
+fi
+if ! grep -q '#define IPCC_PHYS                 0x01106000UL' "$SRC/bsd/dev/annibale/annibale_adsp.c" ||
+   ! grep -q 'uint32_t try_boot = 0;' "$SRC/bsd/dev/annibale/annibale_adsp.c"; then
+  echo "BLOCKED: v31 SM8850 IPCC base / try_boot=0 not present in annibale_adsp.c" >&2
+  exit 1
+fi
 mkdir -p "$ANNIBALE_KERNEL/xnu26/files/iokit/Kernel"
 cp "$SRC/iokit/Kernel/MiniFramebufferFlip.inc" "$ANNIBALE_KERNEL/xnu26/files/iokit/Kernel/MiniFramebufferFlip.inc"
 cp "$SRC/iokit/Kernel/MiniFramebufferDCS.inc" "$ANNIBALE_KERNEL/xnu26/files/iokit/Kernel/MiniFramebufferDCS.inc"
 echo "+ staged v29 patched MiniFramebufferFlip.inc/MiniFramebufferDCS.inc into $ANNIBALE_KERNEL/xnu26/files/iokit/Kernel" | tee -a "$LOG"
+# build-macos.sh re-syncs annibale's xnu/files over $SRC on every invocation.
+# Stage the v31-patched annibale drivers into the second overlay (copied last)
+# so the platform guards and SM8850 IPCC/carveout bases are not reverted.
+mkdir -p "$ANNIBALE_KERNEL/xnu26/files/bsd/dev/annibale"
+cp "$SRC/bsd/dev/annibale/annibale_audio.c" \
+   "$ANNIBALE_KERNEL/xnu26/files/bsd/dev/annibale/annibale_audio.c"
+cp "$SRC/bsd/dev/annibale/annibale_adsp.c" \
+   "$ANNIBALE_KERNEL/xnu26/files/bsd/dev/annibale/annibale_adsp.c"
+cp "$SRC/bsd/dev/annibale/annibale_audio_reach.c" \
+   "$ANNIBALE_KERNEL/xnu26/files/bsd/dev/annibale/annibale_audio_reach.c"
+echo "+ staged v31 patched annibale_audio.c/annibale_adsp.c/annibale_audio_reach.c into $ANNIBALE_KERNEL/xnu26/files/bsd/dev/annibale" | tee -a "$LOG"
 
 # Export headers, build the two open-source kernel libraries against them, then build the kernel.
 run_logged bash "$ANNIBALE_KERNEL/xnu26/build-macos.sh" exporthdrs installhdrs

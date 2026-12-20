@@ -184,7 +184,13 @@ static const char fairlady_build_markers[] __attribute__((used)) =
 	"EARLY DIAGNOSTIC V30 ENTRY REPORT NOT PANIC\0"
 	"EARLY DIAGNOSTIC V30 PANIC CONFIRMED\0"
 	"V30 REG_BT_SLOT EVT=\0"
-	"V30 LOGO MODE\0";
+	"V30 LOGO MODE\0"
+	"FAIRLADY XNU V31 POST_MOUNT_PLATFORM_GUARD\0"
+	"EARLY DIAGNOSTIC V31 POST_MOUNT_PLATFORM_GUARD\0"
+	"EARLY DIAGNOSTIC V31 ENTRY REPORT NOT PANIC\0"
+	"EARLY DIAGNOSTIC V31 PANIC CONFIRMED\0"
+	"V31 REG_BT_SLOT EVT=\0"
+	"V31 LOGO MODE\0";
 
 static f_u32 stage_color(f_u32 stage);
 static f_u32 draw_stage_id(f_u32 x, f_u32 y, f_u32 stage, f_u32 scale, f_u32 color);
@@ -643,7 +649,7 @@ draw_logo_status(f_u32 stage, const char *label, f_u32 color)
 	fill_rect(0U, y, g_fb_width, 86U, 0xFF000000U);
 	fill_rect(0U, y, g_fb_width, 4U, color);
 	x = 40U;
-	x = draw_text(x, y + 14U, "V30 LOGO MODE ", 3U, 0xFFA0A0A0U);
+	x = draw_text(x, y + 14U, "V31 LOGO MODE ", 3U, 0xFFA0A0A0U);
 	x = draw_stage_id(x, y + 14U, stage, 3U, color);
 	draw_text(x + 18U, y + 14U, (label != (const char *)0) ? label : "?", 3U, 0xFFFFFFFFU);
 	draw_text(40U, y + 52U, "APPLE LOGO + PROGRESS BAR PRESERVED", 2U, 0xFF80FF80U);
@@ -964,11 +970,11 @@ fairlady_early_banner(f_u32 y0, const char *title, const char *reason,
 	x += 12U;
 	x = draw_text(x, y, "STAGE=0X", 2U, 0xFFA0A0A0U);
 	x = draw_hex(x, y, (f_u64)g_last_stage, 4U, 2U, 0xFFFFFFFFU);
-	x = draw_text(x + 12U, y, "V30 REG_BT_SLOT EVT=", 2U, 0xFFFFC0C0U);
+	x = draw_text(x + 12U, y, "V31 REG_BT_SLOT EVT=", 2U, 0xFFFFC0C0U);
 	draw_dec(x, y, g_banner_events, 2U, 0xFFFFC0C0U);
 	draw_text(40U, y0 + 356U, (confirmed_panic != 0U) ?
-	    "EARLY DIAGNOSTIC V30 PANIC CONFIRMED" :
-	    "EARLY DIAGNOSTIC V30 ENTRY REPORT NOT PANIC", 2U, 0xFFFFC0C0U);
+	    "EARLY DIAGNOSTIC V31 PANIC CONFIRMED" :
+	    "EARLY DIAGNOSTIC V31 ENTRY REPORT NOT PANIC", 2U, 0xFFFFC0C0U);
 
 	screen_barrier();
 	flush_fb_rows(y0, 430U);
@@ -1575,7 +1581,7 @@ fairlady_early_entry_c(f_u64 boot_args_pa)
 	if (g_fb_width > 148U) {
 		fill_rect(g_fb_width - 88U, 64U, 48U, 48U, 0xFFFF00FFU);
 	}
-	draw_text(40U, 64U, "FAIRLADY XNU V29", 6U, 0xFFFFFFFFU);
+	draw_text(40U, 64U, "FAIRLADY XNU V31", 6U, 0xFFFFFFFFU);
 	draw_text(40U, 196U, "ULTRA-EARLY SCREEN MARKER", 4U, 0xFF00FFFFU);
 	draw_text(40U, 300U, "BA=0X", 3U, 0xFFA0A0A0U);
 	draw_hex(40U + 7U * 18U, 300U, boot_args_pa, 8U, 3U, 0xFFFFFFFFU);
