@@ -276,6 +276,26 @@ def regenerate_adt(board_path, adt_path, ramdisk=False, trust_cache=False):
     # Decode the emitted ADT and verify both the board u32 tables and RAMDisk placeholder.
     data = adt_path.read_bytes()
     nodes = decode_adt(data)
+    # v25: XNU generic GICv3 driver (annibale osfmk/arm64/gic_v3_irq.c) does
+    # SecureDTLookupEntry(NULL, "/arm-io/gic", ...), then reads a 4x u64 reg
+    # (GICD offset/size, GICR offset/size relative to pe_arm_get_soc_base_phys =
+    # /arm-io/ranges[1]) and optional redistributor-stride.  Fail closed if the
+    # generated ADT regresses to the v24 /arm-io/intc name or wrong geometry.
+    gic = nodes.get("/device-tree/arm-io/gic")
+    if gic is None or "/device-tree/arm-io/intc" in nodes:
+        fail("ADT must expose /arm-io/gic (not /arm-io/intc) for XNU gic_v3_irq.c")
+    if gic.get("compatible") != b"arm,gic-v3\0":
+        fail(f"ADT /arm-io/gic compatible is {gic.get('compatible')!r}, expected arm,gic-v3")
+    if gic.get("reg") != struct.pack("<4Q", 0, 0x10000, 0x80000, 0x200000):
+        fail("ADT /arm-io/gic reg is not <0, 0x10000, 0x80000, 0x200000> (GICD/GICR relative to 0x17000000)")
+    if gic.get("redistributor-stride") != struct.pack("<Q", 0x40000):
+        fail("ADT /arm-io/gic redistributor-stride is not 0x40000")
+    if gic.get("interrupt-controller") != b"master\0":
+        fail("ADT /arm-io/gic must keep interrupt-controller=master for PE_init_platform")
+    arm_io = nodes.get("/device-tree/arm-io")
+    if arm_io is None or arm_io.get("ranges") != struct.pack("<3Q", 0, 0x17000000, 0x280000):
+        fail("ADT /arm-io/ranges is not <0, 0x17000000, 0x280000>; GIC base would be wrong")
+    print("ADT GIC node: /arm-io/gic compatible=arm,gic-v3 reg=<0,0x10000,0x80000,0x200000> stride=0x40000 (GICD=0x17000000 GICR=0x17080000)")
     expected = []
     for table in ("defaults", "chosen"):
         properties = nodes.get(f"/device-tree/{table}")

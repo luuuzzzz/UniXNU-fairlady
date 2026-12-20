@@ -271,6 +271,15 @@ jobs:
           for marker in ('FAIRLADY XNU V24', 'FAIRLADY XNU V24 POST_VM_MARKERS FAULT_BANNER', 'FAULT SYNC', 'PANIC', 'fairlady_early_fault_report', 'fairlady_early_panic_report', 'fairlady_early_banner', 'ESR=0X', 'ELR=0X', 'FAR=0X', 'SPSR=0X', 'S5.'):
               if marker not in early_c:
                   raise SystemExit(f'BLOCKED: v24 early screen C missing {marker}')
+          for marker in ('FAIRLADY XNU V25', 'FAIRLADY XNU V25 GIC_NODE_FIX POST_S4_87', 'EARLY DIAGNOSTIC V25 ALIAS-ONLY FB WRITE'):
+              if marker not in early_c:
+                  raise SystemExit(f'BLOCKED: v25 early screen C missing {marker}')
+          adt_gen = (repo / 'scripts/make-fairlady-adt.py').read_text(encoding='utf-8')
+          if "node('gic', [" not in adt_gen or "node('intc', [" in adt_gen:
+              raise SystemExit('BLOCKED: ADT generator must emit the GIC node as /arm-io/gic (not /arm-io/intc)')
+          for marker in ("b'arm,gic-v3\\0'", "('reg', struct.pack('<4Q', 0, GIC_SIZE, GICR_BASE - GIC_BASE, GICR_SIZE))", "('redistributor-stride', struct.pack('<Q', GICR_STRIDE))"):
+              if marker not in adt_gen:
+                  raise SystemExit(f'BLOCKED: ADT generator GIC contract missing {marker}')
           panic_bridge = (repo / 'xnu12377/files/bsd/dev/fairlady/fairlady_panic.c').read_text(encoding='utf-8')
           if 'fairlady_early_panic_report' not in panic_bridge or 'vsnprintf' not in panic_bridge:
               raise SystemExit('BLOCKED: v24 panic bridge does not route to fairlady_early_panic_report')
@@ -292,8 +301,11 @@ jobs:
       - name: Verify iOS 26.6.2 target resources, NativeUfs patches and payload contract
         run: |
           python3 - <<'PY'
-          import hashlib, json, os, struct, tomllib
+          import hashlib, importlib.util, json, os, struct, subprocess, tomllib
           from pathlib import Path
+          spec = importlib.util.spec_from_file_location('fairlady_adt_test', Path('scripts/test-adt.py'))
+          adt_test = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(adt_test)
           tree = Path(os.environ['UNIXNU_TREE'])
           board = tomllib.loads(Path('board.toml').read_text(encoding='utf-8'))
           manifest = json.loads(Path('resources/fairlady-userland-resources.json').read_text(encoding='utf-8'))
@@ -351,6 +363,8 @@ jobs:
                          b'S5.33 PRE_PE_IOKIT', b'S5.34 PE_IOKIT_DONE', b'S5.51 PE_IOKIT_ENTER', b'S5.60 VC_LOGO_ENTER', b'S5.65 CONFIGURE_IOKIT_DONE',
                          b'S5.66 PRE_PE_LOCKDOWN_IOKIT', b'S5.67 PE_LOCKDOWN_IOKIT_DONE'):
               assert marker in kernel, f'fairlady v24 post-VM marker missing from kernel: {marker!r}'
+          for marker in (b'FAIRLADY XNU V25', b'FAIRLADY XNU V25 GIC_NODE_FIX POST_S4_87', b'EARLY DIAGNOSTIC V25 ALIAS-ONLY FB WRITE'):
+              assert marker in kernel, f'fairlady v25 GIC-node-fix marker missing from kernel: {marker!r}'
           assert b'hibernate exit' in kernel and b'controller map' in kernel, 'NativeUfs source markers missing from kernel'
           q = json.loads(Path('out/fairlady/kernel/kernel.json').read_text(encoding='utf-8'))
           assert q['loadable'] is True and q['runtime_qualified'] is True and q['instruction_relocation_complete'] is True, q['checks']
@@ -359,6 +373,7 @@ jobs:
           assert q['checks']['fairlady_v22_early_vm_diag'] is True and q['checks']['v22_missing_markers'] == [], q['checks']
           assert q['checks']['fairlady_v23_early_vm_alias'] is True and q['checks']['v23_missing_markers'] == [], q['checks']
           assert q['checks']['fairlady_v24_post_vm_markers'] is True and q['checks']['v24_missing_markers'] == [], q['checks']
+          assert q['checks']['fairlady_v25_gic_node_fix'] is True and q['checks']['v25_missing_markers'] == [], q['checks']
           assert q['provenance']['xnu_tag'] == 'xnu-12377.121.6'
           assert q['provenance']['xnu_commit'] == json.loads(Path('resources/fairlady-xnu12377-source.json').read_text())['pins']['apple_xnu']['commit']
           payload = Path('out/fairlady/payload/payload.img')
@@ -366,7 +381,20 @@ jobs:
           report = json.loads(Path('out/fairlady/payload/payload.json').read_text(encoding='utf-8'))
           assert report['payload_bytes'] == payload.stat().st_size
           assert report.get('hardware_tested') is False
-          print(f'iOS26 target verify: xnu=12377.121.6 Darwin=25.6.0 kernel={len(kernel)} bytes, payload={payload.stat().st_size} bytes, loadable/runtime_qualified/instruction_relocation_complete true, NativeUfs and v21/v22/v23/v24 post-VM markers present, ADT dram-base/dram-size zero sentinel')
+          # v25: decode the ADT actually packed inside payload.img and prove that
+          # XNU's SecureDTLookupEntry(NULL, "/arm-io/gic") will find a usable node.
+          adt_extract = Path('/tmp/fairlady-v25-kernel.macho.adt')
+          subprocess.run(['mcopy', '-i', str(payload), '::/EFI/UniXNU/Payloads/kernel.macho.adt', str(adt_extract)], check=True)
+          adt_nodes = adt_test.decode(adt_extract.read_bytes())
+          gic = adt_nodes.get('/device-tree/arm-io/gic')
+          assert gic is not None and '/device-tree/arm-io/intc' not in adt_nodes, 'payload ADT does not expose /arm-io/gic (or still exposes /arm-io/intc)'
+          assert gic.get('interrupt-controller') == b'master\0', 'payload ADT /arm-io/gic lost interrupt-controller=master'
+          assert gic.get('compatible') == b'arm,gic-v3\0', 'payload ADT /arm-io/gic compatible != arm,gic-v3'
+          assert struct.unpack('<4Q', gic['reg']) == (0, 0x10000, 0x80000, 0x200000), 'payload ADT /arm-io/gic reg is not GICD 0x10000 + GICR 0x80000/0x200000 relative to 0x17000000'
+          assert struct.unpack('<Q', gic['redistributor-stride']) == (0x40000,), 'payload ADT /arm-io/gic redistributor-stride != 0x40000'
+          assert struct.unpack('<3Q', adt_nodes['/device-tree/arm-io']['ranges']) == (0, 0x17000000, 0x280000), 'payload ADT /arm-io/ranges != <0,0x17000000,0x280000>'
+          print(f'payload ADT GIC verified: /arm-io/gic compatible=arm,gic-v3 reg=<0,0x10000,0x80000,0x200000> stride=0x40000 ranges=<0,0x17000000,0x280000> adt_sha256={report.get("adt_sha256")}')
+          print(f'iOS26 target verify: xnu=12377.121.6 Darwin=25.6.0 kernel={len(kernel)} bytes, payload={payload.stat().st_size} bytes, loadable/runtime_qualified/instruction_relocation_complete true, NativeUfs and v21/v22/v23/v24 post-VM markers plus v25 /arm-io/gic ADT verified, ADT dram-base/dram-size zero sentinel')
           PY
 
       - name: Check the native panic argument path

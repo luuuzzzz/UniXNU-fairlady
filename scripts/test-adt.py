@@ -91,14 +91,25 @@ class AdtTest(unittest.TestCase):
         self.assertEqual(struct.unpack('<Q', chosen['dram-size']), (0x180000000,))
 
     def test_gic_mapping(self):
+        # v25 contract: XNU gic_v3_irq.c looks up /arm-io/gic (not /arm-io/intc),
+        # requires compatible arm,gic-v3, a 32-byte reg property (GICD/GICR offsets
+        # and sizes added to pe_arm_get_soc_base_phys() = /arm-io/ranges[1]), and
+        # optional redistributor-stride. PE_init_platform still finds the node by
+        # interrupt-controller=master before the VM is up.
         nodes = decode(adt.make_tree(0x10000000, bytes(64)))
+        self.assertIn('/device-tree/arm-io/gic', nodes)
+        self.assertNotIn('/device-tree/arm-io/intc', nodes)
         bus = struct.unpack('<3Q', nodes['/device-tree/arm-io']['ranges'])
-        reg = struct.unpack('<4Q', nodes['/device-tree/arm-io/intc']['reg'])
+        gic = nodes['/device-tree/arm-io/gic']
+        self.assertEqual(gic['compatible'], b'arm,gic-v3\0')
+        reg = struct.unpack('<4Q', gic['reg'])
+        self.assertEqual(reg, (0, adt.GIC_SIZE, adt.GICR_BASE - adt.GIC_BASE, adt.GICR_SIZE))
         self.assertEqual((bus[1] + reg[0] - bus[0], bus[1] + reg[2] - bus[0]), (adt.GIC_BASE, adt.GICR_BASE))
         self.assertLessEqual(reg[2] + reg[3], bus[2])
+        self.assertEqual(struct.unpack('<Q', gic['redistributor-stride']), (0x40000,))
         self.assertEqual(adt.GIC_BASE, 0x17000000)
         self.assertEqual(adt.GICR_BASE, 0x17080000)
-        self.assertEqual(nodes['/device-tree/arm-io/intc']['interrupt-controller'], b'master\0')
+        self.assertEqual(gic['interrupt-controller'], b'master\0')
         self.assertEqual(nodes['/device-tree/arm-io/timer']['device_type'], b'timer\0')
         self.assertEqual(nodes['/device-tree/arm-io/timer']['timebase-frequency'], struct.pack('<I', adt.TIMEBASE))
 

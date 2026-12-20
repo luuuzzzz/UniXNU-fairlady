@@ -181,7 +181,14 @@ def make_tree(memory_size, random_seed, ramdisk=False, packed_ramdisk=False, tru
             ('#size-cells', struct.pack('<I', 2)),
             ('ranges', struct.pack('<QQQ', 0, GIC_BASE, GICR_BASE + GICR_SIZE - GIC_BASE)),
         ], [
-            node('intc', [
+            # v25: XNU's generic GICv3 driver (annibale osfmk/arm64/gic_v3_irq.c)
+            # looks up the exact path /arm-io/gic and reads a 4x u64 reg property
+            # (GICD offset/size, GICR offset/size relative to pe_arm_get_soc_base_phys(),
+            # which comes from /arm-io/ranges[1] = 0x17000000).  v24 shipped this node
+            # as /arm-io/intc, so PE_init_cpu -> pe_init_fiq -> gic_v3_irq_cpu_init
+            # panicked at gic_v3_irq.c:573 after S4.87.  Keep interrupt-controller=master
+            # for the earlier PE_init_platform pre-VM GIC/timer mapping lookup.
+            node('gic', [
                 ('compatible', b'arm,gic-v3\0'),
                 ('reg', struct.pack('<4Q', 0, GIC_SIZE, GICR_BASE - GIC_BASE, GICR_SIZE)),
                 ('redistributor-stride', struct.pack('<Q', GICR_STRIDE)),
@@ -257,7 +264,7 @@ def main():
         merged = ', '.join([f'defaults.{k}={v}' for k, v in sorted(defaults_u32.items())] +
                            [f'chosen.{k}={v}' for k, v in sorted(chosen_u32.items())])
         board_desc = f" [board {board_file}: {merged or 'no u32 tables'}]"
-    print(f'fairlady ADT: {len(data)} bytes, cpu0, GICv3 (0x{GIC_BASE:08x}), {TIMEBASE} Hz{ramdisk_desc}{board_desc}')
+    print(f'fairlady ADT: {len(data)} bytes, cpu0, GICv3 /arm-io/gic (0x{GIC_BASE:08x}), {TIMEBASE} Hz{ramdisk_desc}{board_desc}')
 
 
 if __name__ == '__main__':

@@ -226,6 +226,11 @@ def main():
         b'S5.66 PRE_PE_LOCKDOWN_IOKIT', b'S5.67 PE_LOCKDOWN_IOKIT_DONE',
     )
     v24_missing = [m.decode('ascii') for m in v24_markers if m not in data]
+    v25_markers = (
+        b'FAIRLADY XNU V25', b'FAIRLADY XNU V25 GIC_NODE_FIX POST_S4_87',
+        b'EARLY DIAGNOSTIC V25 ALIAS-ONLY FB WRITE',
+    )
+    v25_missing = [m.decode('ascii') for m in v25_markers if m not in data]
 
     loadable_checks = {
         'thin_arm64_mh_execute': info['header']['cputype'] == CPU_TYPE_ARM64 and info['header']['filetype'] == MH_EXECUTE,
@@ -249,6 +254,7 @@ def main():
         'fairlady_v22_early_vm_diag': not v22_missing,
         'fairlady_v23_early_vm_alias': not v23_missing,
         'fairlady_v24_post_vm_markers': not v24_missing,
+        'fairlady_v25_gic_node_fix': not v25_missing,
     }
     report = {
         'schema': 'fairlady-xnu12377-source-qualification/v1',
@@ -289,7 +295,9 @@ def main():
                    'fairlady_v23_early_vm_alias': not v23_missing,
                    'v23_missing_markers': v23_missing,
                    'fairlady_v24_post_vm_markers': not v24_missing,
-                   'v24_missing_markers': v24_missing},
+                   'v24_missing_markers': v24_missing,
+                   'fairlady_v25_gic_node_fix': not v25_missing,
+                   'v25_missing_markers': v25_missing},
         'loadable': all(loadable_checks.values()),
         'instruction_relocation_complete': all(reloc_checks.values()),
         'runtime_qualified': all(runtime_checks.values()),
