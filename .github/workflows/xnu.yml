@@ -723,7 +723,7 @@ jobs:
           assert report.get('hardware_tested') is False
           assert report['panic_screen'] is False
           assert payload.stat().st_size <= 180 * 1024 * 1024, f'v38 payload {payload.stat().st_size} bytes exceeds 180 MiB'
-          assert report['payload_sha256'] == hashlib.sha256(payload).hexdigest()
+          assert report['payload_sha256'] == hashlib.sha256(payload.read_bytes()).hexdigest()
           # The CI volume is upstream payload.py's schema: kernel + ADT only. The final
           # v38 payload with the 44 GiB packed Data seed and trust cache is assembled from
           # this artifact offline by tools/build-fairlady-payload.py (sidecar files are
