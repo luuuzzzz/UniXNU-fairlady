@@ -331,7 +331,7 @@ jobs:
                          'S6.20 PRE_LOAD_INIT_PROGRAM', 'S6.21 LOAD_INIT_RETURNED',
                          'annibale-audio: V31 skip non-annibale platform',
                          'aadsp: V31 skip non-annibale platform',
-                         'daudio: V31 skip non-annibale platform',
+                         'say("V31 skip non-annibale platform (fairlady SM8850)\\n")',
                          '#define IPCC_PHYS                 0x01106000UL',
                          '#define ADSP_DTB_MEMORY           0xa1380000u',
                          '#define ADSP_MEMORY               0xa1400000u',
