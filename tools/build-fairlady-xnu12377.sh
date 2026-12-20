@@ -61,6 +61,22 @@ if [ ! -d "$SRC/.git" ]; then
   git -C "$SRC" apply --whitespace=nowarn "$REPO/xnu12377/patches/0009-fairlady-v29-sm8850-display-s6-markers.patch"
 fi
 
+# annibale's build-macos.sh re-syncs xnu/files over $SRC on every invocation, so the
+# v29 patched MiniFramebuffer*.inc files must live in the second overlay directory
+# (xnu26/files, copied last) or the original SM8750 DISPCC 0x0af00000 constants return.
+if ! grep -q '0x09ba2000UL' "$SRC/iokit/Kernel/MiniFramebufferFlip.inc"; then
+  echo "BLOCKED: v29 MiniFramebufferFlip.inc patch not present in $SRC" >&2
+  exit 1
+fi
+if ! grep -q '#define DCS_DEFAULT             0u' "$SRC/iokit/Kernel/MiniFramebufferDCS.inc"; then
+  echo "BLOCKED: v29 MiniFramebufferDCS.inc patch not present in $SRC" >&2
+  exit 1
+fi
+mkdir -p "$ANNIBALE_KERNEL/xnu26/files/iokit/Kernel"
+cp "$SRC/iokit/Kernel/MiniFramebufferFlip.inc" "$ANNIBALE_KERNEL/xnu26/files/iokit/Kernel/MiniFramebufferFlip.inc"
+cp "$SRC/iokit/Kernel/MiniFramebufferDCS.inc" "$ANNIBALE_KERNEL/xnu26/files/iokit/Kernel/MiniFramebufferDCS.inc"
+echo "+ staged v29 patched MiniFramebufferFlip.inc/MiniFramebufferDCS.inc into $ANNIBALE_KERNEL/xnu26/files/iokit/Kernel" | tee -a "$LOG"
+
 # Export headers, build the two open-source kernel libraries against them, then build the kernel.
 run_logged bash "$ANNIBALE_KERNEL/xnu26/build-macos.sh" exporthdrs installhdrs
 # XNU 12377 does not contain IOKit/storage headers (they come from IOStorageFamily).

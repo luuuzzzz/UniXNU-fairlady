@@ -347,6 +347,9 @@ jobs:
               raise SystemExit('BLOCKED: build script must apply v28 fault-attrs/slot-guard patch in a fresh source tree')
           if '0009-fairlady-v29-sm8850-display-s6-markers.patch' not in build_script:
               raise SystemExit('BLOCKED: build script must apply v29 SM8850 display/S6-marker patch in a fresh source tree')
+          for marker in ('xnu26/files/iokit/Kernel', 'MiniFramebufferFlip.inc', 'MiniFramebufferDCS.inc', 'staged v29 patched MiniFramebufferFlip.inc/MiniFramebufferDCS.inc'):
+              if marker not in build_script:
+                  raise SystemExit(f'BLOCKED: build script must stage v29 patched display overlay into xnu26/files: {marker}')
           adt_gen = (repo / 'scripts/make-fairlady-adt.py').read_text(encoding='utf-8')
           if "node('gic', [" not in adt_gen or "node('intc', [" in adt_gen:
               raise SystemExit('BLOCKED: ADT generator must emit the GIC node as /arm-io/gic (not /arm-io/intc)')
