@@ -292,6 +292,18 @@ jobs:
           for marker in ('FAIRLADY XNU V25', 'FAIRLADY XNU V25 GIC_NODE_FIX POST_S4_87', 'EARLY DIAGNOSTIC V25 ALIAS-ONLY FB WRITE'):
               if marker not in early_c:
                   raise SystemExit(f'BLOCKED: v25 early screen C missing {marker}')
+          for marker in ('FAIRLADY XNU V26', 'FAIRLADY XNU V26 MINICRYPTO_SHA384_FIX', 'EARLY DIAGNOSTIC V26 MINICRYPTO_SHA384_FIX'):
+              if marker not in early_c:
+                  raise SystemExit(f'BLOCKED: v26 early screen C missing {marker}')
+          mc_ce = (repo / 'xnu12377/files/osfmk/minicrypto/mc_ce_arm64.c').read_text(encoding='utf-8')
+          if '(isar0 >> 16)' in mc_ce or 'sha512_val' in mc_ce:
+              raise SystemExit('BLOCKED: v26 mc_ce_arm64.c still reads CRC32[19:16] as SHA512')
+          for marker in ('(isar0 >> 12) & 0xf', 'mc_ce_caps.has_sha512 = (sha2_val >= 2);'):
+              if marker not in mc_ce:
+                  raise SystemExit(f'BLOCKED: v26 mc_ce_arm64.c SHA2 feature fix missing {marker}')
+          mc_digest_src = (repo / 'xnu12377/files/osfmk/minicrypto/mc_digests.c').read_text(encoding='utf-8')
+          if 'mc_ce_has_sha512()' in mc_digest_src or 'sha512_compress_scalar(state, nblocks, in);' not in mc_digest_src:
+              raise SystemExit('BLOCKED: v26 mc_digests.c must route SHA-384/SHA-512 to the scalar compressor')
           adt_gen = (repo / 'scripts/make-fairlady-adt.py').read_text(encoding='utf-8')
           if "node('gic', [" not in adt_gen or "node('intc', [" in adt_gen:
               raise SystemExit('BLOCKED: ADT generator must emit the GIC node as /arm-io/gic (not /arm-io/intc)')
@@ -383,6 +395,12 @@ jobs:
               assert marker in kernel, f'fairlady v24 post-VM marker missing from kernel: {marker!r}'
           for marker in (b'FAIRLADY XNU V25', b'FAIRLADY XNU V25 GIC_NODE_FIX POST_S4_87', b'EARLY DIAGNOSTIC V25 ALIAS-ONLY FB WRITE'):
               assert marker in kernel, f'fairlady v25 GIC-node-fix marker missing from kernel: {marker!r}'
+          for marker in (b'FAIRLADY XNU V26', b'FAIRLADY XNU V26 MINICRYPTO_SHA384_FIX', b'EARLY DIAGNOSTIC V26 MINICRYPTO_SHA384_FIX'):
+              assert marker in kernel, f'fairlady v26 minicrypto SHA-384 fix marker missing from kernel: {marker!r}'
+          src_mc_ce = Path('out/fairlady/xnu12377/src/osfmk/minicrypto/mc_ce_arm64.c').read_text(encoding='utf-8')
+          src_mc_digest = Path('out/fairlady/xnu12377/src/osfmk/minicrypto/mc_digests.c').read_text(encoding='utf-8')
+          assert '(isar0 >> 12) & 0xf' in src_mc_ce and 'mc_ce_caps.has_sha512 = (sha2_val >= 2);' in src_mc_ce, 'built mc_ce_arm64.c missing v26 SHA2 field fix'
+          assert 'mc_ce_has_sha512()' not in src_mc_digest and 'sha512_compress_scalar(state, nblocks, in);' in src_mc_digest, 'built mc_digests.c still uses CE SHA-512 path'
           assert b'hibernate exit' in kernel and b'controller map' in kernel, 'NativeUfs source markers missing from kernel'
           q = json.loads(Path('out/fairlady/kernel/kernel.json').read_text(encoding='utf-8'))
           assert q['loadable'] is True and q['runtime_qualified'] is True and q['instruction_relocation_complete'] is True, q['checks']
@@ -392,6 +410,7 @@ jobs:
           assert q['checks']['fairlady_v23_early_vm_alias'] is True and q['checks']['v23_missing_markers'] == [], q['checks']
           assert q['checks']['fairlady_v24_post_vm_markers'] is True and q['checks']['v24_missing_markers'] == [], q['checks']
           assert q['checks']['fairlady_v25_gic_node_fix'] is True and q['checks']['v25_missing_markers'] == [], q['checks']
+          assert q['checks']['fairlady_v26_minicrypto_sha384_fix'] is True and q['checks']['v26_missing_markers'] == [], q['checks']
           assert q['provenance']['xnu_tag'] == 'xnu-12377.121.6'
           assert q['provenance']['xnu_commit'] == json.loads(Path('resources/fairlady-xnu12377-source.json').read_text())['pins']['apple_xnu']['commit']
           payload = Path('out/fairlady/payload/payload.img')
@@ -412,7 +431,7 @@ jobs:
           assert struct.unpack('<Q', gic['redistributor-stride']) == (0x40000,), 'payload ADT /arm-io/gic redistributor-stride != 0x40000'
           assert struct.unpack('<3Q', adt_nodes['/device-tree/arm-io']['ranges']) == (0, 0x17000000, 0x280000), 'payload ADT /arm-io/ranges != <0,0x17000000,0x280000>'
           print(f'payload ADT GIC verified: /arm-io/gic compatible=arm,gic-v3 reg=<0,0x10000,0x80000,0x200000> stride=0x40000 ranges=<0,0x17000000,0x280000> adt_sha256={report.get("adt_sha256")}')
-          print(f'iOS26 target verify: xnu=12377.121.6 Darwin=25.6.0 kernel={len(kernel)} bytes, payload={payload.stat().st_size} bytes, loadable/runtime_qualified/instruction_relocation_complete true, NativeUfs and v21/v22/v23/v24 post-VM markers plus v25 /arm-io/gic ADT verified, ADT dram-base/dram-size zero sentinel')
+          print(f'iOS26 target verify: xnu=12377.121.6 Darwin=25.6.0 kernel={len(kernel)} bytes, payload={payload.stat().st_size} bytes, loadable/runtime_qualified/instruction_relocation_complete true, NativeUfs and v21/v22/v23/v24 post-VM markers plus v25 /arm-io/gic ADT plus v26 minicrypto SHA-384 scalar fix verified, ADT dram-base/dram-size zero sentinel')
           PY
 
       - name: Check the native panic argument path

@@ -1,6 +1,7 @@
 /*
- * fairlady v25 GIC-node fix (v20 S1..S7, v21 S4.1..S4.10, v22 diagnostics,
- * v23 high-VA FB alias and v24 post-VM markers/fault banner retained).
+ * fairlady v26 minicrypto SHA-384 fix (v20 S1..S7, v21 S4.1..S4.10, v22
+ * diagnostics, v23 high-VA FB alias, v24 post-VM markers/fault banner and
+ * v25 /arm-io/gic ADT fix retained).
  *
  * This file is linked into xnu-12377.121.6 for the OnePlus 15T (fairlady /
  * SM8850) and is deliberately freestanding: fairlady_early_entry_c() runs from
@@ -44,6 +45,11 @@
  *    gic_v3_irq.c:573 because scripts/make-fairlady-adt.py emitted the GIC
  *    node as /arm-io/intc; v25 renames the ADT node to /arm-io/gic (the
  *    marker banner only bumps V24 -> V25 so the build is unambiguously new).
+ * v26 changes:
+ *  - the v25 device photo reached S5.36 PRE_STARTUP_EARLY after the logo and
+ *    panicked in mc_provider.c:505 (SHA-384 self-test failed); v26 fixes the
+ *    minicrypto SHA2 capability field and forces SHA-384/SHA-512 to scalar
+ *    compression (the marker banner bumps V25 -> V26).
  *
  * The code uses no FP/SIMD and no external library calls (constant /10 is
  * lowered to arm64 udiv), and is built with -ffreestanding -fno-builtin
@@ -133,7 +139,9 @@ static const char fairlady_build_markers[] __attribute__((used)) =
 	"FAIRLADY XNU V22 ULTRA-EARLY VM DIAG\0"
 	"FAIRLADY XNU V23 ULTRA-EARLY VM ALIAS\0"
 	"FAIRLADY XNU V24 POST_VM_MARKERS FAULT_BANNER\0"
-	"FAIRLADY XNU V25 GIC_NODE_FIX POST_S4_87\0";
+	"FAIRLADY XNU V25 GIC_NODE_FIX POST_S4_87\0"
+	"EARLY DIAGNOSTIC V25 ALIAS-ONLY FB WRITE\0"
+	"FAIRLADY XNU V26 MINICRYPTO_SHA384_FIX\0";
 
 static f_u32 stage_color(f_u32 stage);
 f_u64 fairlady_early_fb_bytes(void);
@@ -685,7 +693,7 @@ fairlady_early_banner(const char *title, const char *reason,
 	x = draw_hex(x, y, g_fb_alias, 16U, 2U, 0xFF00FFFFU);
 	draw_text(x + 12U, y, " STAGE=0X", 2U, 0xFFA0A0A0U);
 	draw_hex(x + 12U + 9U * 12U, y, (f_u64)g_last_stage, 4U, 2U, 0xFFFFFFFFU);
-	draw_text(40U, 384U, "EARLY DIAGNOSTIC V25 ALIAS-ONLY FB WRITE", 2U, 0xFFFFC0C0U);
+	draw_text(40U, 384U, "EARLY DIAGNOSTIC V26 MINICRYPTO_SHA384_FIX", 2U, 0xFFFFC0C0U);
 
 	screen_barrier();
 	flush_fb_rows(0U, 430U);
@@ -1105,7 +1113,7 @@ fairlady_early_entry_c(f_u64 boot_args_pa)
 	if (g_fb_width > 148U) {
 		fill_rect(g_fb_width - 88U, 64U, 48U, 48U, 0xFFFF00FFU);
 	}
-	draw_text(40U, 64U, "FAIRLADY XNU V25", 6U, 0xFFFFFFFFU);
+	draw_text(40U, 64U, "FAIRLADY XNU V26", 6U, 0xFFFFFFFFU);
 	draw_text(40U, 196U, "ULTRA-EARLY SCREEN MARKER", 4U, 0xFF00FFFFU);
 	draw_text(40U, 300U, "BA=0X", 3U, 0xFFA0A0A0U);
 	draw_hex(40U + 7U * 18U, 300U, boot_args_pa, 8U, 3U, 0xFFFFFFFFU);

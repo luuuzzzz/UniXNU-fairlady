@@ -231,6 +231,11 @@ def main():
         b'EARLY DIAGNOSTIC V25 ALIAS-ONLY FB WRITE',
     )
     v25_missing = [m.decode('ascii') for m in v25_markers if m not in data]
+    v26_markers = (
+        b'FAIRLADY XNU V26', b'FAIRLADY XNU V26 MINICRYPTO_SHA384_FIX',
+        b'EARLY DIAGNOSTIC V26 MINICRYPTO_SHA384_FIX',
+    )
+    v26_missing = [m.decode('ascii') for m in v26_markers if m not in data]
 
     loadable_checks = {
         'thin_arm64_mh_execute': info['header']['cputype'] == CPU_TYPE_ARM64 and info['header']['filetype'] == MH_EXECUTE,
@@ -255,6 +260,7 @@ def main():
         'fairlady_v23_early_vm_alias': not v23_missing,
         'fairlady_v24_post_vm_markers': not v24_missing,
         'fairlady_v25_gic_node_fix': not v25_missing,
+        'fairlady_v26_minicrypto_sha384_fix': not v26_missing,
     }
     report = {
         'schema': 'fairlady-xnu12377-source-qualification/v1',
@@ -297,7 +303,9 @@ def main():
                    'fairlady_v24_post_vm_markers': not v24_missing,
                    'v24_missing_markers': v24_missing,
                    'fairlady_v25_gic_node_fix': not v25_missing,
-                   'v25_missing_markers': v25_missing},
+                   'v25_missing_markers': v25_missing,
+                   'fairlady_v26_minicrypto_sha384_fix': not v26_missing,
+                   'v26_missing_markers': v26_missing},
         'loadable': all(loadable_checks.values()),
         'instruction_relocation_complete': all(reloc_checks.values()),
         'runtime_qualified': all(runtime_checks.values()),
