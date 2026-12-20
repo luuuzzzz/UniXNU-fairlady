@@ -40,9 +40,8 @@ static bool gRootDiagnosticEnabled;
 static void rootDiagnosticFailure (const char *reason);
 
 extern "C" {
-// Optional passive observer; absent in ordinary builds. It may run while a
-// window lock is held, so its contract forbids blocking or transport access.
-void boot_progress_poll (void) __attribute__((weak));
+// NOTE: XNU's arm64 kernel link rejects undefined weak symbols (-no_weak_imports
+// behaviour), so do not reference an optional external observer from NativeUfs.cpp.
 volatile uint32_t native_ufs_probe_calls = 0;
 volatile uint32_t native_ufs_matched = 0;
 volatile uint32_t native_ufs_probe_requested = 0;
@@ -1635,7 +1634,6 @@ IOReturn NativeUfsBlock::doAsyncReadWrite (IOMemoryDescriptor *buffer, UInt64 bl
         return kIOReturnNotPrivileged;
       }
       __atomic_fetch_add (&native_ufs_verified_blocks, 1, __ATOMIC_RELAXED);
-      if (boot_progress_poll) boot_progress_poll ();
 #else
       (void) index; (void) data; (void) length;
 #endif
