@@ -1,0 +1,97 @@
+diff --git a/bsd/kern/bsd_init.c b/bsd/kern/bsd_init.c
+index 1329b57..402f539 100644
+--- a/bsd/kern/bsd_init.c
++++ b/bsd/kern/bsd_init.c
+@@ -818,9 +818,11 @@ fairlady_early_screen_stage_alias(580, "S5.80 PRE_BSD_AUTOCONF");
+ 	bsd_autoconf();
+ fairlady_early_screen_stage_alias(581, "S5.81 BSD_AUTOCONF_DONE");
+ 
++	fairlady_early_screen_stage_alias(585, "S5.85 PRE_DTRACE");
+ #if CONFIG_DTRACE
+ 	dtrace_postinit();
+ #endif
++	fairlady_early_screen_stage_alias(586, "S5.86 DTRACE_DONE");
+ 
+ 	/*
+ 	 * We attach the loopback interface *way* down here to ensure
+@@ -828,10 +830,13 @@ fairlady_early_screen_stage_alias(581, "S5.81 BSD_AUTOCONF_DONE");
+ 	 * "primary" interface.
+ 	 */
+ #include <loop.h>
++	fairlady_early_screen_stage_alias(587, "S5.87 PRE_LOOPATTACH");
+ #if NLOOP > 0
+ 	bsd_init_kprintf("calling loopattach\n");
+ 	loopattach();                   /* XXX */
+ #endif
++	fairlady_early_screen_stage_alias(588, "S5.88 LOOPATTACH_DONE");
++	fairlady_early_screen_stage_alias(589, "S5.89 PRE_GIF_PFLOG");
+ #if NGIF
+ 	/* Initialize gif interface (after lo0) */
+ 	gif_init();
+@@ -841,13 +846,17 @@ fairlady_early_screen_stage_alias(581, "S5.81 BSD_AUTOCONF_DONE");
+ 	/* Initialize packet filter log interface */
+ 	pfloginit();
+ #endif /* PFLOG */
++	fairlady_early_screen_stage_alias(590, "S5.90 GIF_PFLOG_DONE");
+ 
++	fairlady_early_screen_stage_alias(591, "S5.91 PRE_ETHER_FAMILY");
+ #if NETHER > 0
+ 	/* Register the built-in dlil ethernet interface family */
+ 	bsd_init_kprintf("calling ether_family_init\n");
+ 	ether_family_init();
+ #endif /* ETHER */
++	fairlady_early_screen_stage_alias(592, "S5.92 ETHER_FAMILY_DONE");
+ 
++	fairlady_early_screen_stage_alias(593, "S5.93 PRE_NET_SUBSYS");
+ #if NETWORKING
+ #if CONTENT_FILTER
+ 	cfil_init();
+@@ -887,18 +896,26 @@ fairlady_early_screen_stage_alias(581, "S5.81 BSD_AUTOCONF_DONE");
+ 	 * the clients that are waiting for the networking stack to be usable.
+ 	 */
+ 	bsd_init_kprintf("calling net_init_run\n");
++#endif /* NETWORKING */
++	fairlady_early_screen_stage_alias(594, "S5.94 PRE_NET_INIT_RUN");
++#if NETWORKING
+ 	net_init_run();
+ #endif /* NETWORKING */
++	fairlady_early_screen_stage_alias(595, "S5.95 NET_INIT_RUN_DONE");
+ 
++	fairlady_early_screen_stage_alias(596, "S5.96 PRE_INITTODR");
+ 	bsd_init_kprintf("calling inittodr\n");
+ 	inittodr(0);
++	fairlady_early_screen_stage_alias(597, "S5.97 INITTODR_DONE");
+ 
+ 	/* Mount the root file system. */
+ 	while (TRUE) {
+ 		int err;
+ 
+ 		bsd_init_kprintf("calling setconf\n");
++		fairlady_early_screen_stage_alias(598, "S5.98 PRE_SETCONF");
+ 		setconf();
++		fairlady_early_screen_stage_alias(599, "S5.99 SETCONF_DONE");
+ #if CONFIG_NETBOOT
+ 		netboot = (mountroot == netboot_mountroot);
+ #endif
+diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
+index e67a199..7d968a6 100644
+--- a/osfmk/arm64/sleh.c
++++ b/osfmk/arm64/sleh.c
+@@ -89,7 +89,7 @@
+ extern void fairlady_early_fault_report(unsigned long esr, unsigned long far,
+     const void *saved_state, const unsigned long *bt, unsigned int bt_count);
+ extern void fairlady_early_fault_handled(unsigned long far);
+-extern void fairlady_early_fault_enter(unsigned long far);
++extern void fairlady_early_fault_enter(unsigned long far, unsigned long esr);
+ extern void fairlady_early_fault_result(unsigned long far, unsigned int kind,
+     unsigned int result);
+ 
+@@ -2578,7 +2578,7 @@ handle_kernel_abort(arm_saved_state_t *state, uint64_t esr, vm_offset_t fault_ad
+ 	struct copyio_recovery_entry *recover = find_copyio_recovery_entry(
+ 		get_saved_state_pc(state));
+ 
+-	fairlady_early_fault_enter((unsigned long)fault_addr);
++	fairlady_early_fault_enter((unsigned long)fault_addr, (unsigned long)esr);
+ 
+ #ifndef CONFIG_XNUPOST
+ 	(void)expected_fault_handler;

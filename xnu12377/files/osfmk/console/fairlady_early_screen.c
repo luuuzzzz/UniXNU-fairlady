@@ -1,7 +1,9 @@
 /*
  * fairlady v26 minicrypto SHA-384 fix (v20 S1..S7, v21 S4.1..S4.10, v22
- * diagnostics, v23 high-VA FB alias, v24 post-VM markers/fault banner and
- * v25 /arm-io/gic ADT fix retained).
+ * diagnostics, v23 high-VA FB alias, v24 post-VM markers/fault banner,
+ * v25 /arm-io/gic ADT fix and v27 fault regs/backtrace retained; v28 adds
+ * slot-guarded multi-banner reporting, fault-attribute diagnostics and
+ * S5.85..S5.99 post-autoconf markers).
  *
  * This file is linked into xnu-12377.121.6 for the OnePlus 15T (fairlady /
  * SM8850) and is deliberately freestanding: fairlady_early_entry_c() runs from
@@ -131,6 +133,7 @@ static f_u32 g_sub_count;
 static f_u32 g_last_stage;
 static const char *g_last_label;
 static f_u32 g_banner_events;
+static f_u32 g_banner_slot_kind[3]; /* v28: 0 empty, 1 entry report, 2 confirmed panic */
 static f_u32 g_hk_count;
 static f_u32 g_vf_ok_count;
 static f_u32 g_vf_fail_count;
@@ -139,6 +142,12 @@ static f_u32 g_recover_ok_count;
 static f_u32 g_fault_entry_count;
 static f_u32 g_panic_count;
 static f_u64 g_vf_last_result;
+static f_u32 g_fault_enter_seen;
+static f_u64 g_fault_enter_last_far;
+static f_u32 g_fault_enter_first;
+static f_u32 g_fault_enter_write;
+static f_u32 g_fault_handler_kind;
+static f_u64 g_fault_handler_result;
 
 /* Keep all v20/v21/v22 marker literals and add the v23 build marker in one used blob. */
 static const char fairlady_build_markers[] __attribute__((used)) =
@@ -152,7 +161,15 @@ static const char fairlady_build_markers[] __attribute__((used)) =
 	"FAIRLADY XNU V26 MINICRYPTO_SHA384_FIX\0"
 	"EARLY DIAGNOSTIC V26 MINICRYPTO_SHA384_FIX\0"
 	"FAIRLADY XNU V27 FAULT_REGS_BACKTRACE\0"
-	"EARLY DIAGNOSTIC V27 FAULT_REGS_BACKTRACE\0";
+	"EARLY DIAGNOSTIC V27 FAULT_REGS_BACKTRACE\0"
+	"EARLY DIAGNOSTIC V27 FAULT_REGS_BACKTRACE ENTRY\0"
+	"EARLY DIAGNOSTIC V27 FAULT_REGS_BACKTRACE PANIC\0"
+	"V27 REG_BT EVT=\0"
+	"FAIRLADY XNU V28 FAULT_ATTRS_SLOT_GUARD\0"
+	"EARLY DIAGNOSTIC V28 FAULT_ATTRS_SLOT_GUARD\0"
+	"EARLY DIAGNOSTIC V28 ENTRY REPORT NOT PANIC\0"
+	"EARLY DIAGNOSTIC V28 PANIC CONFIRMED\0"
+	"V28 REG_BT_SLOT EVT=\0";
 
 static f_u32 stage_color(f_u32 stage);
 f_u64 fairlady_early_fb_bytes(void);
@@ -862,36 +879,71 @@ fairlady_early_banner(f_u32 y0, const char *title, const char *reason,
 	x += 12U;
 	x = draw_text(x, y, "STAGE=0X", 2U, 0xFFA0A0A0U);
 	x = draw_hex(x, y, (f_u64)g_last_stage, 4U, 2U, 0xFFFFFFFFU);
-	x = draw_text(x + 12U, y, "V27 REG_BT EVT=", 2U, 0xFFFFC0C0U);
+	x = draw_text(x + 12U, y, "V28 REG_BT_SLOT EVT=", 2U, 0xFFFFC0C0U);
 	draw_dec(x, y, g_banner_events, 2U, 0xFFFFC0C0U);
 	draw_text(40U, y0 + 356U, (confirmed_panic != 0U) ?
-	    "EARLY DIAGNOSTIC V27 FAULT_REGS_BACKTRACE PANIC" :
-	    "EARLY DIAGNOSTIC V27 FAULT_REGS_BACKTRACE ENTRY", 2U, 0xFFFFC0C0U);
+	    "EARLY DIAGNOSTIC V28 PANIC CONFIRMED" :
+	    "EARLY DIAGNOSTIC V28 ENTRY REPORT NOT PANIC", 2U, 0xFFFFC0C0U);
 
 	screen_barrier();
 	flush_fb_rows(y0, 430U);
 }
 
 static f_u32
-fairlady_next_banner_y(void)
+fairlady_banner_slot_y(f_u32 slot)
 {
-	f_u32 n = g_banner_events;
-	g_banner_events++;
-	if (n == 0U) {
+	if (slot == 0U) {
 		return 0U;
 	}
-	if (n == 1U) {
+	if (slot == 1U) {
 		return 1480U;
 	}
-	return 1920U; /* overwrite the lowest slot for a third or later event */
+	return 1920U;
 }
 
-/* v27: hook from handle_kernel_abort() entry.  This counts entries; it does
- * not itself imply that the fault will be handled successfully. */
-void
-fairlady_early_fault_enter(f_u64 far)
+/* v28: keep the three 430-row banner slots role-aware.  Slot 2 (rows
+ * 1920..2349) is reserved for a confirmed panic, so a later synchronous
+ * exception entry from the debugger trap cannot erase "PANIC CONFIRMED".
+ * Entry reports fill slots 0 -> 1 -> 2 and then recycle slot 1, preserving
+ * the first report at the top and the newest report in the middle. */
+static f_u32
+fairlady_next_banner_y(f_u32 is_panic)
 {
-	(void)far;
+	f_u32 slot;
+
+	g_banner_events++;
+	if (is_panic != 0U) {
+		slot = 2U;
+		g_banner_slot_kind[slot] = 2U;
+		return fairlady_banner_slot_y(slot);
+	}
+	if (g_banner_slot_kind[0] == 0U) {
+		slot = 0U;
+	} else if (g_banner_slot_kind[1] == 0U) {
+		slot = 1U;
+	} else if (g_banner_slot_kind[2] == 0U) {
+		slot = 2U;
+	} else {
+		slot = 1U;
+	}
+	g_banner_slot_kind[slot] = 1U;
+	return fairlady_banner_slot_y(slot);
+}
+
+/* v27/v28: hook from handle_kernel_abort() entry.  This counts entries; it
+ * does not itself imply that the fault will be handled successfully.  v28
+ * records the raw ESR so the green handled strip can report WnR (write
+ * access) and whether this FAR is the same as the previous fault entry. */
+void
+fairlady_early_fault_enter(f_u64 far, f_u64 esr)
+{
+	g_fault_enter_first = (g_fault_enter_seen == 0U ||
+	    far != g_fault_enter_last_far) ? 1U : 0U;
+	g_fault_enter_last_far = far;
+	g_fault_enter_write = (((esr >> 6) & 1ULL) != 0ULL) ? 1U : 0U;
+	g_fault_enter_seen++;
+	g_fault_handler_kind = 0xFFFFFFFFU;
+	g_fault_handler_result = 0xFFFFFFFFFFFFFFFFULL;
 	g_hk_count++;
 	fairlady_redraw_fault_status();
 }
@@ -902,6 +954,8 @@ void
 fairlady_early_fault_result(f_u64 far, f_u32 kind, f_u32 result)
 {
 	(void)far;
+	g_fault_handler_kind = kind;
+	g_fault_handler_result = (f_u64)result;
 	if (kind == 1U) {
 		if (result == 0U) {
 			g_vf_ok_count++;
@@ -964,21 +1018,30 @@ fairlady_early_fault_report(f_u64 esr, f_u64 far, const void *saved_state,
 		far = fairlady_read_far_el1();
 	}
 	g_fault_entry_count++;
-	y0 = fairlady_next_banner_y();
+	y0 = fairlady_next_banner_y(0U);
 	fairlady_early_banner(y0, "FAULT SYNC ENTRY", "EL1 SYNCHRONOUS EXCEPTION",
 	    esr, elr, far, spsr, regs8, sp, fp, lr, pc, bt, bt_count, 1U, 0U);
 	fairlady_redraw_fault_status();
 }
 
-/* Called only after a handler (arm_fast_fault/vm_fault) returns KERN_SUCCESS. */
+/* Called only after a handler (arm_fast_fault/vm_fault) returns KERN_SUCCESS.
+ * v28 adds the raw return code (VFR), handler kind (K: 0 fast fault, 1
+ * vm_fault), first-fault-for-this-FAR flag (FST), ESR WnR write flag (WR)
+ * and page-established flag (NEW) to the green strip. */
 void
 fairlady_early_fault_handled(f_u64 far)
 {
 	f_u32 x;
+	f_u32 kind;
+	f_u32 new_page;
+	f_u64 result;
 
 	if (fairlady_fault_ui_active() == 0U) {
 		return;
 	}
+	kind = (g_fault_handler_kind <= 2U) ? g_fault_handler_kind : 1U;
+	result = g_fault_handler_result;
+	new_page = (result == 0ULL && (kind == 0U || kind == 1U)) ? 1U : 0U;
 	g_draw_base = g_fb_alias;
 	g_vm_phase = 1U;
 	fill_rect(0U, 1400U, g_fb_width, 44U, 0xFF003000U);
@@ -986,7 +1049,21 @@ fairlady_early_fault_handled(f_u64 far)
 	x = 40U;
 	x = draw_text(x, 1414U, "FAULT HANDLED FAR=0X", 2U, 0xFFFFFFFFU);
 	x = draw_hex(x, 1414U, far, 16U, 2U, 0xFF00FF00U);
-	draw_text(x + 12U, 1414U, "VM_FAULT_OK", 2U, 0xFF00FF00U);
+	x += 12U;
+	x = draw_text(x, 1414U, "VFR=0X", 2U, 0xFFA0A0A0U);
+	x = draw_hex(x, 1414U, result, 8U, 2U, 0xFF00FF00U);
+	x += 12U;
+	x = draw_text(x, 1414U, "K=", 2U, 0xFFA0A0A0U);
+	x = draw_dec(x, 1414U, kind, 2U, 0xFFFFFFFFU);
+	x = draw_text(x + 12U, 1414U, "FST=", 2U, 0xFFA0A0A0U);
+	x = draw_dec(x, 1414U, g_fault_enter_first, 2U, 0xFFFFFFFFU);
+	x = draw_text(x + 12U, 1414U, "WR=", 2U, 0xFFA0A0A0U);
+	x = draw_dec(x, 1414U, g_fault_enter_write, 2U, 0xFFFFFFFFU);
+	x = draw_text(x + 12U, 1414U, "NEW=", 2U, 0xFFA0A0A0U);
+	x = draw_dec(x, 1414U, new_page, 2U, 0xFFFFFFFFU);
+	x += 12U;
+	draw_text(x, 1414U, (kind == 1U) ? "VM_FAULT_OK" : "FAST_FAULT_OK",
+	    2U, 0xFF00FF00U);
 	screen_barrier();
 	flush_fb_rows(1400U, 44U);
 }
@@ -1000,7 +1077,7 @@ fairlady_early_panic_report(const char *reason)
 	f_u32 y0;
 
 	g_panic_count++;
-	y0 = fairlady_next_banner_y();
+	y0 = fairlady_next_banner_y(1U);
 	fairlady_early_banner(y0, "PANIC CONFIRMED", reason,
 	    fairlady_read_esr_el1(), fairlady_read_elr_el1(),
 	    fairlady_read_far_el1(), fairlady_read_spsr_el1(),

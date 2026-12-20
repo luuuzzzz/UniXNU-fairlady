@@ -256,6 +256,24 @@ def main():
         b'S5.84 VFS_MOUNTROOT_OK',
     )
     v27_missing = [m.decode('ascii') for m in v27_markers if m not in data]
+    v28_markers = (
+        b'FAIRLADY XNU V28', b'FAIRLADY XNU V28 FAULT_ATTRS_SLOT_GUARD',
+        b'EARLY DIAGNOSTIC V28 FAULT_ATTRS_SLOT_GUARD',
+        b'EARLY DIAGNOSTIC V28 ENTRY REPORT NOT PANIC',
+        b'EARLY DIAGNOSTIC V28 PANIC CONFIRMED',
+        b'V28 REG_BT_SLOT EVT=', b'FAULT HANDLED FAR=0X',
+        b'VFR=0X', b'FST=', b'WR=', b'NEW=', b'K=',
+        b'VM_FAULT_OK', b'FAST_FAULT_OK',
+        b'S5.85 PRE_DTRACE', b'S5.86 DTRACE_DONE',
+        b'S5.87 PRE_LOOPATTACH', b'S5.88 LOOPATTACH_DONE',
+        b'S5.89 PRE_GIF_PFLOG', b'S5.90 GIF_PFLOG_DONE',
+        b'S5.91 PRE_ETHER_FAMILY', b'S5.92 ETHER_FAMILY_DONE',
+        b'S5.93 PRE_NET_SUBSYS', b'S5.94 PRE_NET_INIT_RUN',
+        b'S5.95 NET_INIT_RUN_DONE', b'S5.96 PRE_INITTODR',
+        b'S5.97 INITTODR_DONE', b'S5.98 PRE_SETCONF',
+        b'S5.99 SETCONF_DONE',
+    )
+    v28_missing = [m.decode('ascii') for m in v28_markers if m not in data]
 
     loadable_checks = {
         'thin_arm64_mh_execute': info['header']['cputype'] == CPU_TYPE_ARM64 and info['header']['filetype'] == MH_EXECUTE,
@@ -282,6 +300,7 @@ def main():
         'fairlady_v25_gic_node_fix': not v25_missing,
         'fairlady_v26_minicrypto_sha384_fix': not v26_missing,
         'fairlady_v27_fault_regs_backtrace': not v27_missing,
+        'fairlady_v28_fault_attrs_slot_guard': not v28_missing,
     }
     report = {
         'schema': 'fairlady-xnu12377-source-qualification/v1',
@@ -328,7 +347,9 @@ def main():
                    'fairlady_v26_minicrypto_sha384_fix': not v26_missing,
                    'v26_missing_markers': v26_missing,
                    'fairlady_v27_fault_regs_backtrace': not v27_missing,
-                   'v27_missing_markers': v27_missing},
+                   'v27_missing_markers': v27_missing,
+                   'fairlady_v28_fault_attrs_slot_guard': not v28_missing,
+                   'v28_missing_markers': v28_missing},
         'loadable': all(loadable_checks.values()),
         'instruction_relocation_complete': all(reloc_checks.values()),
         'runtime_qualified': all(runtime_checks.values()),
