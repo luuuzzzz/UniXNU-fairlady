@@ -1,0 +1,13 @@
+{
+  "kernel_sha256": "a0f2c7b9b2c6a15240773255af03bafe6fa06915fe708707863ebd1b3bfb4868",
+  "payload_kernel_sha256": "a0f2c7b9b2c6a15240773255af03bafe6fa06915fe708707863ebd1b3bfb4868",
+  "adt_sha256": "180a5506a1e30443fd8a187764bc3552b4524764880d852e0cd4044551643a0e",
+  "kernel_args": "-v serial=0 debug=0x14e cpus=1 kt_fixed_zones=240 sheng-data-persist=2 -no_slto_panic native-ufs-root=1 native-ufs-diagnostics=1",
+  "trust_cache_sha256": null,
+  "data_ramdisk_sha256": null,
+  "skip_setup": false,
+  "panic_screen": false,
+  "payload_sha256": "6627af67ca63c1833db04997ef057e7efaaf6687e94da6314abcedea1dcc1d0c",
+  "payload_bytes": 188743680,
+  "hardware_tested": false
+}
