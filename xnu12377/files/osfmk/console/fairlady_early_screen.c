@@ -64,6 +64,8 @@ typedef unsigned char  f_u8;
 typedef unsigned int   f_u32;
 typedef unsigned long  f_u64;
 
+#include "fairlady_live.h"
+
 #define FB_FALLBACK_PA       0x00000000FC300000ULL
 #define FB_FALLBACK_WIDTH    1216U
 #define FB_FALLBACK_HEIGHT   2640U
@@ -82,6 +84,7 @@ typedef unsigned long  f_u64;
 #define BA_VIDEO_WIDTH_OFF   0x40ULL
 #define BA_VIDEO_HEIGHT_OFF  0x48ULL
 #define BA_VIDEO_DEPTH_OFF   0x50ULL
+#define BA_CMDLINE_OFF       0x6cULL
 #define FB_USE_FALLBACK      1U
 #define FB_USE_RAW           2U
 #define FB_USE_PROBE         4U
@@ -151,6 +154,10 @@ static f_u32 g_fault_enter_first;
 static f_u32 g_fault_enter_write;
 static f_u32 g_fault_handler_kind;
 static f_u64 g_fault_handler_result;
+/* v43: shared CPU0/CPU1 live observer mailbox (see fairlady_live.h). */
+static f_u64 g_live_pa;
+static f_u64 g_live_alias;
+static f_u32 g_live_active;
 
 /* Keep all v20/v21/v22 marker literals and add the v23 build marker in one used blob. */
 static const char fairlady_build_markers[] __attribute__((used)) =
@@ -190,11 +197,326 @@ static const char fairlady_build_markers[] __attribute__((used)) =
 	"EARLY DIAGNOSTIC V31 ENTRY REPORT NOT PANIC\0"
 	"EARLY DIAGNOSTIC V31 PANIC CONFIRMED\0"
 	"V31 REG_BT_SLOT EVT=\0"
-	"V31 LOGO MODE\0";
+	"V31 LOGO MODE\0"
+	"FAIRLADY XNU V43 LIVE_OBSERVER MAILBOX\0"
+	"EARLY DIAGNOSTIC V43 LIVE_OBSERVER\0"
+	"EARLY DIAGNOSTIC V43 PANIC WAIT REBOOT\0"
+	"V43 LIVE OBSERVER\0";
 
 static f_u32 stage_color(f_u32 stage);
 static f_u32 draw_stage_id(f_u32 x, f_u32 y, f_u32 stage, f_u32 scale, f_u32 color);
 f_u64 fairlady_early_fb_bytes(void);
+
+/* v43 live observer mailbox helpers (freestanding, no library calls). */
+static f_u64
+fairlady_live_now(void)
+{
+	f_u64 v = 0ULL;
+#if defined(__aarch64__)
+	__asm__ volatile("isb" ::: "memory");
+	__asm__ volatile("mrs %0, cntpct_el0" : "=r"(v));
+#endif
+	return v;
+}
+
+static void
+fairlady_live_copy_str(volatile char *dst, f_u32 cap, const char *src)
+{
+	f_u32 i = 0U;
+	if (cap == 0U) {
+		return;
+	}
+	if (src != (const char *)0) {
+		while ((i + 1U < cap) && (src[i] != '\0')) {
+			dst[i] = src[i];
+			i++;
+		}
+	}
+	dst[i] = '\0';
+}
+
+static void
+fairlady_live_copy_reason(volatile char *dst, f_u32 cap, const char *src)
+{
+	f_u32 i = 0U;
+	char c;
+	if (cap == 0U) {
+		return;
+	}
+	if (src != (const char *)0) {
+		while ((i + 1U < cap) && (src[i] != '\0')) {
+			c = src[i];
+			if ((c == '\r') || (c == '\n')) {
+				c = ' ';
+			}
+			if (((unsigned char)c < 0x20U) || ((unsigned char)c > 0x7eU)) {
+				c = '?';
+			}
+			dst[i] = c;
+			i++;
+		}
+	}
+	dst[i] = '\0';
+}
+
+static volatile FAIRLADY_LIVE_MAILBOX *
+fairlady_live_ptr(void)
+{
+	if (g_live_active == 0U) {
+		return (volatile FAIRLADY_LIVE_MAILBOX *)0;
+	}
+	if (g_live_alias >= 0xFFFF000000000000ULL) {
+		return (volatile FAIRLADY_LIVE_MAILBOX *)g_live_alias;
+	}
+	if (g_vm_phase != 0U) {
+		return (volatile FAIRLADY_LIVE_MAILBOX *)0;
+	}
+	return (volatile FAIRLADY_LIVE_MAILBOX *)g_live_pa;
+}
+
+static void
+fairlady_live_commit(void)
+{
+#if defined(__aarch64__)
+	f_u64 base;
+	f_u64 addr;
+	f_u64 end;
+	if (g_live_active == 0U) {
+		return;
+	}
+	base = (g_live_alias >= 0xFFFF000000000000ULL) ? g_live_alias : g_live_pa;
+	addr = base & ~63ULL;
+	end = addr + (f_u64)sizeof(FAIRLADY_LIVE_MAILBOX);
+	__asm__ volatile("dsb sy" ::: "memory");
+	while (addr < end) {
+		__asm__ volatile("dc cvac, %0" :: "r"(addr) : "memory");
+		addr += 64ULL;
+	}
+	__asm__ volatile("dsb sy" ::: "memory");
+	__asm__ volatile("isb" ::: "memory");
+#endif
+}
+
+static void
+fairlady_live_add_log(volatile FAIRLADY_LIVE_MAILBOX *m, f_u32 stage,
+    const char *label, f_u64 now)
+{
+	f_u32 head;
+	f_u32 i = 0U;
+	volatile FAIRLADY_LIVE_LOG_ENTRY *e;
+	if (m == (volatile FAIRLADY_LIVE_MAILBOX *)0) {
+		return;
+	}
+	head = m->log_head % FAIRLADY_LIVE_LOG_CAP;
+	e = &m->log[head];
+	e->seq = m->log_count;
+	e->stage = stage;
+	e->time_cntpct = now;
+	if (label != (const char *)0) {
+		while ((i + 1U < (f_u32)sizeof(e->label)) && (label[i] != '\0')) {
+			e->label[i] = label[i];
+			i++;
+		}
+	}
+	e->label[i] = '\0';
+	m->log_head = (head + 1U) % FAIRLADY_LIVE_LOG_CAP;
+	m->log_count = m->log_count + 1U;
+}
+
+static void
+fairlady_live_init(f_u64 boot_args_pa, f_u64 kernel_pa)
+{
+	volatile const char *cmd;
+	volatile FAIRLADY_LIVE_MAILBOX *m;
+	f_u64 parsed;
+	f_u32 i;
+	f_u32 j;
+	f_u32 digits;
+	f_u32 d;
+	char c;
+	const char token[] = "fairlady-live=";
+
+	g_live_pa = 0ULL;
+	g_live_alias = 0ULL;
+	g_live_active = 0U;
+	if ((boot_args_pa < 0x100000ULL) || (boot_args_pa >= 0x1000000000ULL)) {
+		return;
+	}
+	cmd = (volatile const char *)(boot_args_pa + BA_CMDLINE_OFF);
+	i = 0U;
+	while (i + 14U < 1024U) {
+		for (j = 0U; j < 14U; j++) {
+			if (cmd[i + j] != token[j]) {
+				break;
+			}
+		}
+		if (j == 14U) {
+			break;
+		}
+		i++;
+	}
+	if (i + 14U >= 1024U) {
+		return;
+	}
+	i += 14U;
+	parsed = 0ULL;
+	digits = 0U;
+	while (i < 1024U) {
+		c = cmd[i];
+		if ((c >= '0') && (c <= '9')) {
+			d = (f_u32)(c - '0');
+		} else if ((c >= 'a') && (c <= 'f')) {
+			d = (f_u32)(c - 'a') + 10U;
+		} else if ((c >= 'A') && (c <= 'F')) {
+			d = (f_u32)(c - 'A') + 10U;
+		} else {
+			break;
+		}
+		if (digits >= 16U) {
+			return;
+		}
+		parsed = (parsed << 4) | (f_u64)d;
+		digits++;
+		i++;
+	}
+	if ((digits == 0U) || ((parsed & 0xFFFULL) != 0ULL) ||
+	    (parsed < 0x100000ULL) || (parsed >= 0x8000000000ULL)) {
+		return;
+	}
+	m = (volatile FAIRLADY_LIVE_MAILBOX *)parsed;
+	if ((m->magic != FAIRLADY_LIVE_MAGIC) ||
+	    (m->version != FAIRLADY_LIVE_VERSION) ||
+	    (m->size != (unsigned short)sizeof(FAIRLADY_LIVE_MAILBOX))) {
+		return;
+	}
+	g_live_pa = parsed;
+	g_live_active = 1U;
+	m->boot_args_pa = boot_args_pa;
+	m->kernel_pa = kernel_pa;
+	m->live_pa = parsed;
+	m->owner = FAIRLADY_LIVE_OWNER_RUNNING;
+	m->heartbeat = m->heartbeat + 1U;
+	m->time_cntpct = fairlady_live_now();
+	fairlady_live_add_log(m, 0U, "S0 LIVE_INIT", m->time_cntpct);
+	fairlady_live_commit();
+}
+
+void
+fairlady_early_set_live_alias(f_u64 live_kva)
+{
+	if (g_live_active == 0U) {
+		return;
+	}
+	if (live_kva >= 0xFFFF000000000000ULL) {
+		g_live_alias = live_kva;
+	} else {
+		g_live_alias = 0ULL;
+		g_live_active = 0U;
+	}
+}
+
+f_u64
+fairlady_early_live_pa(void)
+{
+	return (g_live_active != 0U) ? g_live_pa : 0ULL;
+}
+
+static void
+fairlady_live_sync_screen(void)
+{
+	volatile FAIRLADY_LIVE_MAILBOX *m = fairlady_live_ptr();
+	if (m == (volatile FAIRLADY_LIVE_MAILBOX *)0) {
+		return;
+	}
+	m->screen_ready = 1U;
+	m->fb_width = g_fb_width;
+	m->fb_height = g_fb_height;
+	m->fb_rowbytes = g_fb_rowbytes;
+	m->heartbeat = m->heartbeat + 1U;
+	m->time_cntpct = fairlady_live_now();
+	fairlady_live_commit();
+}
+
+static void
+fairlady_live_write_stage(f_u32 stage, const char *label)
+{
+	volatile FAIRLADY_LIVE_MAILBOX *m = fairlady_live_ptr();
+	f_u64 now;
+	if (m == (volatile FAIRLADY_LIVE_MAILBOX *)0) {
+		return;
+	}
+	now = fairlady_live_now();
+	m->heartbeat = m->heartbeat + 1U;
+	m->stage = stage;
+	m->stage_count = m->stage_count + 1U;
+	m->time_cntpct = now;
+	m->last_stage_cntpct = now;
+	fairlady_live_copy_str(m->stage_label, (f_u32)sizeof(m->stage_label), label);
+	fairlady_live_copy_str(m->last_label, (f_u32)sizeof(m->last_label), label);
+	fairlady_live_add_log(m, stage, label, now);
+	fairlady_live_commit();
+}
+
+static void
+fairlady_live_update_fault(void)
+{
+	volatile FAIRLADY_LIVE_MAILBOX *m = fairlady_live_ptr();
+	if (m == (volatile FAIRLADY_LIVE_MAILBOX *)0) {
+		return;
+	}
+	m->fault_count = g_fault_entry_count;
+	m->banner_count = g_banner_events;
+	m->last_fault_kind = g_fault_handler_kind;
+	m->last_fault_result = g_fault_handler_result;
+	m->hk_count = g_hk_count;
+	m->vf_ok_count = g_vf_ok_count;
+	m->vf_fail_count = g_vf_fail_count;
+	m->fast_ok_count = g_fast_ok_count;
+	m->recover_ok_count = g_recover_ok_count;
+	m->stage = g_last_stage;
+	fairlady_live_copy_str(m->last_label, (f_u32)sizeof(m->last_label), g_last_label);
+	m->heartbeat = m->heartbeat + 1U;
+	m->time_cntpct = fairlady_live_now();
+	fairlady_live_commit();
+}
+
+static void
+fairlady_live_fault_regs(f_u64 esr, f_u64 far, f_u64 elr, f_u64 spsr)
+{
+	volatile FAIRLADY_LIVE_MAILBOX *m = fairlady_live_ptr();
+	if (m == (volatile FAIRLADY_LIVE_MAILBOX *)0) {
+		return;
+	}
+	m->esr = esr;
+	m->far = far;
+	m->elr = elr;
+	m->spsr = spsr;
+	fairlady_live_commit();
+}
+
+static void
+fairlady_live_write_panic(const char *reason)
+{
+	volatile FAIRLADY_LIVE_MAILBOX *m = fairlady_live_ptr();
+	f_u64 now;
+	if (m == (volatile FAIRLADY_LIVE_MAILBOX *)0) {
+		return;
+	}
+	now = fairlady_live_now();
+	m->owner = FAIRLADY_LIVE_OWNER_PANIC;
+	m->panic_count = g_panic_count;
+	m->fault_count = g_fault_entry_count;
+	m->banner_count = g_banner_events;
+	m->last_fault_kind = g_fault_handler_kind;
+	m->last_fault_result = g_fault_handler_result;
+	m->stage = g_last_stage;
+	fairlady_live_copy_str(m->last_label, (f_u32)sizeof(m->last_label), g_last_label);
+	fairlady_live_copy_reason(m->panic_reason, (f_u32)sizeof(m->panic_reason), reason);
+	m->heartbeat = m->heartbeat + 1U;
+	m->time_cntpct = now;
+	fairlady_live_add_log(m, g_last_stage, "PANIC CONFIRMED", now);
+	fairlady_live_commit();
+}
 
 /* 5x7 glyphs, five bits per row, MSB = leftmost column. */
 static const f_u8 font5x7[128][7] = {
@@ -1037,6 +1359,7 @@ fairlady_early_fault_enter(f_u64 far, f_u64 esr)
 	g_fault_handler_result = 0xFFFFFFFFFFFFFFFFULL;
 	g_hk_count++;
 	fairlady_redraw_fault_status();
+	fairlady_live_update_fault();
 }
 
 /* v27: hook for arm_fast_fault()/vm_fault() results.  kind 0 = fast fault,
@@ -1062,6 +1385,7 @@ fairlady_early_fault_result(f_u64 far, f_u32 kind, f_u32 result)
 		g_recover_ok_count++;
 	}
 	fairlady_redraw_fault_status();
+	fairlady_live_update_fault();
 }
 
 /* Called from sleh_synchronous() before current_thread()/panic paths.
@@ -1094,6 +1418,7 @@ fairlady_early_fault_report(f_u64 esr, f_u64 far, const void *saved_state,
 		 * fault status line; a real panic still uses its dedicated banner. */
 		g_fault_entry_count++;
 		fairlady_redraw_fault_status();
+		fairlady_live_update_fault();
 		return;
 	}
 	if (saved_state != (const void *)0) {
@@ -1121,6 +1446,8 @@ fairlady_early_fault_report(f_u64 esr, f_u64 far, const void *saved_state,
 	fairlady_early_banner(y0, "FAULT SYNC ENTRY", "EL1 SYNCHRONOUS EXCEPTION",
 	    esr, elr, far, spsr, regs8, sp, fp, lr, pc, bt, bt_count, 1U, 0U);
 	fairlady_redraw_fault_status();
+	fairlady_live_fault_regs(esr, far, elr, spsr);
+	fairlady_live_update_fault();
 }
 
 /* Called only after a handler (arm_fast_fault/vm_fault) returns KERN_SUCCESS.
@@ -1241,6 +1568,27 @@ fairlady_panic_arm_reset(f_u32 y0)
 	}
 }
 
+/* v43: with the Ace5-style resident loader on CPU0, CPU4's panic must stay on
+ * screen and in the shared mailbox until the host explicitly asks CPU0 to
+ * reboot.  No 30s self-reset in live mode.  The mailbox owner/PANIC state and
+ * the panic reason are already stored by fairlady_live_write_panic(). */
+static void
+fairlady_panic_wait_live(f_u32 y0)
+{
+	g_draw_base = g_fb_alias;
+	g_vm_phase = 1U;
+	if (g_fb_alias >= 0xFFFF000000000000ULL && y0 + 430U <= g_fb_height) {
+		fill_rect(40U, y0 + 386U, g_fb_width - 80U, 28U, 0xFF003000U);
+		draw_text(40U, y0 + 388U, "LIVE OBSERVER WAIT REBOOT", 2U,
+		    0xFF80FF80U);
+		screen_barrier();
+		flush_fb_rows(y0 + 380U, 50U);
+	}
+	for (;;) {
+		__asm__ volatile("wfe");
+	}
+}
+
 /* Called from boot_progress_panic() before loader_panic_log().  This is the
  * only path that labels a banner "PANIC CONFIRMED"; every call gets a new
  * slot (top, 1480, then 1920) instead of being swallowed by the first fault. */
@@ -1257,6 +1605,10 @@ fairlady_early_panic_report(const char *reason)
 	    (const f_u64 *)0, 0ULL, 0ULL, 0ULL, 0ULL,
 	    (const f_u64 *)0, 0U, 0U, 1U);
 	fairlady_redraw_fault_status();
+	fairlady_live_write_panic(reason);
+	if (fairlady_live_ptr() != (volatile FAIRLADY_LIVE_MAILBOX *)0) {
+		fairlady_panic_wait_live(y0);
+	}
 	fairlady_panic_arm_reset(y0);
 }
 
@@ -1428,6 +1780,7 @@ void
 fairlady_early_screen_stage(f_u32 stage, const char *label)
 {
 	f_u32 color = stage_color(stage);
+	fairlady_live_write_stage(stage, label);
 	/* Before arm_vm_init maps the alias this is the low PA (MMU off or
 	 * bootstrap identity).  Once g_fb_alias exists every draw goes through it. */
 	fairlady_select_draw_base();
@@ -1463,6 +1816,7 @@ void
 fairlady_early_screen_stage_vm(f_u32 stage, const char *label, f_u64 fb_kva)
 {
 	fairlady_early_set_vm_alias(fb_kva);
+	fairlady_live_write_stage(stage, label);
 	if (g_fb_alias < 0xFFFF000000000000ULL) {
 		return;
 	}
@@ -1473,6 +1827,7 @@ fairlady_early_screen_stage_vm(f_u32 stage, const char *label, f_u64 fb_kva)
 void
 fairlady_early_screen_stage_alias(f_u32 stage, const char *label)
 {
+	fairlady_live_write_stage(stage, label);
 	if (g_fb_alias < 0xFFFF000000000000ULL) {
 		return;
 	}
@@ -1605,6 +1960,7 @@ fairlady_early_entry_c(f_u64 boot_args_pa)
 	g_ba_raw_depth = (f_u32)depth;
 	g_ba_phys_base = phys_base;
 	g_ba_mem_size = mem_size;
+	fairlady_live_init(g_ba_selected_pa, kernel_pa);
 
 	/* RAM-only scan for UniXNU's live framebuffer before clearing it.
 	 * v23: this is diagnostic evidence only; raw GOP Video.v_baseAddr wins. */
@@ -1638,6 +1994,7 @@ fairlady_early_entry_c(f_u64 boot_args_pa)
 	g_fb_stride_px = g_fb_rowbytes >> 2;
 	g_fb_depth = (f_u32)depth;
 	g_screen_ready = 1U;
+	fairlady_live_sync_screen();
 
 	/* Deep blue background with a bright header stripe: impossible to miss. */
 	clear_screen(0xFF101820U);

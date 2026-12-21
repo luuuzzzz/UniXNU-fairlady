@@ -323,6 +323,11 @@ def regenerate_adt(board_path, adt_path, ramdisk=False, trust_cache=False):
     if arm_io is None or arm_io.get("ranges") != struct.pack("<3Q", 0, 0x17000000, 0x280000):
         fail("ADT /arm-io/ranges is not <0, 0x17000000, 0x280000>; GIC base would be wrong")
     print("ADT GIC node: /arm-io/gic compatible=arm,gic-v3 reg=<0,0x10000,0x80000,0x200000> stride=0x40000 (GICD=0x17000000 GICR=0x17080000)")
+    cpu0 = nodes.get("/device-tree/cpus/cpu0")
+    want_cpu_regs = int(str(adt.get("cpu_regs", "0")), 0)
+    if cpu0 is None or cpu0.get("reg") != struct.pack("<I", want_cpu_regs):
+        fail(f"ADT /cpus/cpu0/reg is {None if cpu0 is None else cpu0.get('reg')!r}, expected cpu_regs={want_cpu_regs:#x}")
+    print(f"ADT cpu0/reg: 0x{want_cpu_regs:x} (v43 CPU4 XNU)")
     expected = []
     for table in ("defaults", "chosen"):
         properties = nodes.get(f"/device-tree/{table}")

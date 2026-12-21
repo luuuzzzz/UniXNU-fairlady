@@ -334,6 +334,11 @@ def main() -> int:
         fail("payload ADT GIC redistributor-stride mismatch")
     if struct.unpack("<3Q", adt_nodes["/device-tree/arm-io"]["ranges"]) != (0, 0x17000000, 0x280000):
         fail("payload ADT /arm-io/ranges mismatch")
+    board = tomllib.loads((REPO / "board.toml").read_text(encoding="utf-8"))
+    want_cpu_regs = int(str(board["payload"]["adt"]["cpu_regs"]), 0)
+    cpu0 = adt_nodes.get("/device-tree/cpus/cpu0")
+    if cpu0 is None or cpu0.get("reg") != struct.pack("<I", want_cpu_regs):
+        fail(f"payload ADT /cpus/cpu0/reg mismatch: expected 0x{want_cpu_regs:x}")
     expected_root = verification["root_matching"]["xml"].encode("utf-8") + b"\0"
     root_matching = adt_nodes["/device-tree/chosen"].get("root-matching")
     if root_matching != expected_root:

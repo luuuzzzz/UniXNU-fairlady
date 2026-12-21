@@ -66,7 +66,15 @@ if [ ! -d "$SRC/.git" ]; then
   git -C "$SRC" apply --whitespace=nowarn "$REPO/xnu12377/patches/0010-fairlady-v30-root-markers-logo-clean.patch"
   git -C "$SRC" apply --whitespace=nowarn "$REPO/xnu12377/patches/0011-fairlady-v31-post-mount-platform-guard.patch"
   git -C "$SRC" apply --whitespace=nowarn "$REPO/xnu12377/patches/0012-fairlady-v38-nativeufsroot-verifiedroot.patch"
+  git -C "$SRC" apply --whitespace=nowarn "$REPO/xnu12377/patches/0013-fairlady-v43-live-observer.patch"
 fi
+
+# v43: refresh the freestanding early-screen/mailbox overlay every run.  They are
+# device-overlay files (not created by annibale's xnu/files or xnu26/files), so
+# cached workspaces must pick up the latest fairlady copies before patching.
+mkdir -p "$SRC/osfmk/console"
+cp "$REPO/xnu12377/files/osfmk/console/fairlady_early_screen.c" "$SRC/osfmk/console/fairlady_early_screen.c"
+cp "$REPO/xnu12377/files/osfmk/console/fairlady_live.h" "$SRC/osfmk/console/fairlady_live.h"
 
 # Keep the cached-workspace path idempotent if a previous build stopped before 0011.
 if ! grep -q 'S6.09 PRE_SECURE_BSDROOT' "$SRC/bsd/kern/bsd_init.c"; then
@@ -90,6 +98,25 @@ fi
 if ! grep -q 'bsd/dev/fairlady/verified_root_inputs.s' "$SRC/bsd/conf/files" ||
    ! grep -q 'bsd/dev/fairlady/verified_root_xnu_crypto.c' "$SRC/bsd/conf/files"; then
   echo "BLOCKED: v38 VerifiedRoot sources missing from bsd/conf/files" >&2
+  exit 1
+fi
+# v43 patch 0013: map the live observer mailbox into arm_vm_init's early cpu_tte.
+if ! grep -q 'fairlady_early_map_live_final' "$SRC/osfmk/arm64/arm_vm_init.c"; then
+  if grep -q 'fairlady_early_set_live_alias' "$SRC/osfmk/arm64/arm_vm_init.c"; then
+    echo "BLOCKED: partial v43 patch 0013 state in $SRC" >&2
+    exit 1
+  fi
+  git -C "$SRC" apply --whitespace=nowarn "$REPO/xnu12377/patches/0013-fairlady-v43-live-observer.patch"
+fi
+if ! grep -q 'fairlady_early_map_live_final' "$SRC/osfmk/arm64/arm_vm_init.c" ||
+   ! grep -q 'fairlady_early_set_live_alias(fairlady_live_kva)' "$SRC/osfmk/arm64/arm_vm_init.c"; then
+  echo "BLOCKED: v43 live alias mapping missing in arm_vm_init.c" >&2
+  exit 1
+fi
+if ! grep -q 'FAIRLADY XNU V43 LIVE_OBSERVER MAILBOX' "$SRC/osfmk/console/fairlady_early_screen.c" ||
+   ! grep -q 'fairlady_live_write_panic' "$SRC/osfmk/console/fairlady_early_screen.c" ||
+   ! grep -q 'FAIRLADY_LIVE_MAGIC' "$SRC/osfmk/console/fairlady_live.h"; then
+  echo "BLOCKED: v43 live observer early-screen/mailbox overlay not present in $SRC" >&2
   exit 1
 fi
 

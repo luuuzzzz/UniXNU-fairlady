@@ -1,0 +1,105 @@
+--- a/osfmk/arm64/arm_vm_init.c
++++ b/osfmk/arm64/arm_vm_init.c
+@@ -1838,6 +1838,8 @@
+ extern void fairlady_early_screen_stage_alias(unsigned int stage, const char *label);
+ extern uint64_t fairlady_early_fb_pa(void);
+ extern uint64_t fairlady_early_fb_bytes(void);
++extern uint64_t fairlady_early_live_pa(void);
++extern void fairlady_early_set_live_alias(uint64_t live_kva);
+ 
+ /*
+  * fairlady v23: map a kernel high-VA alias of the GOP framebuffer into the new
+@@ -1903,6 +1905,67 @@
+ 	return va_start + (vm_map_address_t)(fb_pa - block_start);
+ }
+ 
++/*
++ * fairlady v43: map the single 4 KiB loader-owned live mailbox page at
++ * VM_MIN_KERNEL_ADDRESS + 16 * ARM_TT_L2_SIZE (32 MiB), just past the seven
++ * 2 MiB framebuffer blocks (2..16 MiB).  The live mailbox page lives inside
++ * the owned kernel window below TopOfKernelData.  The 4 KiB granule needs an
++ * L3 table for a single-page mapping; allocate one static table page and fill
++ * its L3 entry as Normal-WB, outer-shareable, EL1 RW, PXN/UXN.
++ */
++vm_map_address_t
++fairlady_early_map_live_final(void)
++{
++	pmap_paddr_t live_pa = (pmap_paddr_t)fairlady_early_live_pa();
++	vm_map_address_t va;
++	tt_entry_t l1, *l2;
++	pt_entry_t *l3;
++	vm_offset_t l3_vaddr;
++	pmap_paddr_t l3_pa;
++	uint64_t pte_attrs;
++
++	if (live_pa == 0) {
++		return 0;
++	}
++	va = (vm_map_address_t)(VM_MIN_KERNEL_ADDRESS + (16ULL * ARM_TT_L2_SIZE));
++	if (va >= (vm_map_address_t)gVirtBase) {
++		return 0;
++	}
++	l1 = cpu_tte[L1_TABLE_T1_INDEX(va, TCR_EL1_BOOT)];
++	if ((l1 & ARM_TTE_TYPE_MASK) != ARM_TTE_TYPE_TABLE) {
++		init_ptpages(cpu_tte, va, va + ARM_PGBYTES, TRUE,
++		    ARM_DYNAMIC_TABLE_XN | ARM_TTE_TABLE_AP(ARM_TTE_TABLE_AP_USER_NA));
++		l1 = cpu_tte[L1_TABLE_T1_INDEX(va, TCR_EL1_BOOT)];
++		if ((l1 & ARM_TTE_TYPE_MASK) != ARM_TTE_TYPE_TABLE) {
++			return 0;
++		}
++	}
++	l2 = (tt_entry_t *)phystokv(l1 & ARM_TTE_TABLE_MASK);
++	if (l2[L2_TABLE_INDEX(va)] != ARM_TTE_EMPTY) {
++		return 0;
++	}
++	l3_vaddr = alloc_ptpage(TRUE);
++	if (l3_vaddr == 0) {
++		return 0;
++	}
++	l3_pa = (pmap_paddr_t)kvtophys(l3_vaddr);
++	if (l3_pa == 0) {
++		return 0;
++	}
++	bzero((void *)l3_vaddr, ARM_PGBYTES);
++	l3 = (pt_entry_t *)l3_vaddr;
++	pte_attrs = (uint64_t)(ARM_PTE_TYPE_VALID |
++	    ARM_PTE_ATTRINDX(CACHE_ATTRINDX_WRITEBACK) |
++	    ARM_PTE_SH(SH_OUTER_MEMORY) |
++	    ARM_PTE_AF | ARM_PTE_PNX | ARM_PTE_NX);
++	l3[L3_TABLE_INDEX(va)] = (pt_entry_t)((live_pa & ARM_PTE_PAGE_MASK) | pte_attrs);
++	l2[L2_TABLE_INDEX(va)] = (tt_entry_t)(pa_to_tte(l3_pa) |
++	    ARM_TTE_TYPE_TABLE | ARM_TTE_VALID | ARM_DYNAMIC_TABLE_XN);
++	__builtin_arm_dsb(DSB_SY);
++	__builtin_arm_isb(ISB_SY);
++	return va;
++}
++
+ void
+ arm_vm_init(uint64_t memory_size, boot_args * args)
+ {
+@@ -1917,6 +1980,7 @@
+ 	vm_offset_t      ptpage_vaddr;
+ 	vm_map_address_t dynamic_memory_begin;
+ 	uint64_t         fairlady_fb_kva;
++	uint64_t         fairlady_live_kva;
+ 
+ 	/*
+ 	 * Get the virtual and physical kernel-managed memory base from boot_args.
+@@ -2263,6 +2327,8 @@
+ 	fairlady_early_screen_stage(43, "S4.3 PT_INIT_OK");
+ 	fairlady_fb_kva = (uint64_t)fairlady_early_map_fb_final();
+ 	fairlady_early_screen_stage(439, "S4.39 FB_ALIAS_MAP");
++	fairlady_live_kva = (uint64_t)fairlady_early_map_live_final();
++	fairlady_early_screen_stage(4391, "S4.39 LIVE_ALIAS_MAP");
+ 	arm_vm_physmap_init(args);
+ 	fairlady_early_screen_stage(440, "S4.40 PHYSMAP_RET");
+ 	fairlady_early_screen_stage(44, "S4.4 PHYSMAP_OK");
+@@ -2272,6 +2338,8 @@
+ 	ml_enable_monitor();
+ 	fairlady_early_set_vm_alias(fairlady_fb_kva);
+ 	fairlady_early_screen_stage_alias(441, "S4.41 ALIAS_SET");
++	fairlady_early_set_live_alias(fairlady_live_kva);
++	fairlady_early_screen_stage_alias(442, "S4.42 LIVE_ALIAS_SET");
+ 
+ 	set_mmu_ttb(invalid_ttep & TTBR_BADDR_MASK);
+ 

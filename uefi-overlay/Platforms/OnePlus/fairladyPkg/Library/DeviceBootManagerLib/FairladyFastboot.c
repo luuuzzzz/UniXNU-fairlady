@@ -38,6 +38,7 @@
 #include <Library/UefiRuntimeServicesTableLib.h>
 
 #include "FairladyFastboot.h"
+#include "FairladyLive.h"
 
 #define FB_EP_RX     0x01      // bulk OUT, host to device
 #define FB_EP_TX     0x81      // bulk IN, device to host
@@ -261,6 +262,23 @@ STATIC UINTN                            mLogLen;
 STATIC BOOLEAN                          mLogWrapped;
 STATIC EFI_TEXT_STRING                  mOrigOutputString;
 
+// v43 resident observer state: CPU0 stays in UEFI/fastboot while CPU1 runs XNU.
+STATIC FAIRLADY_LIVE_MAILBOX  *mLiveMailbox;
+STATIC BOOLEAN                mResidentMode;
+STATIC UINT64                 mResidentFbBase;
+STATIC UINT32                 mResidentFbWidth;
+STATIC UINT32                 mResidentFbHeight;
+STATIC UINT32                 mResidentFbRowBytes;
+STATIC UINT64                 mResidentStartCnt;
+STATIC UINT64                 mResidentFreq;
+STATIC BOOLEAN                mResidentIrqMasked;
+STATIC CHAR8                  mResidentReport[16384];
+
+extern VOID    FairladyResidentInvalidateRange (UINT64 Start, UINT64 Length);
+extern VOID    FairladyResidentPsciSystemReset (VOID);
+extern UINT64  FairladyResidentReadCntpct (VOID);
+extern UINT64  FairladyResidentReadCntfrq (VOID);
+
 STATIC
 EFI_STATUS
 EFIAPI
@@ -380,6 +398,369 @@ FbFail (
 
 STATIC
 VOID
+ResidentDelayUs (
+  IN UINTN  Microseconds
+  )
+{
+  UINT64  Freq;
+  UINT64  Ticks;
+  UINT64  Start;
+  UINT64  Now;
+
+  Freq = (mResidentFreq != 0) ? mResidentFreq : 19200000ULL;
+  Ticks = (Freq * (UINT64)Microseconds) / 1000000ULL;
+  if (Ticks == 0) {
+    Ticks = 1;
+  }
+
+  Start = FairladyResidentReadCntpct ();
+  do {
+    __asm__ volatile ("yield" ::: "memory");
+    Now = FairladyResidentReadCntpct ();
+  } while ((Now - Start) < Ticks);
+}
+
+STATIC
+UINTN
+ResidentReportText (
+  IN OUT CHAR8        *Buf,
+  IN     UINTN        Cap,
+  IN     UINTN        Pos,
+  IN     CONST CHAR8  *Text
+  )
+{
+  if (Pos >= Cap) {
+    return (Cap != 0) ? (Cap - 1) : 0;
+  }
+
+  while ((*Text != 0) && (Pos + 1 < Cap)) {
+    Buf[Pos++] = *Text++;
+  }
+
+  Buf[Pos] = 0;
+  return Pos;
+}
+
+STATIC
+UINTN
+ResidentReportHex (
+  IN OUT CHAR8  *Buf,
+  IN     UINTN  Cap,
+  IN     UINTN  Pos,
+  IN     UINT64 Value,
+  IN     UINTN  Digits
+  )
+{
+  CONST CHAR8  *Hex = "0123456789ABCDEF";
+  CHAR8        Text[17];
+  UINTN        Index;
+
+  if ((Digits == 0) || (Digits > 16)) {
+    Digits = 16;
+  }
+
+  for (Index = 0; Index < Digits; Index++) {
+    Text[Index] = Hex[(Value >> (4 * (Digits - 1 - Index))) & 0xF];
+  }
+
+  Text[Digits] = 0;
+  return ResidentReportText (Buf, Cap, Pos, Text);
+}
+
+STATIC
+UINTN
+ResidentReportDec (
+  IN OUT CHAR8  *Buf,
+  IN     UINTN  Cap,
+  IN     UINTN  Pos,
+  IN     UINT64 Value
+  )
+{
+  CHAR8  Text[24];
+  UINTN  Len;
+
+  Len = 0;
+  do {
+    Text[Len++] = (CHAR8)('0' + (Value % 10));
+    Value /= 10;
+  } while (Value != 0);
+
+  if (Pos >= Cap) {
+    return (Cap != 0) ? (Cap - 1) : 0;
+  }
+
+  while ((Len > 0) && (Pos + 1 < Cap)) {
+    Buf[Pos++] = Text[--Len];
+  }
+
+  Buf[Pos] = 0;
+  return Pos;
+}
+
+STATIC
+UINTN
+ResidentReportSafeText (
+  IN OUT CHAR8        *Buf,
+  IN     UINTN        Cap,
+  IN     UINTN        Pos,
+  IN     CONST volatile CHAR8  *Src,
+  IN     UINTN                  Max
+  )
+{
+  UINTN  Index;
+  CHAR8  Ch;
+
+  for (Index = 0; Index < Max; Index++) {
+    Ch = Src[Index];
+    if (Ch == 0) {
+      break;
+    }
+
+    if (Ch == '\r') {
+      continue;
+    }
+
+    if ((Ch != '\n') && ((Ch < 0x20) || (Ch > 0x7E))) {
+      Ch = '?';
+    }
+
+    if (Pos + 1 >= Cap) {
+      break;
+    }
+
+    Buf[Pos++] = Ch;
+  }
+
+  if (Cap != 0) {
+    Buf[Pos] = 0;
+  }
+
+  return Pos;
+}
+
+STATIC
+VOID
+StageLiveLog (
+  VOID
+  )
+{
+  volatile FAIRLADY_LIVE_MAILBOX  *Live;
+  UINTN                           Pos;
+  UINTN                           Index;
+  UINTN                           Count;
+  UINTN                           Start;
+  UINTN                           Take;
+  UINT64                          Now;
+  UINT64                          Freq;
+  UINT64                          Epoch;
+  UINT64                          Delta;
+  UINT64                          Secs;
+  UINT64                          Millis;
+  UINT32                          Head;
+  UINT32                          Total;
+  UINT32                          EntryIndex;
+  UINT32                          Seq;
+  UINT32                          Stage;
+  UINT64                          EntryTime;
+  UINT64                          EntryDelta;
+  UINT64                          EntryMillis;
+  CHAR8                           Ch;
+
+  if (mLiveMailbox == NULL) {
+    FbFail ("no live mailbox");
+    return;
+  }
+
+  FairladyResidentInvalidateRange ((UINT64)(UINTN)mLiveMailbox, EFI_PAGE_SIZE);
+  __asm__ volatile ("" ::: "memory");
+  Live = (volatile FAIRLADY_LIVE_MAILBOX *)mLiveMailbox;
+  if ((Live->magic != FAIRLADY_LIVE_MAGIC) ||
+      (Live->version != FAIRLADY_LIVE_VERSION) ||
+      (Live->size != sizeof (*Live))) {
+    FbFail ("live mailbox invalid");
+    return;
+  }
+
+  Now = FairladyResidentReadCntpct ();
+  Freq = (mResidentFreq != 0) ? mResidentFreq : FairladyResidentReadCntfrq ();
+  Epoch = Live->stage_epoch;
+  Delta = (Now >= Epoch) ? (Now - Epoch) : 0;
+  Secs = (Freq != 0) ? (Delta / Freq) : 0;
+  Millis = (Freq != 0) ? (((Delta % Freq) * 1000ULL) / Freq) : 0;
+
+  Pos = 0;
+  Pos = ResidentReportText (mResidentReport, sizeof (mResidentReport), Pos,
+                           "FAIRLADY LIVE OBSERVER v1\r\n");
+  Pos = ResidentReportText (mResidentReport, sizeof (mResidentReport), Pos, "owner=");
+  Pos = ResidentReportDec (mResidentReport, sizeof (mResidentReport), Pos, Live->owner);
+  Pos = ResidentReportText (mResidentReport, sizeof (mResidentReport), Pos, " heartbeat=");
+  Pos = ResidentReportDec (mResidentReport, sizeof (mResidentReport), Pos, Live->heartbeat);
+  Pos = ResidentReportText (mResidentReport, sizeof (mResidentReport), Pos, " stage=");
+  Pos = ResidentReportDec (mResidentReport, sizeof (mResidentReport), Pos, Live->stage);
+  Pos = ResidentReportText (mResidentReport, sizeof (mResidentReport), Pos, " stage_count=");
+  Pos = ResidentReportDec (mResidentReport, sizeof (mResidentReport), Pos, Live->stage_count);
+  Pos = ResidentReportText (mResidentReport, sizeof (mResidentReport), Pos, " panic=");
+  Pos = ResidentReportDec (mResidentReport, sizeof (mResidentReport), Pos, Live->panic_count);
+  Pos = ResidentReportText (mResidentReport, sizeof (mResidentReport), Pos, " fault=");
+  Pos = ResidentReportDec (mResidentReport, sizeof (mResidentReport), Pos, Live->fault_count);
+  Pos = ResidentReportText (mResidentReport, sizeof (mResidentReport), Pos, " banner=");
+  Pos = ResidentReportDec (mResidentReport, sizeof (mResidentReport), Pos, Live->banner_count);
+  Pos = ResidentReportText (mResidentReport, sizeof (mResidentReport), Pos, "\r\n");
+
+  Pos = ResidentReportText (mResidentReport, sizeof (mResidentReport), Pos, "boot_args=0x");
+  Pos = ResidentReportHex (mResidentReport, sizeof (mResidentReport), Pos, Live->boot_args_pa, 16);
+  Pos = ResidentReportText (mResidentReport, sizeof (mResidentReport), Pos, " kernel_pa=0x");
+  Pos = ResidentReportHex (mResidentReport, sizeof (mResidentReport), Pos, Live->kernel_pa, 16);
+  Pos = ResidentReportText (mResidentReport, sizeof (mResidentReport), Pos, " live_pa=0x");
+  Pos = ResidentReportHex (mResidentReport, sizeof (mResidentReport), Pos, Live->live_pa, 16);
+  Pos = ResidentReportText (mResidentReport, sizeof (mResidentReport), Pos, "\r\n");
+  Pos = ResidentReportText (mResidentReport, sizeof (mResidentReport), Pos, "screen_ready=");
+  Pos = ResidentReportDec (mResidentReport, sizeof (mResidentReport), Pos, Live->screen_ready);
+  Pos = ResidentReportText (mResidentReport, sizeof (mResidentReport), Pos, " fb=");
+  Pos = ResidentReportDec (mResidentReport, sizeof (mResidentReport), Pos, Live->fb_width);
+  Pos = ResidentReportText (mResidentReport, sizeof (mResidentReport), Pos, "x");
+  Pos = ResidentReportDec (mResidentReport, sizeof (mResidentReport), Pos, Live->fb_height);
+  Pos = ResidentReportText (mResidentReport, sizeof (mResidentReport), Pos, " row=");
+  Pos = ResidentReportDec (mResidentReport, sizeof (mResidentReport), Pos, Live->fb_rowbytes);
+  Pos = ResidentReportText (mResidentReport, sizeof (mResidentReport), Pos, " elapsed=");
+  Pos = ResidentReportDec (mResidentReport, sizeof (mResidentReport), Pos, Secs);
+  Pos = ResidentReportText (mResidentReport, sizeof (mResidentReport), Pos, ".");
+  if (Millis < 100) {
+    Pos = ResidentReportText (mResidentReport, sizeof (mResidentReport), Pos, "0");
+  }
+
+  if (Millis < 10) {
+    Pos = ResidentReportText (mResidentReport, sizeof (mResidentReport), Pos, "0");
+  }
+
+  Pos = ResidentReportDec (mResidentReport, sizeof (mResidentReport), Pos, Millis);
+  Pos = ResidentReportText (mResidentReport, sizeof (mResidentReport), Pos, "s\r\n");
+
+  Pos = ResidentReportText (mResidentReport, sizeof (mResidentReport), Pos, "stage_label=");
+  Pos = ResidentReportSafeText (mResidentReport, sizeof (mResidentReport), Pos, Live->stage_label, sizeof (Live->stage_label));
+  Pos = ResidentReportText (mResidentReport, sizeof (mResidentReport), Pos, "\r\n");
+  Pos = ResidentReportText (mResidentReport, sizeof (mResidentReport), Pos, "last_label=");
+  Pos = ResidentReportSafeText (mResidentReport, sizeof (mResidentReport), Pos, Live->last_label, sizeof (Live->last_label));
+  Pos = ResidentReportText (mResidentReport, sizeof (mResidentReport), Pos, "\r\n");
+  Pos = ResidentReportText (mResidentReport, sizeof (mResidentReport), Pos, "substage=");
+  Pos = ResidentReportDec (mResidentReport, sizeof (mResidentReport), Pos, Live->substage);
+  Pos = ResidentReportText (mResidentReport, sizeof (mResidentReport), Pos, " sub_count=");
+  Pos = ResidentReportDec (mResidentReport, sizeof (mResidentReport), Pos, Live->sub_count);
+  Pos = ResidentReportText (mResidentReport, sizeof (mResidentReport), Pos, " label=");
+  Pos = ResidentReportSafeText (mResidentReport, sizeof (mResidentReport), Pos, Live->substage_label, sizeof (Live->substage_label));
+  Pos = ResidentReportText (mResidentReport, sizeof (mResidentReport), Pos, "\r\n");
+
+  Pos = ResidentReportText (mResidentReport, sizeof (mResidentReport), Pos, "panic_reason=");
+  Pos = ResidentReportSafeText (mResidentReport, sizeof (mResidentReport), Pos, Live->panic_reason, sizeof (Live->panic_reason));
+  Pos = ResidentReportText (mResidentReport, sizeof (mResidentReport), Pos, "\r\n");
+  Pos = ResidentReportText (mResidentReport, sizeof (mResidentReport), Pos, "fault kind=0x");
+  Pos = ResidentReportHex (mResidentReport, sizeof (mResidentReport), Pos, Live->last_fault_kind, 8);
+  Pos = ResidentReportText (mResidentReport, sizeof (mResidentReport), Pos, " result=0x");
+  Pos = ResidentReportHex (mResidentReport, sizeof (mResidentReport), Pos, Live->last_fault_result, 16);
+  Pos = ResidentReportText (mResidentReport, sizeof (mResidentReport), Pos, " esr=0x");
+  Pos = ResidentReportHex (mResidentReport, sizeof (mResidentReport), Pos, Live->esr, 16);
+  Pos = ResidentReportText (mResidentReport, sizeof (mResidentReport), Pos, " elr=0x");
+  Pos = ResidentReportHex (mResidentReport, sizeof (mResidentReport), Pos, Live->elr, 16);
+  Pos = ResidentReportText (mResidentReport, sizeof (mResidentReport), Pos, "\r\nfault far=0x");
+  Pos = ResidentReportHex (mResidentReport, sizeof (mResidentReport), Pos, Live->far, 16);
+  Pos = ResidentReportText (mResidentReport, sizeof (mResidentReport), Pos, " spsr=0x");
+  Pos = ResidentReportHex (mResidentReport, sizeof (mResidentReport), Pos, Live->spsr, 16);
+  Pos = ResidentReportText (mResidentReport, sizeof (mResidentReport), Pos, " hk=");
+  Pos = ResidentReportDec (mResidentReport, sizeof (mResidentReport), Pos, Live->hk_count);
+  Pos = ResidentReportText (mResidentReport, sizeof (mResidentReport), Pos, " vf_ok=");
+  Pos = ResidentReportDec (mResidentReport, sizeof (mResidentReport), Pos, Live->vf_ok_count);
+  Pos = ResidentReportText (mResidentReport, sizeof (mResidentReport), Pos, " vf_fail=");
+  Pos = ResidentReportDec (mResidentReport, sizeof (mResidentReport), Pos, Live->vf_fail_count);
+  Pos = ResidentReportText (mResidentReport, sizeof (mResidentReport), Pos, " fast_ok=");
+  Pos = ResidentReportDec (mResidentReport, sizeof (mResidentReport), Pos, Live->fast_ok_count);
+  Pos = ResidentReportText (mResidentReport, sizeof (mResidentReport), Pos, " recover_ok=");
+  Pos = ResidentReportDec (mResidentReport, sizeof (mResidentReport), Pos, Live->recover_ok_count);
+  Pos = ResidentReportText (mResidentReport, sizeof (mResidentReport), Pos, "\r\n");
+
+  Head = Live->log_head % FAIRLADY_LIVE_LOG_CAP;
+  Total = Live->log_count;
+  Count = (Total < FAIRLADY_LIVE_LOG_CAP) ? (UINTN)Total : FAIRLADY_LIVE_LOG_CAP;
+  Start = (Head + FAIRLADY_LIVE_LOG_CAP - Count) % FAIRLADY_LIVE_LOG_CAP;
+  Pos = ResidentReportText (mResidentReport, sizeof (mResidentReport), Pos,
+                           "---- STAGE RING (last ");
+  Pos = ResidentReportDec (mResidentReport, sizeof (mResidentReport), Pos, Count);
+  Pos = ResidentReportText (mResidentReport, sizeof (mResidentReport), Pos, " of ");
+  Pos = ResidentReportDec (mResidentReport, sizeof (mResidentReport), Pos, Total);
+  Pos = ResidentReportText (mResidentReport, sizeof (mResidentReport), Pos, ") ----\r\n");
+  for (Index = 0; Index < Count; Index++) {
+    EntryIndex = (UINT32)((Start + Index) % FAIRLADY_LIVE_LOG_CAP);
+    Seq = Live->log[EntryIndex].seq;
+    Stage = Live->log[EntryIndex].stage;
+    EntryTime = Live->log[EntryIndex].time_cntpct;
+    EntryDelta = (EntryTime >= Epoch) ? (EntryTime - Epoch) : 0;
+    EntryMillis = (Freq != 0) ? (((EntryDelta % Freq) * 1000ULL) / Freq) : 0;
+    Pos = ResidentReportText (mResidentReport, sizeof (mResidentReport), Pos, "#");
+    Pos = ResidentReportDec (mResidentReport, sizeof (mResidentReport), Pos, Seq);
+    Pos = ResidentReportText (mResidentReport, sizeof (mResidentReport), Pos, " t=");
+    Pos = ResidentReportDec (mResidentReport, sizeof (mResidentReport), Pos, EntryTime);
+    Pos = ResidentReportText (mResidentReport, sizeof (mResidentReport), Pos, " (+");
+    Pos = ResidentReportDec (mResidentReport, sizeof (mResidentReport), Pos, (Freq != 0) ? (EntryDelta / Freq) : 0);
+    Pos = ResidentReportText (mResidentReport, sizeof (mResidentReport), Pos, ".");
+    if (EntryMillis < 100) {
+      Pos = ResidentReportText (mResidentReport, sizeof (mResidentReport), Pos, "0");
+    }
+
+    if (EntryMillis < 10) {
+      Pos = ResidentReportText (mResidentReport, sizeof (mResidentReport), Pos, "0");
+    }
+
+    Pos = ResidentReportDec (mResidentReport, sizeof (mResidentReport), Pos, EntryMillis);
+    Pos = ResidentReportText (mResidentReport, sizeof (mResidentReport), Pos, "s) stage=");
+    Pos = ResidentReportDec (mResidentReport, sizeof (mResidentReport), Pos, Stage);
+    Pos = ResidentReportText (mResidentReport, sizeof (mResidentReport), Pos, " ");
+    Pos = ResidentReportSafeText (mResidentReport, sizeof (mResidentReport), Pos,
+                                  Live->log[EntryIndex].label, sizeof (Live->log[EntryIndex].label));
+    Pos = ResidentReportText (mResidentReport, sizeof (mResidentReport), Pos, "\r\n");
+  }
+
+  if ((mLog != NULL) && (mLogLen != 0)) {
+    Pos = ResidentReportText (mResidentReport, sizeof (mResidentReport), Pos,
+                             "---- UEFI CONSOLE LOG (tail 4096) ----\r\n");
+    Take = MIN (mLogLen, 4096);
+    Start = mLogWrapped ? ((mLogLen + FB_LOG_SIZE - Take) % FB_LOG_SIZE) : (mLogLen - Take);
+    for (Index = 0; Index < Take; Index++) {
+      Ch = mLog[(Start + Index) % FB_LOG_SIZE];
+      if (Ch == '\r') {
+        continue;
+      }
+
+      if ((Ch != '\n') && ((Ch < 0x20) || (Ch > 0x7E))) {
+        Ch = '?';
+      }
+
+      if (Pos + 1 >= sizeof (mResidentReport)) {
+        break;
+      }
+
+      mResidentReport[Pos++] = Ch;
+    }
+
+    if (Pos + 1 < sizeof (mResidentReport)) {
+      if ((Pos == 0) || (mResidentReport[Pos - 1] != '\n')) {
+        mResidentReport[Pos++] = '\n';
+      }
+    }
+
+    mResidentReport[Pos] = 0;
+  }
+
+  if (!OutReserve ((Pos == 0) ? 1 : Pos)) {
+    FbFail ("out of memory");
+    return;
+  }
+
+  CopyMem (mOut, mResidentReport, Pos);
+  mOutSize = Pos;
+  FbReply ("OKAY", "", FbNextCommand);
+}
+
+STATIC
+VOID
 StageLog (
   VOID
   )
@@ -420,6 +801,47 @@ StageScreenshot (
   UINT8                          *Row;
   UINT8                          *Head;
   UINTN                          Size;
+  UINT32                         *Src;
+  UINT32                         Pixel;
+
+  if (mResidentMode && (mResidentFbBase != 0) && (mResidentFbWidth != 0) && (mResidentFbHeight != 0)) {
+    Width  = mResidentFbWidth;
+    Height = mResidentFbHeight;
+    Stride = (Width * 3 + 3) & ~3U;
+    Size   = 54 + (UINTN)Stride * Height;
+    if (!OutReserve (Size)) {
+      FbFail ("out of memory");
+      return;
+    }
+
+    FairladyResidentInvalidateRange (mResidentFbBase, (UINT64)mResidentFbRowBytes * Height);
+    __asm__ volatile ("" ::: "memory");
+    Head = mOut;
+    ZeroMem (Head, 54);
+    Head[0] = 'B';
+    Head[1] = 'M';
+    WriteUnaligned32 ((UINT32 *)(Head + 2), (UINT32)Size);
+    Head[10] = 54;
+    Head[14] = 40;
+    WriteUnaligned32 ((UINT32 *)(Head + 18), Width);
+    WriteUnaligned32 ((UINT32 *)(Head + 22), Height);
+    Head[26] = 1;
+    Head[28] = 24;
+    for (Y = 0; Y < Height; Y++) {
+      Row = mOut + 54 + (UINTN)(Height - 1 - Y) * Stride;
+      Src = (UINT32 *)(UINTN)(mResidentFbBase + (UINT64)Y * mResidentFbRowBytes);
+      for (X = 0; X < Width; X++) {
+        Pixel = Src[X];
+        Row[X * 3]     = (UINT8)(Pixel & 0xFF);
+        Row[X * 3 + 1] = (UINT8)((Pixel >> 8) & 0xFF);
+        Row[X * 3 + 2] = (UINT8)((Pixel >> 16) & 0xFF);
+      }
+    }
+
+    mOutSize = Size;
+    FbReply ("OKAY", "", FbNextCommand);
+    return;
+  }
 
   if (EFI_ERROR (gBS->HandleProtocol (gST->ConsoleOutHandle, &gEfiGraphicsOutputProtocolGuid, (VOID **)&Gop)) &&
       EFI_ERROR (gBS->LocateProtocol (&gEfiGraphicsOutputProtocolGuid, NULL, (VOID **)&Gop)))
@@ -731,7 +1153,17 @@ FbCommand (
     AsciiSPrint (Text, sizeof (Text), "%08x", mOutSize);
     FbReply ("DATA", Text, FbNextUploadData);
   } else if (AsciiStrCmp (Cmd, "oem log") == 0) {
-    StageLog ();
+    if (mLiveMailbox != NULL) {
+      StageLiveLog ();
+    } else {
+      StageLog ();
+    }
+  } else if (AsciiStrCmp (Cmd, "oem live-log") == 0) {
+    if (mLiveMailbox != NULL) {
+      StageLiveLog ();
+    } else {
+      FbFail ("no live mailbox");
+    }
   } else if (AsciiStrCmp (Cmd, "oem screenshot") == 0) {
     StageScreenshot ();
   } else if (AsciiStrCmp (Cmd, "oem ramdisk") == 0) {
@@ -759,7 +1191,8 @@ FbCommand (
     }
 
     FbReply ("OKAY", "", FbNextBoot);
-  } else if ((AsciiStrCmp (Cmd, "reboot") == 0) || (AsciiStrCmp (Cmd, "continue") == 0)) {
+  } else if ((AsciiStrCmp (Cmd, "reboot") == 0) || (AsciiStrCmp (Cmd, "continue") == 0) ||
+             (AsciiStrCmp (Cmd, "oem reboot") == 0)) {
     FbReply ("OKAY", "", FbNextReboot);
   } else {
     FbFail ("not supported by fairlady-uefi");
@@ -792,7 +1225,12 @@ TxDone (
 
       break;
     case FbNextReboot:
+      if (mResidentMode) {
+        FairladyResidentPsciSystemReset ();
+      }
+
       gRT->ResetSystem (EfiResetCold, EFI_SUCCESS, 0, NULL);
+      CpuDeadLoop ();
       break;
     case FbNextBoot:
       mNext = FbNextCommand;
@@ -1043,4 +1481,68 @@ FairladyFastbootWaitPayload (
   Print (L"fastboot: poll timer re-armed\n");
 
   return mVolumeReady;
+}
+
+VOID
+FairladyFastbootSetResident (
+  IN FAIRLADY_LIVE_MAILBOX  *Live,
+  IN UINT64                 FbBase,
+  IN UINT32                 FbWidth,
+  IN UINT32                 FbHeight,
+  IN UINT32                 FbRowBytes
+  )
+{
+  mLiveMailbox = Live;
+  mResidentFbBase = FbBase;
+  mResidentFbWidth = FbWidth;
+  mResidentFbHeight = FbHeight;
+  mResidentFbRowBytes = FbRowBytes;
+  mResidentFreq = FairladyResidentReadCntfrq ();
+  mResidentStartCnt = FairladyResidentReadCntpct ();
+  mResidentIrqMasked = FALSE;
+  mResidentMode = TRUE;
+}
+
+VOID
+FairladyFastbootResidentLoop (
+  VOID
+  )
+{
+  UINT64  Start;
+  UINT64  Freq;
+  UINT64  Deadline;
+
+  if (mPollEvent != NULL) {
+    gBS->SetTimer (mPollEvent, TimerCancel, 0);
+  }
+
+  Freq = (mResidentFreq != 0) ? mResidentFreq : FairladyResidentReadCntfrq ();
+  if (Freq == 0) {
+    Freq = 19200000ULL;
+  }
+
+  mResidentFreq = Freq;
+  Start = (mResidentStartCnt != 0) ? mResidentStartCnt : FairladyResidentReadCntpct ();
+  mResidentStartCnt = Start;
+  Deadline = Start + (24ULL * Freq);
+
+  for (;;) {
+    FbPoll (NULL, NULL);
+    if (!mResidentIrqMasked && (FairladyResidentReadCntpct () >= Deadline)) {
+      //
+      // Mirror the Ace5 loader: after 24 s of UEFI interrupt-assisted logging,
+      // stop taking UEFI IRQs on CPU0 while XNU owns the GIC distributor.
+      // HandleEvent() keeps polling the controller for USB fastboot commands.
+      //
+      UINT64  Zero;
+      Zero = 0;
+      __asm__ volatile ("msr s3_0_c12_c12_7, %0" :: "r" (Zero) : "memory"); // ICC_IGRPEN1_EL1
+      __asm__ volatile ("msr s3_0_c12_c12_6, %0" :: "r" (Zero) : "memory"); // ICC_IGRPEN0_EL1
+      __asm__ volatile ("isb" ::: "memory");
+      __asm__ volatile ("msr daifset, #0xf" ::: "memory");
+      mResidentIrqMasked = TRUE;
+    }
+
+    ResidentDelayUs (2000);
+  }
 }

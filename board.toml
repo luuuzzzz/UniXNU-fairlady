@@ -301,7 +301,10 @@
 # Do not use for UFS/GPT or set_active; /memory/reg remains pending a real-device read-only check.
 "dram_base" = "0x0"
 "owned_memory_size" = "0x130000000"
-"cpu_regs" = "0"
+# v43: CPU0 stays in the UEFI resident loader and launches XNU on CPU4
+# (MPIDR 0x400) via PSCI CPU_ON; ADT cpu0/reg advertises 0x400 so XNU's
+# ml_parse_cpu_topology/ml_get_cpu_number and GICR matching resolve CPU4.
+"cpu_regs" = "0x400"
 # v34 wiring prep: OS volume UUID (LuckG23G90.V57OS), NOT the container UUID.
 # scripts/make-fairlady-adt.py emits upstream XML plist /chosen/root-matching with
 # this UUID uppercased (IOMedia + IOPropertyMatch/UUID); tools/build-fairlady-payload.py

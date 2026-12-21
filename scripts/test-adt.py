@@ -51,6 +51,9 @@ class AdtTest(unittest.TestCase):
         self.assertEqual(struct.unpack('<Q', nodes[root + '/chosen']['dram-size']), (0,))
         self.assertEqual(list(nodes[root + '/chosen/memory-map']), ['name'])
         self.assertEqual(nodes[root + '/cpus/cpu0']['reg'], bytes(4))
+        # v43: resident loader runs XNU on CPU4; cpu_regs must reach /cpus/cpu0/reg.
+        cpu4 = decode(adt.make_tree(0x10000000, bytes(64), cpu_regs=0x400))
+        self.assertEqual(struct.unpack('<I', cpu4[root + '/cpus/cpu0']['reg']), (0x400,))
         self.assertFalse(any('/cpu1' in p or '/psci' in p or '/ufshc' in p for p in nodes))
         # board.toml [payload.adt.defaults.u32] / [payload.adt.chosen.u32] reach the ADT:
         # vmm-present=1 keeps AMFI from waiting for a nonexistent ApplePMGRNub, and
@@ -66,6 +69,7 @@ class AdtTest(unittest.TestCase):
         self.assertEqual(int(str(board_data['payload']['dram_size']), 0), 0)
         self.assertEqual(int(str(board_data['payload']['adt']['dram_base']), 0), 0)
         self.assertEqual(int(str(board_data['payload']['adt']['owned_memory_size']), 0), 0x130000000)
+        self.assertEqual(int(str(board_data['payload']['adt']['cpu_regs']), 0), 0x400)
         # DarwinBoot rejects a half-zero pair as EFI_COMPROMISED_DATA; keep the
         # generator fail-closed against that mistake (v22).
         with self.assertRaises(ValueError):

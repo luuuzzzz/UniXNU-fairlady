@@ -31,6 +31,7 @@
 #include <Guid/FileInfo.h>
 
 #include "FairladyFastboot.h"
+#include "FairladyResident.h"
 
 // How long the BDS hook waits for "fastboot stage" + "fastboot oem ramdisk".
 // 180 s, same as Piano: a shorter window loses the race against the host
@@ -257,7 +258,44 @@ DeviceBootManagerAfterConsole (
   // Hold the menu back until the host stages the payload and publishes it:
   // UniXNU scans the volumes once and would not see a volume published later.
   if (FairladyFastbootWaitPayload (FAIRLADY_PAYLOAD_WAIT_MS)) {
-    FairladyStartUniXNU ();
+    EFI_STATUS                       PrepStatus;
+    EFI_SIMPLE_FILE_SYSTEM_PROTOCOL  *PayloadFs;
+    EFI_FILE_PROTOCOL                *PayloadRoot;
+    FAIRLADY_RESIDENT_START_INFO     ResidentInfo;
+    FAIRLADY_RESIDENT_FB             ResidentFb;
+    UINTN                            Try;
+
+    PrepStatus = EFI_NOT_FOUND;
+    PayloadFs = NULL;
+    PayloadRoot = NULL;
+    ZeroMem (&ResidentInfo, sizeof (ResidentInfo));
+    ZeroMem (&ResidentFb, sizeof (ResidentFb));
+
+    for (Try = 0; Try < 20; Try++) {
+      PrepStatus = FindConfigVolume (&PayloadFs, &PayloadRoot);
+      if (!EFI_ERROR (PrepStatus)) {
+        break;
+      }
+
+      gBS->Stall (100000);
+    }
+
+    if (!EFI_ERROR (PrepStatus)) {
+      PrepStatus = FairladyResidentPrepare (PayloadFs, PayloadRoot, &ResidentInfo, &ResidentFb);
+      PayloadRoot->Close (PayloadRoot);
+    }
+
+    if (!EFI_ERROR (PrepStatus)) {
+      //
+      // CPU0 stays in UEFI/BDS; CPU4 runs XNU through the copied trampoline.
+      // FairladyResidentRun enters the resident fastboot loop and never returns.
+      //
+      FairladyResidentRun (&ResidentInfo, &ResidentFb);
+    }
+
+    Print (L"fairlady v43: resident prepare failed (%r); keeping fastboot observer loop\n", PrepStatus);
+    FairladyFastbootSetResident (NULL, 0, 0, 0, 0);
+    FairladyFastbootResidentLoop ();
   }
 
   return NULL;

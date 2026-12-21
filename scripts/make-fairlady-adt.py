@@ -107,9 +107,13 @@ def u32_property(name, value):
 
 
 def make_tree(memory_size, random_seed, ramdisk=False, packed_ramdisk=False, trust_cache=False, root_match_uuid=None,
-              dram_base=0, dram_size=0, defaults_u32=None, chosen_u32=None):
+              dram_base=0, dram_size=0, defaults_u32=None, chosen_u32=None, cpu_regs=0):
     if len(random_seed) != 64:
         raise ValueError('Random seed must be 64 bytes')
+    if isinstance(cpu_regs, str):
+        cpu_regs = int(cpu_regs, 0)
+    if not isinstance(cpu_regs, int) or isinstance(cpu_regs, bool) or not 0 <= cpu_regs <= 0xFFFFFFFF:
+        raise ValueError(f'cpu_regs: expected an unsigned 32-bit MPIDR, got {cpu_regs!r}')
     # v22: DarwinBoot only rewrites /chosen dram-base/dram-size with the real
     # owned window (Address / WindowSize) when BOTH properties are zero.  A
     # nonzero placeholder makes XNU arm_init read a stale window that is not
@@ -192,7 +196,10 @@ def make_tree(memory_size, random_seed, ramdisk=False, packed_ramdisk=False, tru
         node('cpus', children=[
             node('cpu0', [
                 ('state', b'running\0'),
-                ('reg', bytes(4)),
+                # v43: XNU runs on CPU4 (MPIDR 0x400) launched by CPU0's resident
+                # loader; ADT cpu0/reg must advertise the same MPIDR so
+                # ml_get_cpu_number()/GICR matching resolves CPU4.
+                ('reg', struct.pack('<I', cpu_regs)),
                 ('device_type', b'cpu\0'),
                 ('compatible', b'arm,armv8\0'),
                 ('timebase-frequency', struct.pack('<I', TIMEBASE)),
@@ -278,6 +285,7 @@ def main():
         dram_size=args.dram_size,
         defaults_u32=defaults_u32,
         chosen_u32=chosen_u32,
+        cpu_regs=args.cpu_regs,
     )
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_bytes(data)
@@ -287,7 +295,7 @@ def main():
         merged = ', '.join([f'defaults.{k}={v}' for k, v in sorted(defaults_u32.items())] +
                            [f'chosen.{k}={v}' for k, v in sorted(chosen_u32.items())])
         board_desc = f" [board {board_file}: {merged or 'no u32 tables'}]"
-    print(f'fairlady ADT: {len(data)} bytes, cpu0, GICv3 /arm-io/gic (0x{GIC_BASE:08x}), {TIMEBASE} Hz{ramdisk_desc}{board_desc}')
+    print(f'fairlady ADT: {len(data)} bytes, cpu0 reg=0x{int(args.cpu_regs, 0):x}, GICv3 /arm-io/gic (0x{GIC_BASE:08x}), {TIMEBASE} Hz{ramdisk_desc}{board_desc}')
 
 
 if __name__ == '__main__':
