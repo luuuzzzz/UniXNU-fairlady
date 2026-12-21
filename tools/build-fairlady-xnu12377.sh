@@ -104,8 +104,9 @@ fi
 mkdir -p "$SRC/osfmk/console"
 cp "$REPO/xnu12377/files/osfmk/console/fairlady_early_screen.c" "$SRC/osfmk/console/fairlady_early_screen.c"
 cp "$REPO/xnu12377/files/osfmk/console/fairlady_live.h" "$SRC/osfmk/console/fairlady_live.h"
-if ! grep -q 'FAIRLADY_LIVE_VERSION 2U' "$SRC/osfmk/console/fairlady_live.h" ||
-   ! grep -q 'FAIRLADY_LIVE_REASON_LEN 1024U' "$SRC/osfmk/console/fairlady_live.h"; then
+# v50 mailbox ABI markers: FAIRLADY_LIVE_VERSION 2U / FAIRLADY_LIVE_REASON_LEN 1024U
+if ! grep -Eq '^#define[[:space:]]+FAIRLADY_LIVE_VERSION[[:space:]]+2U' "$SRC/osfmk/console/fairlady_live.h" ||
+   ! grep -Eq '^#define[[:space:]]+FAIRLADY_LIVE_REASON_LEN[[:space:]]+1024U' "$SRC/osfmk/console/fairlady_live.h"; then
   echo "BLOCKED: v50 fairlady_live.h is not mailbox v2 with 1024-byte panic_reason" >&2
   exit 1
 fi
