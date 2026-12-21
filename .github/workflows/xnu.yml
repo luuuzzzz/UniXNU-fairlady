@@ -508,6 +508,23 @@ jobs:
                          'fairlady_v51_check_cache_io', 'init_exec_args.envp = envp;'):
               if marker not in build_script:
                   raise SystemExit(f'BLOCKED: build script must apply/check v51 dyld cache env artifacts: {marker}')
+          patch18 = repo / 'xnu12377/patches/0018-fairlady-v52-dyld-open-trace.patch'
+          if not patch18.is_file():
+              raise SystemExit('BLOCKED: v52 dyld open trace patch 0018 missing')
+          p18 = patch18.read_text(encoding='utf-8')
+          for marker in ('FAIRLADY XNU V52 DYLD_OPEN_TRACE', 'S6.27 ENV_X_OK',
+                         'fairlady_v52_open_tag', 'fairlady_v52_log_open',
+                         'S6.27 ODIR_ERR_%d', 'S6.27 OCACHE_ERR_%d',
+                         'S6.27 OLIBSYS_ERR_%d', 'S6.27 OPREBOOT_ERR_%d',
+                         'S6.27 PREAD_ERR_%d', 'S6.27 PREAD_OK_%lld',
+                         'S6.27 SIGS_ERR_%d', 'S6.27 SIGS_OK'):
+              if marker not in p18:
+                  raise SystemExit(f'BLOCKED: v52 patch 0018 missing {marker}')
+          for marker in ('0018-fairlady-v52-dyld-open-trace.patch', 'FAIRLADY XNU V52 DYLD_OPEN_TRACE',
+                         'S6.27 ENV_X_OK', 'fairlady_v52_open_tag',
+                         'S6.27 ODIR_ERR_%d', 'S6.27 PREAD_OK_%lld', 'S6.27 SIGS_OK'):
+              if marker not in build_script:
+                  raise SystemExit(f'BLOCKED: build script must apply/check v52 dyld open trace artifacts: {marker}')
           if not (repo / 'tools/test-fairlady-smmu-planner.cpp').is_file():
               raise SystemExit('BLOCKED: v40/v41 SMMU planner test source missing')
           patch13 = (repo / 'xnu12377/patches/0013-fairlady-v43-live-observer.patch')
@@ -841,6 +858,11 @@ jobs:
                          b'DYLD_SHARED_CACHE_DIR=/private/preboot/Cryptexes/OS/System/Library/Caches/com.apple.dyld',
                          b'S6.26 VCACHE_DOPEN_%d', b'S6.26 VCACHE_GETP_OK',
                          b'S6.26 VCACHE_FOPEN_OK', b'S6.26 VCACHE_HDR_OK',
+                         b'FAIRLADY XNU V52 DYLD_OPEN_TRACE', b'S6.27 ENV_X_OK',
+                         b'S6.27 ODIR_ERR_%d', b'S6.27 OCACHE_ERR_%d',
+                         b'S6.27 OLIBSYS_ERR_%d', b'S6.27 OPREBOOT_ERR_%d',
+                         b'S6.27 PREAD_ERR_%d', b'S6.27 PREAD_OK_%lld',
+                         b'S6.27 SIGS_ERR_%d', b'S6.27 SIGS_OK',
                          b'UCCS_TMO', b'UIC_RC', b'UHXS_TMO', b'UPMCRS',
                          b'hib %s %x>%x i=%x a=%x', b'hostStepDetail',
                          b'AUTO RESET 30S PSCI', b'PSCI RESET RETURNED'):
@@ -940,6 +962,19 @@ jobs:
           for marker in ('DYLD_SHARED_CACHE_DIR=/private/preboot/Cryptexes/OS/System/Library/Caches/com.apple.dyld',
                          'init_exec_args.envp = envp;', 'init_exec_args.argp = argv;'):
               assert marker in built_exec, f'v51 dyld cache env injection did not land in built kern_exec: {marker}'
+          for marker in ('FAIRLADY XNU V52 DYLD_OPEN_TRACE', 'S6.27 ENV_X_OK'):
+              assert marker in built_exec, f'v52 env extraction probe did not land in built kern_exec: {marker}'
+          built_vfs = Path('out/fairlady/xnu12377/src/bsd/vfs/vfs_syscalls.c').read_text(encoding='utf-8')
+          for marker in ('fairlady_v52_open_tag', 'fairlady_v52_log_open',
+                         'S6.27 ODIR_ERR_%d', 'S6.27 OCACHE_ERR_%d',
+                         'S6.27 OLIBSYS_ERR_%d', 'S6.27 OPREBOOT_ERR_%d'):
+              assert marker in built_vfs, f'v52 pid1 open trace did not land in built vfs_syscalls: {marker}'
+          built_descrip = Path('out/fairlady/xnu12377/src/bsd/kern/kern_descrip.c').read_text(encoding='utf-8')
+          for marker in ('S6.27 SIGS_OK', 'S6.27 SIGS_ERR_%d'):
+              assert marker in built_descrip, f'v52 F_ADDFILESIGS probe did not land in built kern_descrip: {marker}'
+          built_sysgeneric = Path('out/fairlady/xnu12377/src/bsd/kern/sys_generic.c').read_text(encoding='utf-8')
+          for marker in ('S6.27 PREAD_OK_%lld', 'S6.27 PREAD_ERR_%d'):
+              assert marker in built_sysgeneric, f'v52 pread probe did not land in built sys_generic: {marker}'
           built_panic = Path('out/fairlady/xnu12377/src/bsd/dev/fairlady/fairlady_panic.c').read_text(encoding='utf-8')
           for marker in ('FAIRLADY_PANIC_REASON_MAX 1024U', 'char buf[FAIRLADY_PANIC_REASON_MAX]'):
               assert marker in built_panic, f'v50 panic buffer did not land in built fairlady_panic.c: {marker}'

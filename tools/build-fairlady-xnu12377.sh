@@ -97,6 +97,7 @@ if [ ! -d "$SRC/.git" ]; then
   git -C "$SRC" apply --whitespace=nowarn "$REPO/xnu12377/patches/0015-fairlady-v48-cryptex-graft.patch"
   git -C "$SRC" apply --whitespace=nowarn "$REPO/xnu12377/patches/0016-fairlady-v50-dyld-cryptex-diag.patch"
   git -C "$SRC" apply --whitespace=nowarn "$REPO/xnu12377/patches/0017-fairlady-v51-dyld-cache-env.patch"
+  git -C "$SRC" apply --whitespace=nowarn "$REPO/xnu12377/patches/0018-fairlady-v52-dyld-open-trace.patch"
 fi
 
 # v43: refresh the freestanding early-screen/mailbox overlay every run.  They are
@@ -207,6 +208,24 @@ if ! grep -q 'FAIRLADY XNU V51 DYLD_CACHE_ENV' "$SRC/bsd/kern/bsd_init.c" ||
    ! grep -q 'DYLD_SHARED_CACHE_DIR=/private/preboot/Cryptexes/OS/System/Library/Caches/com.apple.dyld' "$SRC/bsd/kern/kern_exec.c" ||
    ! grep -q 'init_exec_args.envp = envp;' "$SRC/bsd/kern/kern_exec.c"; then
   echo "BLOCKED: v51 dyld cache env injection/probes missing" >&2
+  exit 1
+fi
+# v52 patch 0018: trace pid1 env extraction, dyld path opens, 16KB pread and
+# F_ADDFILESIGS_RETURN to distinguish env loss from post-open preflight failure.
+if ! grep -q 'fairlady_v52_open_tag' "$SRC/bsd/vfs/vfs_syscalls.c"; then
+  if grep -q 'S6.27 ODIR' "$SRC/bsd/vfs/vfs_syscalls.c"; then
+    echo "BLOCKED: partial v52 patch 0018 state in $SRC" >&2
+    exit 1
+  fi
+  git -C "$SRC" apply --whitespace=nowarn "$REPO/xnu12377/patches/0018-fairlady-v52-dyld-open-trace.patch"
+fi
+if ! grep -q 'S6.27 ENV_X_OK' "$SRC/bsd/kern/kern_exec.c" ||
+   ! grep -q 'fairlady_v52_open_tag' "$SRC/bsd/vfs/vfs_syscalls.c" ||
+   ! grep -q 'S6.27 ODIR_ERR_%d' "$SRC/bsd/vfs/vfs_syscalls.c" ||
+   ! grep -q 'S6.27 PREAD_OK_%lld' "$SRC/bsd/kern/sys_generic.c" ||
+   ! grep -q 'S6.27 SIGS_OK' "$SRC/bsd/kern/kern_descrip.c" ||
+   ! grep -q 'FAIRLADY XNU V52 DYLD_OPEN_TRACE' "$SRC/bsd/kern/kern_exec.c"; then
+  echo "BLOCKED: v52 dyld open/pread/signature trace probes missing" >&2
   exit 1
 fi
 if ! grep -q 'FAIRLADY XNU V43 LIVE_OBSERVER MAILBOX' "$SRC/osfmk/console/fairlady_early_screen.c" ||
