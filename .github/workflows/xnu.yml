@@ -449,8 +449,9 @@ jobs:
           for marker in ('FAIRLADY XNU V38 NATIVEUFS_ROOT_VERIFIEDROOT', 'configureVerification', 'verified_root_policy_count',
                          'FAIRLADY XNU V40 SMMU REUSE', 'FAIRLADY XNU V41 SMMU RETARGET',
                          'FAIRLADY XNU V42 HIBERNATE_DIAG PANIC_AUTO_RESET',
+                         'FAIRLADY XNU V44 HIB_UPMCRS_SEMANTICS',
+                         'hostStepDetail', 'hib %s %x>%x i=%x a=%x',
                          'UCCS_TMO', 'UIC_RC', 'UHXS_TMO', 'UPMCRS',
-                         'hib %s hcs=%08x is=%08x a2=%08x',
                          'planFairladySmmu', 'configureFairladySmmu', 'SMMU %s smr=%08x s2cr=%08x'):
               if marker not in nativeufs_src:
                   raise SystemExit(f'BLOCKED: NativeUfs.cpp missing {marker}')
@@ -714,7 +715,9 @@ jobs:
           assert b'FAIRLADY XNU V40 SMMU REUSE' in kernel, 'v40 SMMU reuse marker missing from kernel'
           assert b'FAIRLADY XNU V41 SMMU RETARGET' in kernel, 'v41 SMMU retarget marker missing from kernel'
           for marker in (b'FAIRLADY XNU V42 HIBERNATE_DIAG PANIC_AUTO_RESET',
+                         b'FAIRLADY XNU V44 HIB_UPMCRS_SEMANTICS',
                          b'UCCS_TMO', b'UIC_RC', b'UHXS_TMO', b'UPMCRS',
+                         b'hib %s %x>%x i=%x a=%x', b'hostStepDetail',
                          b'AUTO RESET 30S PSCI', b'PSCI RESET RETURNED'):
               assert marker in kernel, f'fairlady v42 hibernate diagnostic/panic reset marker missing from kernel: {marker!r}'
           for marker in (b'FAIRLADY XNU V43 LIVE_OBSERVER MAILBOX',
@@ -732,9 +735,10 @@ jobs:
           built_ufs = Path('out/fairlady/xnu12377/src/bsd/dev/fairlady/NativeUfs.cpp').read_text(encoding='utf-8')
           for marker in ('FAIRLADY XNU V40 SMMU REUSE', 'FAIRLADY XNU V41 SMMU RETARGET',
                          'FAIRLADY XNU V42 HIBERNATE_DIAG PANIC_AUTO_RESET',
+                         'FAIRLADY XNU V44 HIB_UPMCRS_SEMANTICS',
                          'conflicting UFS stream mapping', 'SMMU %s smr=%08x s2cr=%08x',
-                         'planFairladySmmu', 'configureFairladySmmu', 'hib %s hcs=%08x is=%08x a2=%08x',
-                         'UCCS_TMO', 'UIC_RC', 'UHXS_TMO', 'UPMCRS'):
+                         'planFairladySmmu', 'configureFairladySmmu', 'hib %s %x>%x i=%x a=%x',
+                         'hostStepDetail', 'UCCS_TMO', 'UIC_RC', 'UHXS_TMO', 'UPMCRS'):
               assert marker in built_ufs, f'v41/v42 NativeUfs diagnostic marker missing from built tree: {marker}'
           built_early = Path('out/fairlady/xnu12377/src/osfmk/console/fairlady_early_screen.c').read_text(encoding='utf-8')
           for marker in ('fairlady_panic_arm_reset', '0x84000009ULL',

@@ -991,8 +991,14 @@ static void hostWrite (unsigned offset, uint32_t value)
 // HIBERN8 (all M-PHY TX/RX FSMs = 1) and auto-hibernate off (AHIT = 0), so no
 // transfer command ever leaves the host: the doorbell stays set and the OCS
 // times out. Wake the link the way Linux does (ufshcd_uic_hibern8_exit):
-// DME_HIBERNATE_EXIT over UICCMD, wait for IS.UCCS, then IS.UHXS, and require
-// HCS.UPMCRS == PWR_LOCAL. Link layer only: no UFS command, no data.
+// DME_HIBERNATE_EXIT over UICCMD, wait for UCCS/UHXS, and accept the local
+// power-mode completion HCS.UPMCRS == PWR_LOCAL. Linux's ufshcd_uic_pwr_ctrl()
+// ignores UICCMDARG2 for this power-mode command; v43b showed ARG2=1 while
+// UPMCRS was already PWR_LOCAL, so keep ARG2 for diagnostics and let the
+// following NOP OUT prove whether the link actually woke. Link layer only: no
+// UFS command, no data.
+static uint32_t gHibPreHcs, gHibPostHcs, gHibIs, gHibArg2;
+
 static const char *uicHibern8Exit (void)
 {
   const uintptr_t hc = gHost.hc;
@@ -1001,6 +1007,10 @@ static const char *uicHibern8Exit (void)
   }
   uint32_t hcs = read32 (hc, 0x30);
   uint32_t is = read32 (hc, 0x20);
+  gHibPreHcs = hcs;
+  gHibPostHcs = hcs;
+  gHibIs = is;
+  gHibArg2 = 0;
   gRootDiagnostic.hcs = hcs;
   gRootDiagnostic.interrupt = is;
   gRootDiagnostic.ahit = read32 (hc, 0x18);
@@ -1010,8 +1020,8 @@ static const char *uicHibern8Exit (void)
     gRootDiagnostic.uic[4] = read32 (hc, 0x30);
     return "UCRDY";
   }
-  // Clear UIC-command-complete and hibernate-exit status, then issue the DME.
-  write32 (hc, 0x20, (1U << 10) | (1U << 5));       // IS.UCCS | IS.UHXS (W1C)
+  // Clear UCCS, UHXS and stale UIC error status, then issue the DME.
+  write32 (hc, 0x20, (1U << 10) | (1U << 5) | (1U << 2));  // W1C
   write32 (hc, 0x94, 0);                            // UICCMDARG1
   write32 (hc, 0x98, 0);                            // UICCMDARG2
   write32 (hc, 0x9c, 0);                            // UICCMDARG3
@@ -1019,38 +1029,72 @@ static const char *uicHibern8Exit (void)
   __asm__ volatile ("dsb sy" ::: "memory");
 
   unsigned loops = 100000;
-  while (!(read32 (hc, 0x20) & (1U << 10)) && loops--) {  // wait IS.UCCS
+  while (!(read32 (hc, 0x20) & ((1U << 10) | (1U << 5))) && loops--) {  // UCCS or UHXS
     IODelay (1);
   }
   is = read32 (hc, 0x20);
   const uint32_t arg2 = read32 (hc, 0x98);
+  gHibIs = is;
+  gHibArg2 = arg2;
   gRootDiagnostic.interrupt = is;
   gRootDiagnostic.uic[2] = is;
   gRootDiagnostic.uic[3] = arg2;
-  if (!(is & (1U << 10))) {
+  if (!(is & ((1U << 10) | (1U << 5)))) {
     return "UCCS_TMO";                            // UIC command never completed
   }
-  const uint32_t rc = arg2 & 0xff;                  // UICCMDARG2 result code
-  write32 (hc, 0x20, (1U << 10));                   // clear IS.UCCS
-  if (rc) {
-    return "UIC_RC";
-  }
-  loops = 500000;
-  while (!(read32 (hc, 0x20) & (1U << 5)) && loops--) {   // wait IS.UHXS
-    IODelay (1);
-  }
-  is = read32 (hc, 0x20);
-  gRootDiagnostic.interrupt = is;
-  gRootDiagnostic.uic[2] = is;
-  if (!(is & (1U << 5))) {
-    return "UHXS_TMO";
-  }
-  write32 (hc, 0x20, (1U << 5));                     // clear IS.UHXS
+
   hcs = read32 (hc, 0x30);
+  uint32_t upmcrs = (hcs >> 8) & 7;                 // HCS.UPMCRS
+  if (upmcrs != 1 && !(is & (1U << 5))) {
+    // UCCS can complete before the UHXS indication; wait the remaining window.
+    loops = 100000;
+    while (!(read32 (hc, 0x20) & (1U << 5)) && loops--) {
+      IODelay (1);
+    }
+    is = read32 (hc, 0x20);
+    gHibIs = is;
+    gRootDiagnostic.interrupt = is;
+    gRootDiagnostic.uic[2] = is;
+    hcs = read32 (hc, 0x30);
+    upmcrs = (hcs >> 8) & 7;
+    if (!(is & (1U << 5)) && upmcrs != 1) {
+      gHibPostHcs = hcs;
+      gRootDiagnostic.hcs = hcs;
+      gRootDiagnostic.uic[4] = hcs;
+      if (arg2 & 0xff) {
+        return "UIC_RC";
+      }
+      return "UHXS_TMO";
+    }
+  }
+  write32 (hc, 0x20, (1U << 10) | (1U << 5) | (1U << 2));  // clear stale status
+  hcs = read32 (hc, 0x30);
+  gHibPostHcs = hcs;
   gRootDiagnostic.hcs = hcs;
   gRootDiagnostic.uic[4] = hcs;
-  const uint32_t upmcrs = (hcs >> 8) & 7;  // HCS.UPMCRS
-  return (upmcrs == 1) ? nullptr : "UPMCRS";         // PWR_LOCAL
+  // Linux checks only UPMCRS == PWR_LOCAL after the power-mode command completes.
+  // ARG2 is preserved in gHibArg2/uic[3]; NOP OUT is the real awake-link test.
+  if (upmcrs == 1) {
+    return nullptr;
+  }
+  return (arg2 & 0xff) ? "UIC_RC" : "UPMCRS";
+}
+
+// Compact one-line detail for a failed bring-up step, kept under the 96-byte
+// live-mailbox reason budget so the first failure after hibernate exit is still
+// diagnosable without another firmware iteration.
+static const char *hostStepDetail (const char *step)
+{
+  static char detail[96];
+  const uintptr_t hc = gHost.hc;
+  const uint32_t hcs = hc ? read32 (hc, 0x30) : 0;
+  const uint32_t is = hc ? read32 (hc, 0x20) : 0;
+  const uint32_t db = hc ? read32 (hc, 0x58) : 0;
+  const uint32_t u1 = hc ? read32 (hc, 0x3c) : 0;   // UECDL
+  const uint32_t u4 = hc ? read32 (hc, 0x48) : 0;   // UECDME
+  snprintf (detail, sizeof (detail), "%s h=%x i=%x d=%x o=%x p=%x u1=%x u4=%x",
+            step, hcs, is, db, gRootDiagnostic.ocs, gHibPreHcs, u1, u4);
+  return detail;
 }
 
 static bool hostBringUp (const char **why)
@@ -1069,7 +1113,7 @@ static bool hostBringUp (const char **why)
   gRootDiagnostic.stage = "controller map";
   gHost.hc = mapPhys (UFS_HC_BASE, UFS_HC_SIZE, gHost.hcMap);
   if (!gHost.hc) {
-    *why = "controller map";
+    *why = hostStepDetail ("controller map");
     return false;
   }
   if (gRootDiagnosticEnabled) {
@@ -1117,11 +1161,10 @@ static bool hostBringUp (const char **why)
   gRootDiagnostic.stage = "hibernate exit";
   const char *hibFailure = uicHibern8Exit ();
   if (hibFailure) {
-    static char hibDetail[80];
-    snprintf (hibDetail, sizeof (hibDetail), "hib %s hcs=%08x is=%08x a2=%08x", hibFailure,
-              static_cast<unsigned> (read32 (gHost.hc, 0x30)),
-              static_cast<unsigned> (read32 (gHost.hc, 0x20)),
-              static_cast<unsigned> (read32 (gHost.hc, 0x98)));
+    static char hibDetail[96];
+    snprintf (hibDetail, sizeof (hibDetail), "hib %s %x>%x i=%x a=%x", hibFailure,
+              static_cast<unsigned> (gHibPreHcs), static_cast<unsigned> (gHibPostHcs),
+              static_cast<unsigned> (gHibIs), static_cast<unsigned> (gHibArg2));
     *why = hibDetail;
     return false;
   }
@@ -1129,14 +1172,14 @@ static bool hostBringUp (const char **why)
   // NOP OUT proves the transport before touching the SCSI layer.
   if (hostNop () != kIOReturnSuccess) {
     gHost.ready = false;
-    *why = "NOP OUT";
+    *why = hostStepDetail ("NOP OUT");
     return false;
   }
   uint32_t power = 0;
   gRootDiagnostic.stage = "power mode query";
   if (hostQueryRead (0x03, 0x02, &power) != kIOReturnSuccess) {
     gHost.ready = false;
-    *why = "power mode query";
+    *why = hostStepDetail ("power mode query");
     return false;
   }
   gRootDiagnostic.power = power;
@@ -1147,7 +1190,7 @@ static bool hostBringUp (const char **why)
     uint32_t scsi = 0;
     if (hostScsi (0xd0, ssu, 6, false, 0, 500000, &scsi) != kIOReturnSuccess) {
       gHost.ready = false;
-      *why = "wake (START STOP UNIT)";
+      *why = hostStepDetail ("wake (START STOP UNIT)");
       return false;
     }
     IOSleep (50);
@@ -1164,7 +1207,7 @@ static bool hostBringUp (const char **why)
     IOSleep (10);
   }
   gHost.ready = false;
-  *why = "LUN 0 not ready";
+  *why = hostStepDetail ("LUN 0 not ready");
   return false;
 }
 }
@@ -2049,6 +2092,7 @@ bool NativeUfs::startRoot (IOService *provider)
   IOLog ("FAIRLADY XNU V40 SMMU REUSE existing-bank\n");
   IOLog ("FAIRLADY XNU V41 SMMU RETARGET fallback\n");
   IOLog ("FAIRLADY XNU V42 HIBERNATE_DIAG PANIC_AUTO_RESET\n");
+  IOLog ("FAIRLADY XNU V44 HIB_UPMCRS_SEMANTICS\n");
 #if defined(NATIVE_VERIFIED_BLOCK) && NATIVE_VERIFIED_BLOCK
   IOLog ("FAIRLADY XNU V38 NATIVEUFS_ROOT_VERIFIEDROOT policy_count=%llu\n",
          static_cast<unsigned long long> (verified_root_policy_count));
