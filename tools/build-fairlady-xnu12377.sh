@@ -96,6 +96,7 @@ if [ ! -d "$SRC/.git" ]; then
   git -C "$SRC" apply --whitespace=nowarn "$REPO/xnu12377/patches/0014-fairlady-v46-nativeufs-media.patch"
   git -C "$SRC" apply --whitespace=nowarn "$REPO/xnu12377/patches/0015-fairlady-v48-cryptex-graft.patch"
   git -C "$SRC" apply --whitespace=nowarn "$REPO/xnu12377/patches/0016-fairlady-v50-dyld-cryptex-diag.patch"
+  git -C "$SRC" apply --whitespace=nowarn "$REPO/xnu12377/patches/0017-fairlady-v51-dyld-cache-env.patch"
 fi
 
 # v43: refresh the freestanding early-screen/mailbox overlay every run.  They are
@@ -189,6 +190,23 @@ if ! grep -q 'FAIRLADY XNU V50 DYLD' "$SRC/bsd/kern/bsd_init.c" ||
    ! grep -q 'S6.26 %s' "$SRC/bsd/kern/bsd_init.c" ||
    ! grep -q '/System/Cryptexes/OS/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64e' "$SRC/bsd/kern/bsd_init.c"; then
   echo "BLOCKED: v50 dyld/cryptex path diagnostics missing from bsd_init.c" >&2
+  exit 1
+fi
+# v51 patch 0017: inject DYLD_SHARED_CACHE_DIR into the launchd exec env and
+# probe open/getpath/header-read of the grafted SystemOS dyld shared cache.
+if ! grep -q 'fairlady_v51_check_cache_io' "$SRC/bsd/kern/bsd_init.c"; then
+  if grep -q 'FAIRLADY XNU V51 DYLD_CACHE_ENV' "$SRC/bsd/kern/bsd_init.c"; then
+    echo "BLOCKED: partial v51 patch 0017 state in $SRC" >&2
+    exit 1
+  fi
+  git -C "$SRC" apply --whitespace=nowarn "$REPO/xnu12377/patches/0017-fairlady-v51-dyld-cache-env.patch"
+fi
+if ! grep -q 'FAIRLADY XNU V51 DYLD_CACHE_ENV' "$SRC/bsd/kern/bsd_init.c" ||
+   ! grep -q 'fairlady_v51_check_cache_io();' "$SRC/bsd/kern/bsd_init.c" ||
+   ! grep -q 'S6.26 VCACHE_HDR_OK' "$SRC/bsd/kern/bsd_init.c" ||
+   ! grep -q 'DYLD_SHARED_CACHE_DIR=/private/preboot/Cryptexes/OS/System/Library/Caches/com.apple.dyld' "$SRC/bsd/kern/kern_exec.c" ||
+   ! grep -q 'init_exec_args.envp = envp;' "$SRC/bsd/kern/kern_exec.c"; then
+  echo "BLOCKED: v51 dyld cache env injection/probes missing" >&2
   exit 1
 fi
 if ! grep -q 'FAIRLADY XNU V43 LIVE_OBSERVER MAILBOX' "$SRC/osfmk/console/fairlady_early_screen.c" ||

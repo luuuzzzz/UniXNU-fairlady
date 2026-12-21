@@ -493,6 +493,21 @@ jobs:
                          'FAIRLADY_LIVE_VERSION 2U', 'FAIRLADY_LIVE_REASON_LEN 1024U'):
               if marker not in build_script:
                   raise SystemExit(f'BLOCKED: build script must apply/check v50 dyld/cryptex artifacts: {marker}')
+          patch17 = repo / 'xnu12377/patches/0017-fairlady-v51-dyld-cache-env.patch'
+          if not patch17.is_file():
+              raise SystemExit('BLOCKED: v51 dyld cache env patch 0017 missing')
+          p17 = patch17.read_text(encoding='utf-8')
+          for marker in ('FAIRLADY XNU V51 DYLD_CACHE_ENV', 'fairlady_v51_check_cache_io',
+                         'S6.26 VCACHE_DOPEN_%d', 'S6.26 VCACHE_GETP_OK',
+                         'S6.26 VCACHE_FOPEN_OK', 'S6.26 VCACHE_HDR_OK',
+                         'DYLD_SHARED_CACHE_DIR=/private/preboot/Cryptexes/OS/System/Library/Caches/com.apple.dyld',
+                         'init_exec_args.envp = envp;'):
+              if marker not in p17:
+                  raise SystemExit(f'BLOCKED: v51 patch 0017 missing {marker}')
+          for marker in ('0017-fairlady-v51-dyld-cache-env.patch', 'FAIRLADY XNU V51 DYLD_CACHE_ENV',
+                         'fairlady_v51_check_cache_io', 'init_exec_args.envp = envp;'):
+              if marker not in build_script:
+                  raise SystemExit(f'BLOCKED: build script must apply/check v51 dyld cache env artifacts: {marker}')
           if not (repo / 'tools/test-fairlady-smmu-planner.cpp').is_file():
               raise SystemExit('BLOCKED: v40/v41 SMMU planner test source missing')
           patch13 = (repo / 'xnu12377/patches/0013-fairlady-v43-live-observer.patch')
@@ -822,6 +837,10 @@ jobs:
                          b'FAIRLADY XNU V46 NATIVEUFS_BDEVSW',
                          b'FAIRLADY XNU V47 ROOTAUTH',
                          b'FAIRLADY XNU V48 CRYPTEX',
+                         b'FAIRLADY XNU V51 DYLD_CACHE_ENV',
+                         b'DYLD_SHARED_CACHE_DIR=/private/preboot/Cryptexes/OS/System/Library/Caches/com.apple.dyld',
+                         b'S6.26 VCACHE_DOPEN_%d', b'S6.26 VCACHE_GETP_OK',
+                         b'S6.26 VCACHE_FOPEN_OK', b'S6.26 VCACHE_HDR_OK',
                          b'UCCS_TMO', b'UIC_RC', b'UHXS_TMO', b'UPMCRS',
                          b'hib %s %x>%x i=%x a=%x', b'hostStepDetail',
                          b'AUTO RESET 30S PSCI', b'PSCI RESET RETURNED'):
@@ -913,6 +932,14 @@ jobs:
                          '/private/preboot/Cryptexes/OS/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64e',
                          '"/System/Cryptexes/OS/usr/lib/libSystem.B.dylib"'):
               assert marker in built_init, f'v50 dyld/cryptex diagnostics did not land in built bsd_init: {marker}'
+          for marker in ('FAIRLADY XNU V51 DYLD_CACHE_ENV', 'fairlady_v51_check_cache_io',
+                         'fairlady_v51_check_cache_io();', 'S6.26 VCACHE_DOPEN_%d',
+                         'S6.26 VCACHE_GETP_OK', 'S6.26 VCACHE_FOPEN_OK', 'S6.26 VCACHE_HDR_OK'):
+              assert marker in built_init, f'v51 dyld cache I/O probe did not land in built bsd_init: {marker}'
+          built_exec = Path('out/fairlady/xnu12377/src/bsd/kern/kern_exec.c').read_text(encoding='utf-8')
+          for marker in ('DYLD_SHARED_CACHE_DIR=/private/preboot/Cryptexes/OS/System/Library/Caches/com.apple.dyld',
+                         'init_exec_args.envp = envp;', 'init_exec_args.argp = argv;'):
+              assert marker in built_exec, f'v51 dyld cache env injection did not land in built kern_exec: {marker}'
           built_panic = Path('out/fairlady/xnu12377/src/bsd/dev/fairlady/fairlady_panic.c').read_text(encoding='utf-8')
           for marker in ('FAIRLADY_PANIC_REASON_MAX 1024U', 'char buf[FAIRLADY_PANIC_REASON_MAX]'):
               assert marker in built_panic, f'v50 panic buffer did not land in built fairlady_panic.c: {marker}'

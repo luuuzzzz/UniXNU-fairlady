@@ -1,0 +1,165 @@
+diff --git a/bsd/kern/bsd_init.c b/bsd/kern/bsd_init.c
+index 1275c9f..fdbbc0d 100644
+--- a/bsd/kern/bsd_init.c
++++ b/bsd/kern/bsd_init.c
+@@ -155,6 +155,7 @@
+ #include <sys/sysctl.h>
+ #include <sys/ioccom.h>
+ #endif
++#include <libkern/libkern.h>
+ #include <vm/vm_kern.h>                 /* for kmem_suballoc() */
+ #include <sys/proc_uuid_policy.h>       /* proc_uuid_policy_init() */
+ #include <netinet/flow_divert.h>        /* flow_divert_init() */
+@@ -643,6 +644,64 @@ fairlady_v50_check_cryptex_paths(void)
+ 	    "/System/Cryptexes/OS/usr/lib/libSystem.B.dylib");
+ }
+ 
++/*
++ * Fairlady v51: the v50 panic proved dyld cannot fall back to the OS root's
++ * default cache directory.  Verify that the grafted SystemOS cache directory
++ * can be opened, that F_GETPATH-style vn_getpath resolves it, and that the
++ * cache header is readable before launchd is executed with
++ * DYLD_SHARED_CACHE_DIR pointing at this directory.
++ */
++static void
++fairlady_v51_check_cache_io(void)
++{
++	static const char *const cache_dir =
++	    "/private/preboot/Cryptexes/OS/System/Library/Caches/com.apple.dyld";
++	static const char *const cache_file =
++	    "/private/preboot/Cryptexes/OS/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64e";
++	vnode_t dp = NULLVP, vp = NULLVP;
++	vfs_context_t ctx = vfs_context_kernel();
++	char label[64], pathbuf[256];
++	uint32_t magic[4] = {0};
++	int len, resid = 0, error;
++
++	printf("FAIRLADY XNU V51 DYLD_CACHE_ENV: dir open/getpath + cache header read\n");
++	error = vnode_open(cache_dir, FREAD, 0, 0, &dp, ctx);
++	if (error != 0) {
++		snprintf(label, sizeof(label), "S6.26 VCACHE_DOPEN_%d", error);
++	} else {
++		len = sizeof(pathbuf);
++		error = vn_getpath(dp, pathbuf, &len);
++		if (error == 0) {
++			snprintf(label, sizeof(label), "S6.26 VCACHE_GETP_OK");
++		} else {
++			snprintf(label, sizeof(label), "S6.26 VCACHE_GETP_%d", error);
++		}
++		vnode_close(dp, FREAD, ctx);
++	}
++	fairlady_early_screen_stage_alias(634, label);
++
++	error = vnode_open(cache_file, FREAD, 0, 0, &vp, ctx);
++	if (error != 0) {
++		snprintf(label, sizeof(label), "S6.26 VCACHE_FOPEN_%d", error);
++		fairlady_early_screen_stage_alias(635, label);
++		return;
++	}
++	fairlady_early_screen_stage_alias(635, "S6.26 VCACHE_FOPEN_OK");
++	error = vn_rdwr(UIO_READ, vp, (caddr_t)magic, sizeof(magic), 0,
++	    UIO_SYSSPACE, 0, vfs_context_ucred(ctx), &resid, vfs_context_proc(ctx));
++	if (error != 0) {
++		snprintf(label, sizeof(label), "S6.26 VCACHE_READ_%d", error);
++	} else if (resid != 0) {
++		snprintf(label, sizeof(label), "S6.26 VCACHE_SHORT_%d", resid);
++	} else if (memcmp(magic, "dyld_v1  arm64e", sizeof(magic)) != 0) {
++		snprintf(label, sizeof(label), "S6.26 VCACHE_MAGIC_%08X", magic[0]);
++	} else {
++		snprintf(label, sizeof(label), "S6.26 VCACHE_HDR_OK");
++	}
++	fairlady_early_screen_stage_alias(636, label);
++	vnode_close(vp, FREAD, ctx);
++}
++
+ void
+ bsd_init(void)
+ {
+@@ -1222,6 +1281,7 @@ fairlady_early_screen_stage_alias(581, "S5.81 BSD_AUTOCONF_DONE");
+ 		fairlady_early_screen_stage_alias(613, "S6.13 DEVFS_MOUNTED");
+ 		fairlady_v48_cryptex_prepare();
+ 		fairlady_v50_check_cryptex_paths();
++		fairlady_v51_check_cache_io();
+ 		fairlady_early_screen_stage_alias(614, "S6.14 PRE_INPUT_INIT");
+ 		annibale_input_init();           /* /dev/annibale-touch */
+ 		fairlady_early_screen_stage_alias(615, "S6.15 INPUT_INIT_DONE");
+diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
+index 96f1f5e..f2e0a20 100644
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -8170,7 +8170,10 @@ load_init_program_at_path(proc_t p, user_addr_t scratch_addr, const char* path)
+ 	int retval[2];
+ 	int error;
+ 	struct execve_args init_exec_args;
+-	user_addr_t argv0 = USER_ADDR_NULL, argv1 = USER_ADDR_NULL;
++	user_addr_t argv0 = USER_ADDR_NULL, argv1 = USER_ADDR_NULL, argv = USER_ADDR_NULL;
++	const char *dyld_cache_env = "DYLD_SHARED_CACHE_DIR=/private/preboot/Cryptexes/OS/System/Library/Caches/com.apple.dyld";
++	user_addr_t env0 = USER_ADDR_NULL, envp = USER_ADDR_NULL;
++	size_t env_length = strlen(dyld_cache_env) + 1;
+ 
+ 	/*
+ 	 * Validate inputs and pre-conditions
+@@ -8208,6 +8211,7 @@ load_init_program_at_path(proc_t p, user_addr_t scratch_addr, const char* path)
+ 		scratch_addr = USER_ADDR_ALIGN(scratch_addr + init_args_length, sizeof(user_addr_t));
+ 	}
+ 
++	argv = scratch_addr;
+ 	if (proc_is64bit(p)) {
+ 		user64_addr_t argv64bit[3] = {};
+ 
+@@ -8219,6 +8223,7 @@ load_init_program_at_path(proc_t p, user_addr_t scratch_addr, const char* path)
+ 		if (error) {
+ 			return error;
+ 		}
++		scratch_addr = USER_ADDR_ALIGN(scratch_addr + sizeof(argv64bit), sizeof(user_addr_t));
+ 	} else {
+ 		user32_addr_t argv32bit[3] = {};
+ 
+@@ -8230,14 +8235,45 @@ load_init_program_at_path(proc_t p, user_addr_t scratch_addr, const char* path)
+ 		if (error) {
+ 			return error;
+ 		}
++		scratch_addr = USER_ADDR_ALIGN(scratch_addr + sizeof(argv32bit), sizeof(user_addr_t));
++	}
++
++	/*
++	 * Fairlady v51: dyld 26's CacheFinder reads DYLD_SHARED_CACHE_DIR before
++	 * ignition and opens that directory; the default OS-root cache directory
++	 * does not exist, while the SystemOS cryptex is grafted here.
++	 */
++	scratch_addr = USER_ADDR_ALIGN(scratch_addr, sizeof(user_addr_t));
++	env0 = scratch_addr;
++	error = copyout(dyld_cache_env, env0, env_length);
++	if (error) {
++		return error;
++	}
++	scratch_addr = USER_ADDR_ALIGN(scratch_addr + env_length, sizeof(user_addr_t));
++	envp = scratch_addr;
++	if (proc_is64bit(p)) {
++		user64_addr_t env64bit[2] = {};
++
++		env64bit[0] = env0;
++		env64bit[1] = USER_ADDR_NULL;
++		error = copyout(env64bit, envp, sizeof(env64bit));
++	} else {
++		user32_addr_t env32bit[2] = {};
++
++		env32bit[0] = (user32_addr_t)env0;
++		env32bit[1] = USER_ADDR_NULL;
++		error = copyout(env32bit, envp, sizeof(env32bit));
++	}
++	if (error) {
++		return error;
+ 	}
+ 
+ 	/*
+ 	 * Set up argument block for fake call to execve.
+ 	 */
+ 	init_exec_args.fname = argv0;
+-	init_exec_args.argp = scratch_addr;
+-	init_exec_args.envp = USER_ADDR_NULL;
++	init_exec_args.argp = argv;
++	init_exec_args.envp = envp;
+ 
+ 	/*
+ 	 * So that init task is set with uid,gid 0 token
