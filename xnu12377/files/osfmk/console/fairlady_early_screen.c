@@ -120,6 +120,7 @@ static f_u64 g_draw_base;      /* active framebuffer VA/PA for the current phase
 static f_u64 g_fb_alias;       /* kernel high-VA alias of the FB mapped in arm_vm_init */
 static f_u32 g_vm_phase;       /* 1: drawing through g_fb_alias, needs dc cvac */
 static const char *g_stage_labels[STAGE_RING];
+static char g_stage_label_copies[STAGE_RING][48];
 static f_u32 g_stage_colors[STAGE_RING];
 static f_u32 g_trace_count;
 static f_u32 g_trace_colors[40];
@@ -137,6 +138,7 @@ static f_u32 g_fb_use;
 static f_u32 g_sub_count;
 static f_u32 g_last_stage;
 static const char *g_last_label;
+static char g_last_label_copy[48];
 static f_u32 g_banner_events;
 static f_u32 g_logo_mode;       /* v29: logo handoff; compact footer only */
 static f_u32 g_banner_slot_kind[3]; /* v28: 0 empty, 1 entry report, 2 confirmed panic */
@@ -236,6 +238,29 @@ fairlady_live_copy_str(volatile char *dst, f_u32 cap, const char *src)
 }
 
 static void
+fairlady_keep_label_copy(char *dst, f_u32 cap, const char *src)
+{
+	f_u32 i = 0U;
+	if (cap == 0U) {
+		return;
+	}
+	if (src != (const char *)0) {
+		while ((i + 1U < cap) && (src[i] != '\0')) {
+			dst[i] = src[i];
+			i++;
+		}
+	}
+	dst[i] = '\0';
+}
+
+static void
+fairlady_keep_last_label(const char *label)
+{
+	fairlady_keep_label_copy(g_last_label_copy, (f_u32)sizeof(g_last_label_copy), label);
+	g_last_label = g_last_label_copy;
+}
+
+static void
 fairlady_live_copy_reason(volatile char *dst, f_u32 cap, const char *src)
 {
 	f_u32 i = 0U;
@@ -295,6 +320,21 @@ fairlady_live_commit(void)
 	__asm__ volatile("dsb sy" ::: "memory");
 	__asm__ volatile("isb" ::: "memory");
 #endif
+}
+
+/* v55: keep one short diagnostic string in the unused mailbox substage_label
+ * slot (the UEFI live report prints it as label=).  Callers use it for Data
+ * store / strategy failure telemetry that must survive the 48-entry stage ring
+ * being filled by later dyld probes. */
+void
+fairlady_live_set_substage_label(const char *label)
+{
+	volatile FAIRLADY_LIVE_MAILBOX *m = fairlady_live_ptr();
+	if (m == (volatile FAIRLADY_LIVE_MAILBOX *)0) {
+		return;
+	}
+	fairlady_live_copy_str(m->substage_label, (f_u32)sizeof(m->substage_label), label);
+	fairlady_live_commit();
 }
 
 static void
@@ -446,6 +486,7 @@ fairlady_live_write_stage(f_u32 stage, const char *label)
 		return;
 	}
 	now = fairlady_live_now();
+	fairlady_keep_last_label(label);
 	m->heartbeat = m->heartbeat + 1U;
 	m->stage = stage;
 	m->stage_count = m->stage_count + 1U;
@@ -991,13 +1032,15 @@ static void screen_stage(f_u32 stage, const char *label, f_u32 color)
 		g_logo_mode = 1U;
 	}
 	g_last_stage = stage;
-	g_last_label = label;
+	fairlady_keep_last_label(label);
 	if (g_trace_count < 40U) {
 		g_trace_colors[g_trace_count++] = color;
 	}
 	/* Rolling 12-row stage window: always shows the most recent 12 calls. */
 	slot = g_stage_lines % STAGE_RING;
-	g_stage_labels[slot] = label;
+	fairlady_keep_label_copy(g_stage_label_copies[slot],
+	    (f_u32)sizeof(g_stage_label_copies[slot]), label);
+	g_stage_labels[slot] = g_stage_label_copies[slot];
 	g_stage_colors[slot] = color;
 	g_stage_lines++;
 	count = (g_stage_lines < STAGE_RING) ? g_stage_lines : STAGE_RING;

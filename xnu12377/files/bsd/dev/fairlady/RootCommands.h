@@ -290,6 +290,7 @@ static bool hostStoreOpen (uint64_t first, uint64_t blocks)
 }
 
 // WRITE(10) of `blocks` 4096-byte blocks from src to lba on LUN 0; the range must lie inside one open window.
+static IOReturn hostSyncCache (void);
 static IOReturn hostWrite4k (uint8_t lun, uint64_t lba, uint32_t blocks, const void *src, bool fua = false)
 {
   if (!gHost.ready || !src || !blocks || blocks > kDataMax / 4096 || lun != 0 || !hostInWindow (lba, blocks)) {
@@ -302,7 +303,19 @@ static IOReturn hostWrite4k (uint8_t lun, uint64_t lba, uint32_t blocks, const v
                       0, uint8_t (blocks >> 8), uint8_t (blocks), 0 };
   uint32_t scsi = 0;
   IOReturn status = hostScsiDir (0, cdb, 10, 1, blocks * 4096U, 2000000, &scsi);
+  bool retried = false;
+  // fairlady v55: some UFS devices reject WRITE(10) with FUA (check condition / illegal request).
+  // Retry once without FUA while the link is healthy, then flush via SYNCHRONIZE CACHE so the
+  // durability contract of the store window is preserved.
+  if (status != kIOReturnSuccess && fua && gHost.ready && !gHost.poisoned) {
+    cdb[1] = 0;
+    status = hostScsiDir (0, cdb, 10, 1, blocks * 4096U, 2000000, &scsi);
+    retried = true;
+  }
   IOLockUnlock (gHost.lock);
+  if (retried && status == kIOReturnSuccess) {
+    status = hostSyncCache ();
+  }
   return status;
 }
 

@@ -325,7 +325,7 @@ echo "+ staged v31 patched annibale_audio.c/annibale_adsp.c/annibale_audio_reach
 # ship bsd/dev/fairlady), generate the policy/anchor assembly from the verified public
 # inputs, and inject the XNU_NATIVE_UFS/NATIVE_VERIFIED_BLOCK compile macros.
 mkdir -p "$SRC/bsd/dev/fairlady"
-for v38_file in fairlady_panic.c NativeUfs.cpp SmmuTakeover.h verified_root.h verified_root.c verified_root_xnu_crypto.c VerifiedBlockPolicy.h NativeUfsMedia.cpp NativeRamBlock.cpp SparseDisk.h SeedDisk.h PersistOverlay.h DirectDisk.h; do
+for v38_file in fairlady_panic.c NativeUfs.cpp SmmuTakeover.h verified_root.h verified_root.c verified_root_xnu_crypto.c VerifiedBlockPolicy.h NativeUfsMedia.cpp NativeRamBlock.cpp SparseDisk.h SeedDisk.h PersistOverlay.h DirectDisk.h RootCommands.h; do
   cp "$REPO/xnu12377/files/bsd/dev/fairlady/$v38_file" "$SRC/bsd/dev/fairlady/$v38_file"
 done
 if ! grep -q 'FAIRLADY_PANIC_REASON_MAX 1024U' "$SRC/bsd/dev/fairlady/fairlady_panic.c"; then
@@ -354,6 +354,21 @@ if ! grep -q 'FAIRLADY XNU V54 NATIVERAMBLOCK_READY' "$SRC/bsd/dev/fairlady/Nati
    ! grep -q 'readWriteRaw' "$SRC/bsd/dev/fairlady/NativeRamBlock.cpp" ||
    ! grep -q 'FAIRLADY XNU V54 NATIVERAMBLOCK_MEDIA' "$SRC/bsd/dev/fairlady/NativeRamBlock.cpp"; then
   echo "BLOCKED: v54 NativeRamBlock publish/readWriteRaw overlay missing" >&2
+  exit 1
+fi
+# v55: persistent Data-store failure telemetry (live mailbox substage_label),
+# persistent label copies, safe strategy IOLog, and FUA fallback + flush.
+if ! grep -q 'FAIRLADY XNU V55 DATA_STORE' "$SRC/bsd/dev/fairlady/NativeRamBlock.cpp" ||
+   ! grep -q 'S6.27 DST st%u h%u g%u/%u' "$SRC/bsd/dev/fairlady/NativeRamBlock.cpp" ||
+   ! grep -q 'S6.27 RWB %c b%llx' "$SRC/bsd/dev/fairlady/NativeRamBlock.cpp" ||
+   grep -q 'block %s failed' "$SRC/bsd/dev/fairlady/NativeRamBlock.cpp" ||
+   ! grep -q 'FAIRLADY XNU V55 STORE_FAIL' "$SRC/bsd/dev/fairlady/NativeUfs.cpp" ||
+   ! grep -q 'fairlady_live_set_substage_label' "$SRC/osfmk/console/fairlady_early_screen.c" ||
+   ! grep -q 'g_stage_label_copies' "$SRC/osfmk/console/fairlady_early_screen.c" ||
+   ! grep -q 'fairlady_live_set_substage_label(telemetry)' "$SRC/bsd/dev/fairlady/NativeRamBlock.cpp" ||
+   ! grep -q 'bool retried = false;' "$SRC/bsd/dev/fairlady/RootCommands.h" ||
+   ! grep -q 'retried && status == kIOReturnSuccess' "$SRC/bsd/dev/fairlady/RootCommands.h"; then
+  echo "BLOCKED: v55 store telemetry/label/FUA fallback overlay missing" >&2
   exit 1
 fi
 # v54: register NativeRamBlock.cpp in bsd/conf/files and add its IOResources

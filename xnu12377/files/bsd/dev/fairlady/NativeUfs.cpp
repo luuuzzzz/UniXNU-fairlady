@@ -1278,6 +1278,41 @@ static unsigned storeMode (void)
 
 extern "C" unsigned native_ufs_store_mode (void) { return storeMode (); }
 
+// v55: first Data-store I/O failure, exposed for live mailbox telemetry. The
+// earlier v54 kernel crashed in NativeRamBlock's malformed IOLog before any
+// store result was visible, so record op/result and the UFS diagnostic fields.
+extern "C" {
+volatile uint32_t native_ufs_store_fail_op = 0;
+volatile uint32_t native_ufs_store_fail_result = 0;
+volatile uint32_t native_ufs_store_fail_ocs = 0;
+volatile uint32_t native_ufs_store_fail_scsi = 0;
+volatile uint32_t native_ufs_store_fail_sense = 0;
+volatile uint32_t native_ufs_store_fail_protocol = 0;
+}
+extern "C" void fairlady_live_set_substage_label (const char *label);
+
+static void
+recordStoreFailure (char op, IOReturn result, uint64_t rel)
+{
+  if (native_ufs_store_fail_op == 0) {
+    native_ufs_store_fail_op = static_cast<uint32_t> (op);
+    native_ufs_store_fail_result = static_cast<uint32_t> (result);
+    native_ufs_store_fail_ocs = gRootDiagnostic.ocs;
+    native_ufs_store_fail_scsi = gRootDiagnostic.scsi;
+    native_ufs_store_fail_sense = gRootDiagnostic.sense;
+    native_ufs_store_fail_protocol = gRootDiagnostic.protocol;
+  }
+  char label[48];
+  snprintf (label, sizeof (label), "S6.27 STF %c r%x o%x s%x sn%x p%x",
+      op, static_cast<unsigned> (result), gRootDiagnostic.ocs, gRootDiagnostic.scsi,
+      gRootDiagnostic.sense, gRootDiagnostic.protocol);
+  fairlady_live_set_substage_label (label);
+  IOLog ("FAIRLADY XNU V55 STORE_FAIL op=%c rel=%llu result=0x%x ocs=0x%x scsi=0x%x sense=0x%x proto=%u rsp=0x%x\n",
+      op, static_cast<unsigned long long> (rel), static_cast<unsigned> (result),
+      gRootDiagnostic.ocs, gRootDiagnostic.scsi, gRootDiagnostic.sense,
+      gRootDiagnostic.protocol, gRootDiagnostic.response);
+}
+
 // Returns 1 and the first absolute 4096-byte LBA of the window, 0 on refusal (reason in *why, may be null).
 extern "C" int native_ufs_store_open (uint64_t blocks, uint64_t *firstLba, const char **why)
 {
@@ -1314,7 +1349,8 @@ extern "C" int native_ufs_store_read (uint64_t rel, uint32_t blocks, void *dst)
   if (!gStoreRegionBlocks || !dst || !blocks || rel >= gStoreRegionBlocks || blocks > gStoreRegionBlocks - rel) return 0;
   while (blocks) {
     uint32_t chunk = blocks > kDataMax / 4096 ? static_cast<uint32_t> (kDataMax / 4096) : blocks;
-    if (hostRead4k (0, gStoreRegionFirst + rel, chunk, dst) != kIOReturnSuccess) return 0;
+    IOReturn status = hostRead4k (0, gStoreRegionFirst + rel, chunk, dst);
+    if (status != kIOReturnSuccess) { recordStoreFailure ('R', status, rel); return 0; }
     dst = static_cast<uint8_t *> (dst) + chunk * 4096ULL;
     rel += chunk;
     blocks -= chunk;
@@ -1325,11 +1361,12 @@ extern "C" int native_ufs_store_read (uint64_t rel, uint32_t blocks, void *dst)
 extern "C" int native_ufs_store_write (uint64_t rel, uint32_t blocks, const void *src)
 {
   if (storeMode () != 2 || !gStoreRegionBlocks || !src || !blocks || rel >= gStoreRegionBlocks ||
-      blocks > gStoreRegionBlocks - rel) return 0;
+      blocks > gStoreRegionBlocks - rel) { recordStoreFailure ('W', kIOReturnBadArgument, rel); return 0; }
   while (blocks) {
     uint32_t chunk = blocks > kDataMax / 4096 ? static_cast<uint32_t> (kDataMax / 4096) : blocks;
     // Forced unit access: the block is on the medium when the command completes, so the overlay needs no cache flush.
-    if (hostWrite4k (0, gStoreRegionFirst + rel, chunk, src, true) != kIOReturnSuccess) return 0;
+    IOReturn status = hostWrite4k (0, gStoreRegionFirst + rel, chunk, src, true);
+    if (status != kIOReturnSuccess) { recordStoreFailure ('W', status, rel); return 0; }
     src = static_cast<const uint8_t *> (src) + chunk * 4096ULL;
     rel += chunk;
     blocks -= chunk;
@@ -1339,7 +1376,10 @@ extern "C" int native_ufs_store_write (uint64_t rel, uint32_t blocks, const void
 
 extern "C" int native_ufs_store_sync (void)
 {
-  return storeMode () == 2 && gStoreRegionBlocks && hostSyncCache () == kIOReturnSuccess;
+  if (storeMode () != 2 || !gStoreRegionBlocks) { recordStoreFailure ('S', kIOReturnNotReady, 0); return 0; }
+  IOReturn status = hostSyncCache ();
+  if (status != kIOReturnSuccess) { recordStoreFailure ('S', status, 0); return 0; }
+  return 1;
 }
 
 // ---- Diagnostic log window (sheng-log=1) --------------------------------------------------------------------------

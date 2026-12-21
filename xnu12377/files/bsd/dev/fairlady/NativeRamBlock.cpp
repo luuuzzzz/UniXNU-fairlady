@@ -45,6 +45,13 @@ int native_ufs_store_read(uint64_t, uint32_t, void *);
 int native_ufs_store_write(uint64_t, uint32_t, const void *);
 int native_ufs_store_sync(void);
 unsigned native_ufs_store_gpt_check(void);
+void fairlady_live_set_substage_label(const char *label);
+extern volatile uint32_t native_ufs_store_fail_op;
+extern volatile uint32_t native_ufs_store_fail_result;
+extern volatile uint32_t native_ufs_store_fail_ocs;
+extern volatile uint32_t native_ufs_store_fail_scsi;
+extern volatile uint32_t native_ufs_store_fail_sense;
+extern volatile uint32_t native_ufs_store_fail_protocol;
 // Diagnostics. state: 0 off, 1 blank (read-only probe), 2 resumed, 3 fresh, 4 refused/failed, 5 degraded after an I/O error,
 // 6 resumed read-only (probe). header: persist::checkHeader result.
 volatile uint32_t native_data_persist_state = 0, native_data_persist_header = 9, native_data_persist_gpt = 0xff, native_data_persist_gpt_after = 0xff;
@@ -89,8 +96,11 @@ public:
     IOLockLock(gate);
     if (storeAttached) { IOLockUnlock(gate); return; }
     storeAttached = true;
+    char telemetry[48] = {};
     unsigned mode = &native_ufs_store_mode ? native_ufs_store_mode() : 0;
-    if (mode && (sparse.pages || isBig) && &native_ufs_store_open && &native_ufs_store_read && &native_ufs_store_write &&
+    if (!mode) {
+      snprintf(telemetry, sizeof(telemetry), "S6.27 DST mode0");
+    } else if ((sparse.pages || isBig) && &native_ufs_store_open && &native_ufs_store_read && &native_ufs_store_write &&
         &native_ufs_store_sync && &native_ufs_store_gpt_check) {
       uint64_t pages = (isBig ? big.bytes : sparse.bytes) / 4096, first = 0;
       const char *why = "";
@@ -98,7 +108,8 @@ public:
       native_data_persist_gpt = native_ufs_store_gpt_check();
       if (!native_ufs_store_open(persist::windowBlocks(pages), &first, &why)) {
         native_data_persist_state = 4;
-        IOLog("NativeRamBlock: persistent store refused: %s\n", why);
+        snprintf(telemetry, sizeof(telemetry), "S6.27 DST st4 open %.16s", why ? why : "?");
+        IOLog("NativeRamBlock: persistent store refused: %s\n", why ? why : "?");
       } else {
         native_data_persist_first_lba = first;
         uint64_t bb = persist::bitmapBlocks(pages);
@@ -148,13 +159,30 @@ public:
         }
         native_data_persist_present = overlay.present;
         native_data_persist_gpt_after = native_ufs_store_gpt_check();
+        int used = snprintf(telemetry, sizeof(telemetry), "S6.27 DST st%u h%u g%u/%u",
+            native_data_persist_state, native_data_persist_header,
+            native_data_persist_gpt, native_data_persist_gpt_after);
+        if (native_ufs_store_fail_op && used > 0 && (size_t)used < sizeof(telemetry)) {
+          snprintf(telemetry + used, sizeof(telemetry) - (size_t)used, " %c%x:%x:%x",
+              (char)native_ufs_store_fail_op, native_ufs_store_fail_result,
+              native_ufs_store_fail_ocs, native_ufs_store_fail_scsi);
+        }
       }
+    } else {
+      snprintf(telemetry, sizeof(telemetry), "S6.27 DST st0 cond");
     }
-    IOLog("FAIRLADY XNU V54 DATA_STORE state=%u header=%u gpt=%u after=%u pages=%llu present=%llu\n",
+    IOLog("FAIRLADY XNU V55 DATA_STORE state=%u header=%u gpt=%u after=%u mode=%u direct=%d pages=%llu present=%llu first=%llu fail=%u/%c/0x%x/0x%x/0x%x/0x%x/%u\n",
           native_data_persist_state, native_data_persist_header, native_data_persist_gpt,
-          native_data_persist_gpt_after, (unsigned long long)native_data_persist_pages,
-          (unsigned long long)native_data_persist_present);
+          native_data_persist_gpt_after, mode, direct ? 1 : 0,
+          (unsigned long long)native_data_persist_pages,
+          (unsigned long long)native_data_persist_present,
+          (unsigned long long)native_data_persist_first_lba,
+          native_ufs_store_fail_op, (char)native_ufs_store_fail_op,
+          native_ufs_store_fail_result, native_ufs_store_fail_ocs,
+          native_ufs_store_fail_scsi, native_ufs_store_fail_sense,
+          native_ufs_store_fail_protocol);
     IOLockUnlock(gate);
+    fairlady_live_set_substage_label(telemetry);
   }
 
   bool available() const { return online && (memory || sparse.pages || isBig) && capacity; }
@@ -331,9 +359,16 @@ static void fairladyRamBlockStrategy(buf_t bp)
   IOReturn result = device->readWriteRaw(block, length / 512,
       reinterpret_cast<void *>(buf_dataptr(bp)), write);
   if (result != kIOReturnSuccess) {
-    IOLog("NativeRamBlock: %s block %s failed block=%llu bytes=%u result=0x%x\n",
+    IOLog("NativeRamBlock: %s block=%llu bytes=%u result=0x%x\n",
           write ? "write" : "read", static_cast<unsigned long long>(block), length,
           static_cast<unsigned>(result));
+    if (!native_ufs_store_fail_op) {
+      char label[48];
+      snprintf(label, sizeof(label), "S6.27 RWB %c b%llx n%u r%x",
+          write ? 'W' : 'R', static_cast<unsigned long long>(block), length,
+          static_cast<unsigned>(result));
+      fairlady_live_set_substage_label(label);
+    }
     buf_seterror(bp, fairladyRamBlockErrno(result));
     buf_setresid(bp, length);
   } else {
