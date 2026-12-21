@@ -1,0 +1,56 @@
+{
+  "payload_image": "/home/user/build/unixnu-fairlady/v52/Mu-fairlady-payload-v52.img",
+  "payload_bytes": 188743680,
+  "payload_sha256": "8b582340e611c538e12c26a850bb1236c6935886e6ddf3603abd276914eaba93",
+  "size_mib": 180,
+  "content_bytes": 140008852,
+  "capacity": {
+    "fastboot_max_download_bytes": 268435456,
+    "within_fastboot_limit": true,
+    "board_toml_size_mib": 180,
+    "within_board_size_mib": true,
+    "absolute_max_bytes": 188743680,
+    "within_180mib_limit": true
+  },
+  "kernel_macho": {
+    "bytes": 138701368,
+    "sha256": "fb0feae4533e1d51269bb8bef9dc35c73fb58592630327aebb0c1954aacf3ee8"
+  },
+  "kernel_macho_adt": {
+    "bytes": 11604,
+    "sha256": "ec8ab318a91d63ae8f37d24c20fd71d4a40d1260ec7bf026dc372074445c3649"
+  },
+  "adt_memory_map": {
+    "RAMDisk": false,
+    "placeholder_bytes": 16,
+    "PackedRAMDisk": true,
+    "TrustCache": true,
+    "TrustCache_placeholder_bytes": 16
+  },
+  "unixnu_toml_sha256": "833ae9bfc1b6ebeeb670390aaff6853cb603b97052652ea297939ab85ff84e73",
+  "kernel_args": "-v serial=0 debug=0x14e cpus=1 kt_fixed_zones=240 sheng-data-persist=2 -no_slto_panic native-ufs-root=1 native-ufs-diagnostics=1",
+  "hardware_tested": false,
+  "ramdisk": {
+    "source": "/home/user/build/unixnu-fairlady/v37/data-seed/owner-data-44gib.dbr",
+    "bytes": 1085568,
+    "sha256": "de31befd12830db2f712dd5a7b6ffefb4f52795bd7588ce90c16dfe04bc1f6ed",
+    "format": "packed-dbrdisk1",
+    "dense": false,
+    "packed": true,
+    "logical_bytes": 47244640256,
+    "logical_gib": 44.0,
+    "encoded_bytes": 1085568,
+    "page_aligned": false,
+    "installed_path": "EFI/UniXNU/Payloads/owner-data-44gib.dbr",
+    "initrd": "Payloads/owner-data-44gib.dbr"
+  },
+  "trust_cache": {
+    "source": "/home/user/build/unixnu-fairlady/v33/fairlady-trustcache.bundle",
+    "bytes": 89080,
+    "sha256": "ff0ed48a9c18276919faa745dff17f01e4874f083f460a06fdc0aec47492ee1c",
+    "format": "trustcache-v2-bundle",
+    "modules": 3,
+    "entries": 3708,
+    "installed_path": "EFI/UniXNU/Payloads/kernel.macho.trustcache"
+  }
+}

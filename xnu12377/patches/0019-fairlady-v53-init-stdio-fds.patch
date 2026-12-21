@@ -1,0 +1,85 @@
+diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
+index 97101b5..29afeb0 100644
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -7948,6 +7948,64 @@ create_unix_stack(vm_map_t map, load_result_t* load_result,
+  *		word width of the kernel. Once the self-exec completes, the
+  *		initproc might be different.
+  */
++/*
++ * Fairlady v53: dyld 26's CacheFinder opens DYLD_SHARED_CACHE_DIR before it
++ * calls _ignite().  _ignite() reserves fds 0/1/2 for pid 1 and closes them
++ * on return, so if the cache-dir open lands on fd 0 it is closed before
++ * SharedCacheRuntime uses it (openat(0, ...) => EBADF).  Reserve /dev/null
++ * on any missing stdin/stdout/stderr descriptors before exec, matching the
++ * setuid-exec standard-fd reservation below, so cacheDirFD is >= 3 and
++ * survives _ignite().
++ */
++static int
++fairlady_v53_reserve_init_stdio(proc_t p)
++{
++	vfs_context_t ctx = vfs_context_current();
++	int reserved = 0;
++	int i;
++
++	for (i = 0; i < 3; i++) {
++		struct fileproc *fp = NULL;
++		struct nameidata *ndp = NULL;
++		struct fileglob *fg = NULL;
++		int indx = -1;
++		int flag;
++
++		proc_fdlock(p);
++		if (fp_get_noref_locked(p, i) != NULL) {
++			proc_fdunlock(p);
++			continue;
++		}
++		proc_fdunlock(p);
++
++		flag = (i == 0) ? FREAD : FWRITE;
++		if (falloc_exec(p, ctx, &fp, &indx) != 0) {
++			break;
++		}
++		ndp = kalloc_type(struct nameidata, Z_WAITOK | Z_ZERO | Z_NOFAIL);
++		NDINIT(ndp, LOOKUP, OP_OPEN, FOLLOW, UIO_SYSSPACE,
++		    CAST_USER_ADDR_T("/dev/null"), ctx);
++		if (vn_open(ndp, flag, 0) != 0) {
++			fp_free(p, indx, fp);
++			kfree_type(struct nameidata, ndp);
++			break;
++		}
++		fg = fp->fp_glob;
++		fg->fg_flag = flag;
++		fg->fg_ops = &vnops;
++		fp_set_data(fp, ndp->ni_vp);
++		vnode_put(ndp->ni_vp);
++
++		proc_fdlock(p);
++		procfdtbl_releasefd(p, indx, NULL);
++		fp_drop(p, indx, fp, 1);
++		proc_fdunlock(p);
++		kfree_type(struct nameidata, ndp);
++		reserved++;
++	}
++	return reserved;
++}
++
+ static int
+ load_init_program_at_path(proc_t p, user_addr_t scratch_addr, const char* path)
+ {
+@@ -7968,6 +8026,15 @@ load_init_program_at_path(proc_t p, user_addr_t scratch_addr, const char* path)
+ 
+ 	printf("FAIRLADY XNU V52 DYLD_OPEN_TRACE: env/open/pread/sigs probes\n");
+ 
++	{
++		char label[48];
++		int reserved = fairlady_v53_reserve_init_stdio(p);
++
++		snprintf(label, sizeof(label), "S6.27 INIT_STDIO_%d", reserved);
++		fairlady_early_screen_stage_alias(648, label);
++		printf("FAIRLADY XNU V53 INIT_STDIO_RESERVE: pid1 /dev/null fds reserved=%d\n", reserved);
++	}
++
+ 	/*
+ 	 * Copy out program name.
+ 	 */

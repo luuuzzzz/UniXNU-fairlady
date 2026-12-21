@@ -228,6 +228,22 @@ if ! grep -q 'S6.27 ENV_X_OK' "$SRC/bsd/kern/kern_exec.c" ||
   echo "BLOCKED: v52 dyld open/pread/signature trace probes missing" >&2
   exit 1
 fi
+# v53 patch 0019: reserve /dev/null on initproc fds 0/1/2 before exec so the
+# DYLD_SHARED_CACHE_DIR fd (>=3) survives dyld _ignite()'s pid1 close(0..2).
+if ! grep -q 'fairlady_v53_reserve_init_stdio' "$SRC/bsd/kern/kern_exec.c"; then
+  if grep -q 'FAIRLADY XNU V53 INIT_STDIO_RESERVE' "$SRC/bsd/kern/kern_exec.c"; then
+    echo "BLOCKED: partial v53 patch 0019 state in $SRC" >&2
+    exit 1
+  fi
+  git -C "$SRC" apply --whitespace=nowarn "$REPO/xnu12377/patches/0019-fairlady-v53-init-stdio-fds.patch"
+fi
+if ! grep -q 'fairlady_v53_reserve_init_stdio' "$SRC/bsd/kern/kern_exec.c" ||
+   ! grep -q 'fairlady_v53_reserve_init_stdio(p);' "$SRC/bsd/kern/kern_exec.c" ||
+   ! grep -q 'FAIRLADY XNU V53 INIT_STDIO_RESERVE' "$SRC/bsd/kern/kern_exec.c" ||
+   ! grep -q 'S6.27 INIT_STDIO_%d' "$SRC/bsd/kern/kern_exec.c"; then
+  echo "BLOCKED: v53 init stdio fd reservation missing" >&2
+  exit 1
+fi
 if ! grep -q 'FAIRLADY XNU V43 LIVE_OBSERVER MAILBOX' "$SRC/osfmk/console/fairlady_early_screen.c" ||
    ! grep -q 'fairlady_live_write_panic' "$SRC/osfmk/console/fairlady_early_screen.c" ||
    ! grep -q 'FAIRLADY_LIVE_MAGIC' "$SRC/osfmk/console/fairlady_live.h"; then

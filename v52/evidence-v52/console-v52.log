@@ -1,0 +1,118 @@
+[01:36:17.080] === v52 real-device run: resident CPU0 loader + XNU live mailbox, one RAM-only fastboot; no flash/erase ===
+[01:36:17.245] firmware: C:\Users\Administrator\Doubao\chats\2026-12-22\new-chat\v52\Mu-fairlady-v52.img | 3313664 bytes | sha256 2de26c5dc4718cd7d1984b54c5b9244dde1f989ec7a087b533b67e10f80f13d0
+[01:36:17.246] payload : C:\Users\Administrator\Doubao\chats\2026-12-22\new-chat\v52\Mu-fairlady-payload-v52.img | 188743680 bytes | sha256 8b582340e611c538e12c26a850bb1236c6935886e6ddf3603abd276914eaba93
+[01:36:17.395] adb -P 5037 devices: [List of devices attached]
+[01:36:17.414] fastboot devices: [3B164G01TZH00000	 fastboot]
+[01:36:17.439] fastboot devices (wait bootloader): [3B164G01TZH00000	 fastboot]
+[01:36:17.440] bootloader device seen after 0.0s
+[01:36:17.720] fastboot boot Mu-fairlady-v52.img => exit=0
+Sending 'boot.img' (3236 KB)                       OKAY [  0.081s]
+Booting                                            OKAY [  0.179s]
+Finished. Total time: 0.261s
+[01:36:18.334] fastboot devices (wait fairlady-uefi): [????????????	 fastboot]
+[01:36:18.671] fastboot devices (wait fairlady-uefi): []
+[01:36:44.905] fastboot devices (wait fairlady-uefi): [fairlady-uefi	 fastboot]
+[01:36:44.906] fairlady-uefi seen after 27.2s
+[01:36:50.980] fastboot stage v52 payload => exit=0
+Sending 'C:\Users\Administrator\Doubao\chats\2026-12-22\new-chat\v52\Mu-fairlady-payload-v52.img' (184320 KB) OKAY [  5.316s]
+Finished. Total time: 5.366s
+[01:36:51.051] fastboot oem ramdisk => exit=0
+OKAY [  0.035s]
+Finished. Total time: 0.035s
+[01:36:53.105] poll[2.01s] devices: [fairlady-uefi	 fastboot]
+[01:36:53.167] oem live-log #1 => exit=0
+OKAY [  0.010s]
+Finished. Total time: 0.010s
+[01:36:53.230] get_staged live-log 001_2p0s => exit=0
+Uploading 'C:\Users\Administrator\Doubao\chats\2026-12-22\new-chat\v52\v52_live_log_001_2p0s.txt' OKAY [  0.024s]
+Finished. Total time: 0.024s
+[01:36:53.233] LIVE-LOG SAVED #1 at 2.01s: 1728 bytes sha256 208a42e2da0d679de02bc8dcbfb1364e0aee4915691fd93fe35d2b94ec536b2b changed=True
+[01:36:54.034] oem screenshot at 2.01s => exit=0
+OKAY [  0.759s]
+Finished. Total time: 0.759s
+[01:36:54.312] get_staged screenshot 001_2p0s => exit=0
+Uploading 'C:\Users\Administrator\Doubao\chats\2026-12-22\new-chat\v52\v52_screen_001_2p0s.bmp' OKAY [  0.242s]
+Finished. Total time: 0.243s
+[01:36:54.321] SCREENSHOT SAVED 001_2p0s: 9630774 bytes sha256 a35afba29a0cdda53a180cc140f0afe7272d8782bf5975cd97e6c9b39cd9584c
+[01:36:54.684] oem live-log #2 => exit=0
+OKAY [  0.010s]
+Finished. Total time: 0.010s
+[01:36:54.747] get_staged live-log 002_3p5s => exit=0
+Uploading 'C:\Users\Administrator\Doubao\chats\2026-12-22\new-chat\v52\v52_live_log_002_3p5s.txt' OKAY [  0.024s]
+Finished. Total time: 0.024s
+[01:36:54.749] LIVE-LOG SAVED #2 at 3.55s: 4742 bytes sha256 b5841bd6f24db02719b4a889a0910f1361fda1afd06323f557db7f7518bb3a7d changed=True
+[01:36:54.749] PANIC OBSERVED IN LIVE-LOG at 3.55s
+[01:36:55.553] oem screenshot at 3.55s => exit=0
+OKAY [  0.768s]
+Finished. Total time: 0.768s
+[01:36:55.839] get_staged screenshot 002_3p5s => exit=0
+Uploading 'C:\Users\Administrator\Doubao\chats\2026-12-22\new-chat\v52\v52_screen_002_3p5s.bmp' OKAY [  0.243s]
+Finished. Total time: 0.243s
+[01:36:55.848] SCREENSHOT SAVED 002_3p5s: 9630774 bytes sha256 c3f33266c40688e3a1b142a249e1b4f91111f05d829886826aea7f2f805435c5
+[01:36:56.196] oem live-log #3 => exit=0
+OKAY [  0.010s]
+Finished. Total time: 0.010s
+[01:36:56.256] get_staged live-log 003_5p1s => exit=0
+Uploading 'C:\Users\Administrator\Doubao\chats\2026-12-22\new-chat\v52\v52_live_log_003_5p1s.txt' OKAY [  0.024s]
+Finished. Total time: 0.024s
+[01:36:56.257] LIVE-LOG SAVED #3 at 5.06s: 4742 bytes sha256 12a60305d6e56aa0f1bd9f84f97dd1e5a4c25a47347d447e301e3bd0ee73dcd8 changed=True
+[01:36:56.610] oem live-log #4 => exit=0
+OKAY [  0.010s]
+Finished. Total time: 0.010s
+[01:36:56.671] get_staged live-log 004_5p5s => exit=0
+Uploading 'C:\Users\Administrator\Doubao\chats\2026-12-22\new-chat\v52\v52_live_log_004_5p5s.txt' OKAY [  0.024s]
+Finished. Total time: 0.024s
+[01:36:56.673] LIVE-LOG SAVED #4 at 5.47s: 4742 bytes sha256 91eba2b483e4abe00bf60dc77cd58085be974174a8efcc0f9f3b68cb2fab4595 changed=True
+[01:36:57.013] oem live-log #5 => exit=0
+OKAY [  0.010s]
+Finished. Total time: 0.010s
+[01:36:57.074] get_staged live-log 005_5p9s => exit=0
+Uploading 'C:\Users\Administrator\Doubao\chats\2026-12-22\new-chat\v52\v52_live_log_005_5p9s.txt' OKAY [  0.024s]
+Finished. Total time: 0.024s
+[01:36:57.075] LIVE-LOG SAVED #5 at 5.88s: 4742 bytes sha256 acb7d3f8cac22907a466fd672060b51ad675e8a29cae13cd9d35215a17dde3bf changed=True
+[01:36:57.422] oem live-log #6 => exit=0
+OKAY [  0.010s]
+Finished. Total time: 0.010s
+[01:36:57.482] get_staged live-log 006_6p3s => exit=0
+Uploading 'C:\Users\Administrator\Doubao\chats\2026-12-22\new-chat\v52\v52_live_log_006_6p3s.txt' OKAY [  0.024s]
+Finished. Total time: 0.024s
+[01:36:57.483] LIVE-LOG SAVED #6 at 6.28s: 4742 bytes sha256 2521b0ffd6b52bc534da16c454d7383d27784aa1cc9a4b81b3d4ec03cebaa470 changed=True
+[01:36:57.822] oem live-log #7 => exit=0
+OKAY [  0.010s]
+Finished. Total time: 0.010s
+[01:36:57.884] get_staged live-log 007_6p7s => exit=0
+Uploading 'C:\Users\Administrator\Doubao\chats\2026-12-22\new-chat\v52\v52_live_log_007_6p7s.txt' OKAY [  0.024s]
+Finished. Total time: 0.024s
+[01:36:57.886] LIVE-LOG SAVED #7 at 6.69s: 4742 bytes sha256 2a3f60d3ff8623588b7b40dd313ee9124476c9da8b42644aa8385c27cd5b7c63 changed=True
+[01:36:57.887] panic live-log captured; leaving observe loop to send oem reboot
+[01:36:57.919] sending oem reboot through resident loader at 6.87s
+[01:36:57.966] oem reboot (resident) => exit=0
+OKAY [  0.010s]
+Finished. Total time: 0.010s
+[01:36:58.012] post-reboot[6.92s] fastboot=[] adb=[List of devices attached]
+[01:36:58.557] post-reboot[7.46s] fastboot=[] adb=[List of devices attached]
+[01:36:59.112] post-reboot[8.02s] fastboot=[] adb=[List of devices attached]
+[01:36:59.663] post-reboot[8.56s] fastboot=[] adb=[List of devices attached]
+[01:37:00.207] post-reboot[9.11s] fastboot=[] adb=[List of devices attached]
+[01:37:00.774] post-reboot[9.67s] fastboot=[] adb=[List of devices attached]
+[01:37:01.332] post-reboot[10.23s] fastboot=[] adb=[List of devices attached]
+[01:37:01.885] post-reboot[10.79s] fastboot=[] adb=[List of devices attached]
+[01:37:02.442] post-reboot[11.34s] fastboot=[] adb=[List of devices attached]
+[01:37:02.995] post-reboot[11.90s] fastboot=[] adb=[List of devices attached]
+[01:37:03.549] post-reboot[12.45s] fastboot=[] adb=[List of devices attached]
+[01:37:04.106] post-reboot[13.01s] fastboot=[] adb=[List of devices attached]
+[01:37:04.657] post-reboot[13.56s] fastboot=[] adb=[List of devices attached]
+[01:37:05.207] post-reboot[14.12s] fastboot=[] adb=[List of devices attached]
+[01:37:05.755] post-reboot[14.66s] fastboot=[] adb=[List of devices attached]
+[01:37:06.310] post-reboot[15.21s] fastboot=[] adb=[List of devices attached]
+[01:37:06.872] post-reboot[15.77s] fastboot=[] adb=[List of devices attached]
+[01:37:07.431] post-reboot[16.33s] fastboot=[] adb=[List of devices attached]
+[01:37:07.985] post-reboot[16.89s] fastboot=[] adb=[List of devices attached]
+[01:37:08.527] post-reboot[17.44s] fastboot=[] adb=[List of devices attached]
+[01:37:09.074] post-reboot[17.98s] fastboot=[] adb=[List of devices attached]
+[01:37:09.637] post-reboot[18.53s] fastboot=[] adb=[List of devices attached]
+[01:37:10.186] REMOTE REBOOT OBSERVED at 19.09s after oem ramdisk: adb=[List of devices attached | 3B164G01TZH00000       device product:PLZ110 model:PLZ110 device:OP64DDL1 transport_id:9] fastboot=[]
+[01:37:10.186] rebootSent=True resetSeen=True resetAt=19.089628 captures=9
+[01:37:10.205] final fastboot devices: []
+[01:37:10.226] final adb -P 5037 devices: [List of devices attached | 3B164G01TZH00000       device product:PLZ110 model:PLZ110 device:OP64DDL1 transport_id:9]
+[01:37:10.226] === done (RAM-only; no flash/erase/UFS write) ===

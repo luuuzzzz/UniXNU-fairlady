@@ -525,6 +525,18 @@ jobs:
                          'S6.27 ODIR_ERR_%d', 'S6.27 PREAD_OK_%lld', 'S6.27 SIGS_OK'):
               if marker not in build_script:
                   raise SystemExit(f'BLOCKED: build script must apply/check v52 dyld open trace artifacts: {marker}')
+          patch19 = repo / 'xnu12377/patches/0019-fairlady-v53-init-stdio-fds.patch'
+          if not patch19.is_file():
+              raise SystemExit('BLOCKED: v53 init stdio fd reservation patch 0019 missing')
+          p19 = patch19.read_text(encoding='utf-8')
+          for marker in ('FAIRLADY XNU V53 INIT_STDIO_RESERVE', 'fairlady_v53_reserve_init_stdio',
+                         'S6.27 INIT_STDIO_%d', 'falloc_exec', '/dev/null'):
+              if marker not in p19:
+                  raise SystemExit(f'BLOCKED: v53 patch 0019 missing {marker}')
+          for marker in ('0019-fairlady-v53-init-stdio-fds.patch', 'FAIRLADY XNU V53 INIT_STDIO_RESERVE',
+                         'fairlady_v53_reserve_init_stdio(p);', 'S6.27 INIT_STDIO_%d'):
+              if marker not in build_script:
+                  raise SystemExit(f'BLOCKED: build script must apply/check v53 init stdio artifacts: {marker}')
           if not (repo / 'tools/test-fairlady-smmu-planner.cpp').is_file():
               raise SystemExit('BLOCKED: v40/v41 SMMU planner test source missing')
           patch13 = (repo / 'xnu12377/patches/0013-fairlady-v43-live-observer.patch')
@@ -863,6 +875,7 @@ jobs:
                          b'S6.27 OLIBSYS_ERR_%d', b'S6.27 OPREBOOT_ERR_%d',
                          b'S6.27 PREAD_ERR_%d', b'S6.27 PREAD_OK_%lld',
                          b'S6.27 SIGS_ERR_%d', b'S6.27 SIGS_OK',
+                         b'FAIRLADY XNU V53 INIT_STDIO_RESERVE', b'S6.27 INIT_STDIO_%d',
                          b'UCCS_TMO', b'UIC_RC', b'UHXS_TMO', b'UPMCRS',
                          b'hib %s %x>%x i=%x a=%x', b'hostStepDetail',
                          b'AUTO RESET 30S PSCI', b'PSCI RESET RETURNED'):
@@ -964,6 +977,9 @@ jobs:
               assert marker in built_exec, f'v51 dyld cache env injection did not land in built kern_exec: {marker}'
           for marker in ('FAIRLADY XNU V52 DYLD_OPEN_TRACE', 'S6.27 ENV_X_OK'):
               assert marker in built_exec, f'v52 env extraction probe did not land in built kern_exec: {marker}'
+          for marker in ('fairlady_v53_reserve_init_stdio(p);', 'FAIRLADY XNU V53 INIT_STDIO_RESERVE',
+                         'S6.27 INIT_STDIO_%d', 'fp_get_noref_locked'):
+              assert marker in built_exec, f'v53 init stdio fd reservation did not land in built kern_exec: {marker}'
           built_vfs = Path('out/fairlady/xnu12377/src/bsd/vfs/vfs_syscalls.c').read_text(encoding='utf-8')
           for marker in ('fairlady_v52_open_tag', 'fairlady_v52_log_open',
                          'S6.27 ODIR_ERR_%d', 'S6.27 OCACHE_ERR_%d',

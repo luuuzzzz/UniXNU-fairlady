@@ -1,0 +1,248 @@
+{
+  "version": "v52",
+  "date": "2026-12-22",
+  "time_window_asia_shanghai": [
+    "01:36:17.080",
+    "01:37:10.226"
+  ],
+  "constraints": [
+    "RAM-only fastboot boot/stage/oem ramdisk",
+    "no flash/erase/UFS/GPT/userdata/NVRAM write"
+  ],
+  "firmware": {
+    "file": "Mu-fairlady-v52.img",
+    "bytes": 3313664,
+    "sha256": "2de26c5dc4718cd7d1984b54c5b9244dde1f989ec7a087b533b67e10f80f13d0"
+  },
+  "payload": {
+    "file": "Mu-fairlady-payload-v52.img",
+    "bytes": 188743680,
+    "sha256": "8b582340e611c538e12c26a850bb1236c6935886e6ddf3603abd276914eaba93"
+  },
+  "actions_run": {
+    "workflow": "xnu.yml",
+    "run_id": 50852174114,
+    "head_sha": "3c48be024634993c064b14177cb4e42048c8d812",
+    "conclusion": "success",
+    "url": "https://github.com/luuuzzzz/UniXNU-fairlady/actions/runs/50852174114"
+  },
+  "timeline": {
+    "fastboot_boot_ok": "0.261s",
+    "fairlady_uefi_seen_after_s": 27.2,
+    "fastboot_stage_ok": "5.366s",
+    "oem_ramdisk_ok": "0.035s",
+    "first_live_log": "2.01s (1728 B)",
+    "panic_live_log": "3.55s (4742 B)",
+    "panic_observed": true,
+    "oem_reboot_sent": "6.87s OK",
+    "reboot_observed_adb": "19.09s",
+    "captures": 9,
+    "resetSeen": true
+  },
+  "live_log": {
+    "owner": 2,
+    "heartbeat": 240,
+    "stage": 642,
+    "stage_count": 222,
+    "panic": 1,
+    "fault": 5,
+    "banner": 1,
+    "screen_ready": 1,
+    "fb": "1216x2640",
+    "rowbytes": 4864,
+    "elapsed_s": 2.454,
+    "stage_label": "S6.27 OLIBSYS_ERR_2",
+    "last_label": "garbled/non-UTF8",
+    "panic_reason_full": "initproc failed to start -- exit reason namespace 6 subcode 0x1 description: Library not loaded: /usr/lib/libSystem.B.dylib   Referenced from: <162D1085-1171-34C7-A7AC-F2805371BFAB> /sbin/launchd   Reason: tried: '/usr/lib/libSystem.B.dylib' (no such file, no dyld cache)",
+    "missing_library": "/usr/lib/libSystem.B.dylib",
+    "referenced_from": "<162D1085-1171-34C7-A7AC-F2805371BFAB> /sbin/launchd  ",
+    "reason": "tried: '/usr/lib/libSystem.B.dylib' (no such file, no dyld cache)",
+    "panic_reason_truncated": false,
+    "fault_line": "fault kind=0x00000001 result=0x0000000000000000 esr=0x0000000000000000 elr=0x0000000000000000",
+    "fault_registers": {
+      "kind": "0x00000001",
+      "result": "0x0000000000000000",
+      "esr": "0x0000000056000080",
+      "elr": "0x0000000100E591D4",
+      "far": "0x0000000100CA0000",
+      "spsr": "0x30000000",
+      "source": "v52_screen_002_3p5s.bmp diagnostic overlay"
+    },
+    "last_stage_ring": [
+      [
+        632,
+        "S6.26 PRECACHEDIR DIR"
+      ],
+      [
+        633,
+        "S6.26 LIBSYS LOOKUP_2"
+      ],
+      [
+        634,
+        "S6.26 VCACHE_GETP_OK"
+      ],
+      [
+        635,
+        "S6.26 VCACHE_FOPEN_OK"
+      ],
+      [
+        636,
+        "S6.26 VCACHE_HDR_OK"
+      ],
+      [
+        614,
+        "S6.14 PRE_INPUT_INIT"
+      ],
+      [
+        615,
+        "S6.15 INPUT_INIT_DONE"
+      ],
+      [
+        616,
+        "S6.16 PRE_AUDIO_INIT"
+      ],
+      [
+        617,
+        "S6.17 AUDIO_INIT_DONE"
+      ],
+      [
+        618,
+        "S6.18 POST_MOUNT_INIT_DONE"
+      ],
+      [
+        619,
+        "S6.19 BSD_INIT_DONE"
+      ],
+      [
+        620,
+        "S6.20 PRE_LOAD_INIT_PROGRAM"
+      ],
+      [
+        639,
+        "S6.27 ENV_X_OK"
+      ],
+      [
+        621,
+        "S6.21 LOAD_INIT_RETURNED"
+      ],
+      [
+        640,
+        "S6.27 ODIR_OK_0"
+      ],
+      [
+        641,
+        "S6.27 OCACHE_ERR_9"
+      ],
+      [
+        642,
+        "S6.27 OLIBSYS_ERR_2"
+      ],
+      [
+        642,
+        "PANIC CONFIRMED"
+      ]
+    ],
+    "v52_probes": {
+      "ENV_X_OK": true,
+      "ODIR_OK_0": true,
+      "OCACHE_ERR_9": true,
+      "OLIBSYS_ERR_2": true,
+      "PREAD_probe_fired": false,
+      "SIGS_probe_fired": false
+    },
+    "dyld_shared_cache_dir_injected_into_launchd_env": true,
+    "dyld_cache_dir_open_result": "OK fd=0",
+    "dyld_cache_file_open_result": "ERR EBADF(9)",
+    "dyld_cache_header_read": "not reached",
+    "launchd_initproc_started": true,
+    "launchd_survived": false,
+    "desktop_reached": false
+  },
+  "analysis": {
+    "root_cause_hypothesis": "dyld 26 CacheFinder opens DYLD_SHARED_CACHE_DIR before _ignite(); initproc enters exec with fds 0/1/2 closed so cacheDirFD=0; _ignite() for pid1 reserves/dups stdio to 0/1/2 and closes 0/1/2 before returning (dyld disassembly 0x1c6e0), invalidating cacheDirFD; openat(0, dyld_shared_cache_arm64e) returns EBADF(9).",
+    "evidence": [
+      "S6.27 ENV_X_OK",
+      "S6.27 ODIR_OK_0",
+      "S6.27 OCACHE_ERR_9",
+      "S6.27 OLIBSYS_ERR_2"
+    ],
+    "next_fix": "v53: reserve /dev/null on initproc fds 0/1/2 before exec so env override cacheDirFD>=3 survives _ignite close(0..2)"
+  },
+  "files": [
+    {
+      "file": "console-v52.log",
+      "bytes": 8074,
+      "sha256": "5b782e923e7d12492d8bd64de8796184ef9bbf8c972e3f67a90e14cb18bc68dd"
+    },
+    {
+      "file": "fastboot_v52.log",
+      "bytes": 8052,
+      "sha256": "ebfd8c89ab9a29d76a88a3cabd9a826b6a4786327046bab9d7edc79d61eaadbc"
+    },
+    {
+      "file": "payload-v52.json",
+      "bytes": 2054,
+      "sha256": "db244195e4a42d31b702fbfd231844b76be737b0d5c0c0b9e68299e0d3e27ce0"
+    },
+    {
+      "file": "run-v52.ps1",
+      "bytes": 11720,
+      "sha256": "fa5b9045b9383dd37d222e92a13330679c71603cc243663bcad456230bfecc81"
+    },
+    {
+      "file": "v52_live_log_001_2p0s.txt",
+      "bytes": 1728,
+      "sha256": "208a42e2da0d679de02bc8dcbfb1364e0aee4915691fd93fe35d2b94ec536b2b"
+    },
+    {
+      "file": "v52_live_log_002_3p5s.txt",
+      "bytes": 4742,
+      "sha256": "b5841bd6f24db02719b4a889a0910f1361fda1afd06323f557db7f7518bb3a7d"
+    },
+    {
+      "file": "v52_live_log_003_5p1s.txt",
+      "bytes": 4742,
+      "sha256": "12a60305d6e56aa0f1bd9f84f97dd1e5a4c25a47347d447e301e3bd0ee73dcd8"
+    },
+    {
+      "file": "v52_live_log_004_5p5s.txt",
+      "bytes": 4742,
+      "sha256": "91eba2b483e4abe00bf60dc77cd58085be974174a8efcc0f9f3b68cb2fab4595"
+    },
+    {
+      "file": "v52_live_log_005_5p9s.txt",
+      "bytes": 4742,
+      "sha256": "acb7d3f8cac22907a466fd672060b51ad675e8a29cae13cd9d35215a17dde3bf"
+    },
+    {
+      "file": "v52_live_log_006_6p3s.txt",
+      "bytes": 4742,
+      "sha256": "2521b0ffd6b52bc534da16c454d7383d27784aa1cc9a4b81b3d4ec03cebaa470"
+    },
+    {
+      "file": "v52_live_log_007_6p7s.txt",
+      "bytes": 4742,
+      "sha256": "2a3f60d3ff8623588b7b40dd313ee9124476c9da8b42644aa8385c27cd5b7c63"
+    },
+    {
+      "file": "v52_screen_001_2p0s.bmp",
+      "bytes": 9630774,
+      "sha256": "a35afba29a0cdda53a180cc140f0afe7272d8782bf5975cd97e6c9b39cd9584c"
+    },
+    {
+      "file": "v52_screen_002_3p5s.bmp",
+      "bytes": 9630774,
+      "sha256": "c3f33266c40688e3a1b142a249e1b4f91111f05d829886826aea7f2f805435c5"
+    },
+    {
+      "file": "v52_screen_002_3p5s.jpg",
+      "bytes": 167796,
+      "sha256": "277ab37147ca57fc654a958d44fe42240931bbca2fb2f22b0b2931723456bcb5"
+    },
+    {
+      "file": "verify-v52.log",
+      "bytes": 1393,
+      "sha256": "651cfa8efe99f90a54ab9521cb9470d081bdbec5014927fb98dc1adfe29f412c"
+    }
+  ]
+}

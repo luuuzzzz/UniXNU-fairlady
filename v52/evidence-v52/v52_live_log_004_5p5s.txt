@@ -1,0 +1,74 @@
+FAIRLADY LIVE OBSERVER v1
+owner=2 heartbeat=240 stage=642 stage_count=222 panic=1 fault=5 banner=1
+boot_args=0x00000008C9A0C000 kernel_pa=0x00000008C0004000 live_pa=0x00000008C9B30000
+screen_ready=1 fb=1216x2640 row=4864 elapsed=4.380s
+stage_label=S6.27 OLIBSYS_ERR_2
+last_label= ???????????????`??????? ???????u{???????/?????
+substage=0 sub_count=0 label=
+panic_reason= initproc failed to start -- exit reason namespace 6 subcode 0x1 description: Library not loaded: /usr/lib/libSystem.B.dylib   Referenced from: <162D1085-1171-34C7-A7AC-F2805371BFAB> /sbin/launchd   Reason: tried: '/usr/lib/libSystem.B.dylib' (no such file, no dyld cache)
+fault kind=0x00000001 result=0x0000000000000000 esr=0x0000000000000000 elr=0x0000000000000000
+fault far=0x0000000000000000 spsr=0x0000000000000000 hk=5 vf_ok=5 vf_fail=0 fast_ok=0 recover_ok=0
+---- STAGE RING (last 48 of 224) ----
+#176 t=902440073 (+1.427s) stage=596 S5.96 PRE_INITTODR
+#177 t=902442239 (+1.427s) stage=597 S5.97 INITTODR_DONE
+#178 t=902444399 (+1.427s) stage=598 S5.98 PRE_SETCONF
+#179 t=902446484 (+1.427s) stage=600 S6.00 PRE_IOFINDBSDRoot
+#180 t=902448618 (+1.427s) stage=601 S6.01 IOFINDBSD_ENTER
+#181 t=902603144 (+1.435s) stage=602 S6.02 IOFINDBSD_IOBSD_RES_OK
+#182 t=902608222 (+1.435s) stage=603 S6.03 IOFINDBSD_WAIT_ROOT_MATCH
+#183 t=909169302 (+1.777s) stage=604 S6.04 IOFINDBSD_SERVICE_FOUND
+#184 t=909171876 (+1.777s) stage=605 S6.05 IOFINDBSD_ROOT_SELECTED
+#185 t=909174191 (+1.777s) stage=606 S6.06 IOFINDBSDRoot_DONE
+#186 t=909176339 (+1.778s) stage=599 S5.99 SETCONF_DONE
+#187 t=909178472 (+1.778s) stage=582 S5.82 PRE_VFS_MOUNTROOT
+#188 t=909180585 (+1.778s) stage=607 S6.07 PRE_VFS_MOUNTROOT_S6
+#189 t=909255037 (+1.782s) stage=608 S6.08 VFS_MOUNTROOT_OK
+#190 t=909257218 (+1.782s) stage=584 S5.84 VFS_MOUNTROOT_OK
+#191 t=909259335 (+1.782s) stage=609 S6.09 PRE_SECURE_BSDROOT
+#192 t=909261572 (+1.782s) stage=610 S6.10 POST_MOUNT_SECURED
+#193 t=909263805 (+1.782s) stage=611 S6.11 VFS_ROOT_OK
+#194 t=909266122 (+1.782s) stage=612 S6.12 PRE_DEVFS_MOUNT
+#195 t=909289878 (+1.783s) stage=613 S6.13 DEVFS_MOUNTED
+#196 t=909292077 (+1.784s) stage=622 S6.22 PREBOOT_SYNTH_BEGIN
+#197 t=909303834 (+1.784s) stage=623 S6.23 CRYPTEX_DIRS_OK
+#198 t=909368964 (+1.788s) stage=624 S6.24 OS_GRAFT_OK
+#199 t=909397624 (+1.789s) stage=625 S6.25 APP_GRAFT_OK
+#200 t=909408122 (+1.790s) stage=626 S6.26 DYLD SZ_1333584
+#201 t=909419051 (+1.790s) stage=627 S6.26 OSLINK DIR
+#202 t=909421150 (+1.790s) stage=628 S6.26 PREBOOT DIR
+#203 t=909430289 (+1.791s) stage=629 S6.26 CACHE SZ_622592
+#204 t=909432465 (+1.791s) stage=630 S6.26 PRECACHE SZ_622592
+#205 t=909434724 (+1.791s) stage=631 S6.26 CACHEDIR DIR
+#206 t=909436926 (+1.791s) stage=632 S6.26 PRECACHEDIR DIR
+#207 t=909445974 (+1.792s) stage=633 S6.26 LIBSYS LOOKUP_2
+#208 t=909448384 (+1.792s) stage=634 S6.26 VCACHE_GETP_OK
+#209 t=909450534 (+1.792s) stage=635 S6.26 VCACHE_FOPEN_OK
+#210 t=909462167 (+1.792s) stage=636 S6.26 VCACHE_HDR_OK
+#211 t=909464251 (+1.792s) stage=614 S6.14 PRE_INPUT_INIT
+#212 t=909470872 (+1.793s) stage=615 S6.15 INPUT_INIT_DONE
+#213 t=909473039 (+1.793s) stage=616 S6.16 PRE_AUDIO_INIT
+#214 t=909475312 (+1.793s) stage=617 S6.17 AUDIO_INIT_DONE
+#215 t=909477511 (+1.793s) stage=618 S6.18 POST_MOUNT_INIT_DONE
+#216 t=909486676 (+1.794s) stage=619 S6.19 BSD_INIT_DONE
+#217 t=909493823 (+1.794s) stage=620 S6.20 PRE_LOAD_INIT_PROGRAM
+#218 t=909526937 (+1.796s) stage=639 S6.27 ENV_X_OK
+#219 t=909622909 (+1.801s) stage=621 S6.21 LOAD_INIT_RETURNED
+#220 t=909790604 (+1.809s) stage=640 S6.27 ODIR_OK_0
+#221 t=909816522 (+1.811s) stage=641 S6.27 OCACHE_ERR_9
+#222 t=909836493 (+1.812s) stage=642 S6.27 OLIBSYS_ERR_2
+#223 t=909856399 (+1.813s) stage=642 PANIC CONFIRMED
+---- UEFI CONSOLE LOG (tail 4096) ----
+
+fastboot: controller event signalled
+fastboot: UsbDevice protocol Success after 0 tries
+fastboot: StartEx Success after 0 tries
+fastboot: ready as fairlady-uefi
+fastboot: waiting 180 s for a payload (fastboot stage, then oem ramdisk)
+fastboot: payload volume published (188743680 bytes)
+fastboot: payload volume published after 4710 ms
+fastboot: poll timer re-armed
+fairlady: \EFI\UniXNU\unixnu.toml on volume 2
+fairlady v43: resident prepared entry=0x8C75794A8 args=0x8C9A0C000 window=0x130000000 used=0x9B30000 live=0x8C9B30000 cpu=0x400
+fairlady v43: kernel va=0xFFFFFFF007004000 pa=0x8C0004000 video=0xFC800000 1216x2640 row=4864
+fairlady v43: command line: -v serial=0 debug=0x14e cpus=1 kt_fixed_zones=240 sheng-data-persist=2 -no_slto_panic native-ufs-root=1 native-ufs-diagnostics=1 fairlady-live=8C9B30000
+fairlady v43: PSCI CPU_ON 0x400 entry=0x8C9B31000 info=0x8C9B33000 args=0x8C9A0C000; CPU0 enters resident observer
