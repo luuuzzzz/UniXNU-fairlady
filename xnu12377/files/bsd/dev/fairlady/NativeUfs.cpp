@@ -375,7 +375,8 @@ static void smmuBypassStream (uint16_t stream, OSSharedPtr<IOMemoryMap> &keep, u
   if (!smmu) {
     panic ("NATIVE_UFS smmu: map failed");
   }
-  UfsSmmuPlan plan = planUfsSmmu (stream, dma, bytes, [smmu](unsigned offset) { return read32 (smmu, offset); });
+  UfsSmmuRetargetPlan planned = planFairladySmmu (stream, dma, bytes, [smmu](unsigned offset) { return read32 (smmu, offset); });
+  UfsSmmuPlan plan = planned.target;
   gRootDiagnostic.smmuId1 = read32 (smmu, 0x24);
   gRootDiagnostic.smmuId2 = read32 (smmu, 0x28);
   gRootDiagnostic.smmuSlot = plan.slot;
@@ -383,18 +384,26 @@ static void smmuBypassStream (uint16_t stream, OSSharedPtr<IOMemoryMap> &keep, u
     gRootDiagnostic.stage = "SMMU planning";
     gRootDiagnostic.result = static_cast<uint32_t> (kIOReturnNotReady);
     gRootDiagnostic.smr = plan.smr; gRootDiagnostic.s2cr = plan.s2cr;
+    const char *shortError = plan.error;
     if (!__builtin_strcmp (plan.error, "conflicting UFS stream mapping")) {
-      static char detail[96];
-      snprintf (detail, sizeof (detail), "%s smr=%08x s2cr=%08x", plan.error, plan.smr, plan.s2cr);
-      rootDiagnosticFailure (detail);
-    } else {
-      rootDiagnosticFailure (plan.error);
+      shortError = "CONFLICT";
+    } else if (!__builtin_strcmp (plan.error, "reserved context bank not bypass")) {
+      shortError = "NOT_BYPASS";
+    } else if (!__builtin_strcmp (plan.error, "reserved context bank already used")) {
+      shortError = "BANK_USED";
     }
+    static char detail[96];
+    snprintf (detail, sizeof (detail), "SMMU %s smr=%08x s2cr=%08x", shortError, plan.smr, plan.s2cr);
+    rootDiagnosticFailure (detail);
     panic ("NATIVE_UFS smmu: %s slot=%u smr=%x s2cr=%x", plan.error, plan.slot, plan.smr, plan.s2cr);
+  }
+  if (planned.retarget) {
+    IOLog ("FAIRLADY XNU V41 SMMU RETARGET oldbank=%u oldsmr=%x olds2cr=%x newbank=%u\n",
+           planned.oldBank, planned.oldSmr, planned.oldS2cr, plan.bank);
   }
   unsigned bank = plan.bank, index = plan.slot;
   uintptr_t cb = smmu + (plan.pages + bank) * 4096;
-  const char *failure = configureUfsSmmu (plan, stream,
+  const char *failure = configureFairladySmmu (planned, stream,
     [smmu](unsigned offset) { return read32 (smmu, offset); },
     [smmu](unsigned offset, uint32_t value) {
       write32 (smmu, offset, value);
@@ -2012,6 +2021,7 @@ bool NativeUfs::startRoot (IOService *provider)
   const char *why = "";
   native_ufs_root_step = 1;
   IOLog ("FAIRLADY XNU V40 SMMU REUSE existing-bank\n");
+  IOLog ("FAIRLADY XNU V41 SMMU RETARGET fallback\n");
 #if defined(NATIVE_VERIFIED_BLOCK) && NATIVE_VERIFIED_BLOCK
   IOLog ("FAIRLADY XNU V38 NATIVEUFS_ROOT_VERIFIEDROOT policy_count=%llu\n",
          static_cast<unsigned long long> (verified_root_policy_count));

@@ -11,6 +11,7 @@ int main()
   std::array<uint32_t,0xd0000/4> r{};
   auto reset=[&] {r.fill(0); r[0x20/4]=0x40000080; r[0x24/4]=0x60000046; r[0x28/4]=0x5111;};
   auto plan=[&] {return planUfsSmmu(0x60,0x8cb5e9000ULL,0x22000,[&](unsigned at){return r.at(at/4);});};
+  auto retryPlan=[&] {return planFairladySmmu(0x60,0x8cb5e9000ULL,0x22000,[&](unsigned at){return r.at(at/4);});};
   reset(); auto p=plan(); assert(!p.error && !p.reuse && p.slot==127 && p.bank==69);
   r[(0x800+4*110)/4]=0x80000060; r[(0xc00+4*110)/4]=69;
   r[(0x1000+4*69)/4]=0x10000;
@@ -112,6 +113,66 @@ int main()
   p=plan(); assert(p.error && !__builtin_strcmp(p.error,"conflicting UFS stream mapping"));
   reset(); r[0x800/4]=0x80000060; r[0xc00/4]=0x00010001;
   p=plan(); assert(p.error && !__builtin_strcmp(p.error,"conflicting UFS stream mapping"));
+  // v41: a unique exact UFS stream on a real/non-bypass or shared firmware bank
+  // is retargeted to a fresh bypass context; the old context registers stay untouched.
+  reset(); r[0x800/4]=0x80000060; r[0xc00/4]=1; r[(0x1000+4*1)/4]=0x10001;
+  p=plan(); assert(p.error && !__builtin_strcmp(p.error,"reserved context bank not bypass"));
+  auto rp=retryPlan();
+  assert(!rp.target.error && rp.retarget && !rp.target.reuse && rp.target.bank==69 && rp.target.slot==0);
+  assert(rp.oldBank==1 && rp.oldSmr==0x80000060 && rp.oldS2cr==1);
+  {
+    writes.clear();
+    auto rd=[&](unsigned at){return r.at(at/4);};
+    auto wr=[&](unsigned at,uint32_t value){writes.emplace_back(at,value); r.at(at/4)=value;};
+    assert(!configureFairladySmmu(rp,0x60,rd,wr));
+    assert(r[0x800/4]==0x80000060 && r[0xc00/4]==69);
+    assert(r[(0x1000+4*1)/4]==0x10001 && r[(0x1800+4*1)/4]==0 && r[(128+1)*4096/4]==0);
+    assert(r[(0x1000+4*69)/4]==0x10000 && r[(0x1800+4*69)/4]==1 && r[(128+69)*4096/4]==0);
+  }
+  // Shared old bank: other stream stays on it; only our exact slot is retargeted.
+  reset(); r[0x800/4]=0x80000060; r[0xc00/4]=1; r[0x804/4]=0x80000061; r[0xc04/4]=1;
+  p=plan(); assert(p.error && !__builtin_strcmp(p.error,"reserved context bank already used"));
+  rp=retryPlan(); assert(!rp.target.error && rp.retarget && rp.target.bank==69 && rp.target.slot==0);
+  {
+    auto rd=[&](unsigned at){return r.at(at/4);};
+    auto wr=[&](unsigned at,uint32_t value){r.at(at/4)=value;};
+    assert(!configureFairladySmmu(rp,0x60,rd,wr));
+    assert(r[0x804/4]==0x80000061 && r[0xc04/4]==1);
+    assert(r[0x800/4]==0x80000060 && r[0xc00/4]==69);
+  }
+  // Old mapping sits on the top bank: the retarget allocation must skip it.
+  reset(); r[0x800/4]=0x80000060; r[0xc00/4]=69; r[(0x1000+4*69)/4]=0x10001;
+  rp=retryPlan(); assert(!rp.target.error && rp.retarget && rp.target.bank==68 && rp.oldBank==69);
+  // Old mapping on bank 0 is valid input for retargeting; new allocations still exclude bank 0.
+  reset(); r[0x800/4]=0x80000060; r[0xc00/4]=0; r[(0x1000+4*0)/4]=0x10001;
+  rp=retryPlan(); assert(!rp.target.error && rp.retarget && rp.target.bank==69 && rp.oldBank==0);
+  // Top eight banks all belong to other streams: retarget scans below them (bank 61).
+  reset(); r[0x800/4]=0x80000060; r[0xc00/4]=1; r[(0x1000+4*1)/4]=0x10001;
+  for(unsigned k=0;k<8;++k){r[(0x804+4*k)/4]=0x80000100+k;r[(0xc04+4*k)/4]=69-k;}
+  rp=retryPlan(); assert(!rp.target.error && rp.retarget && rp.target.bank==61 && rp.target.slot==0);
+  // Clean exclusive bypass mapping still takes the no-write reuse path.
+  reset(); r[0x800/4]=0x80000060; r[0xc00/4]=1; r[(0x1000+4*1)/4]=0x10000;
+  rp=retryPlan(); assert(!rp.target.error && !rp.retarget && rp.target.reuse && rp.target.bank==1);
+  // Ambiguous/masked/non-translate mappings are never guessed or retargeted.
+  reset(); r[0x800/4]=0x80010060; r[0xc00/4]=1;
+  rp=retryPlan(); assert(rp.target.error && !rp.retarget && !__builtin_strcmp(rp.target.error,"conflicting UFS stream mapping"));
+  reset(); r[0x800/4]=0x80000060; r[0xc00/4]=1; r[0x804/4]=0x80000060; r[0xc04/4]=1;
+  rp=retryPlan(); assert(rp.target.error && !rp.retarget);
+  reset(); r[0x800/4]=0x80000060; r[0xc00/4]=0x00010001;
+  rp=retryPlan(); assert(rp.target.error && !rp.retarget);
+  // No existing match and all top-eight candidates held: never invent a retarget.
+  reset(); for(unsigned k=0;k<8;++k){r[(0x804+4*k)/4]=0x80000100+k;r[(0xc04+4*k)/4]=69-k;}
+  rp=retryPlan(); assert(rp.target.error && !rp.retarget);
+  // Planning is read-only; a slot change after planning aborts before any write.
+  reset(); r[0x800/4]=0x80000060; r[0xc00/4]=1; r[(0x1000+4*1)/4]=0x10001;
+  rp=retryPlan(); assert(rp.retarget); r[0xc00/4]=2; writes.clear();
+  {
+    auto rd=[&](unsigned at){return r.at(at/4);};
+    auto wr=[&](unsigned at,uint32_t value){writes.emplace_back(at,value); r.at(at/4)=value;};
+    const char *why=configureFairladySmmu(rp,0x60,rd,wr);
+    assert(why && !__builtin_strcmp(why,"UFS stream changed since planning") && writes.empty());
+  }
+  puts("PASS: v41 retarget preserves old context, skips occupied banks and refuses ambiguous mappings");
   puts("PASS: v40 lower-bank/bank0 reuse, exclusivity, precise refusal, CBA2R repair");
   puts("PASS: SMMU geometry/conflicts, VA64 high-DMA regression, full-range width limits, ordered configuration, reuse/repair and blocked-write refusal");
 }

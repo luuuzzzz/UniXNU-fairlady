@@ -100,7 +100,7 @@ static UfsSmmuPlan planUfsSmmuBank(const UfsSmmuScan &s, Read read, unsigned ban
 // is still held to the same checks (one exact match, exclusive bank, translation
 // and CBAR/CBA2R state validated, nothing written by the planner).
 template <class Read>
-static UfsSmmuPlan planUfsSmmu(uint16_t stream, uint64_t dma, uint64_t bytes, Read read)
+static UfsSmmuPlan planUfsSmmuAttempts(uint16_t stream, uint64_t dma, uint64_t bytes, Read read, unsigned maxAttempts)
 {
   UfsSmmuScan s = scanUfsSmmu(stream, dma, bytes, read);
   UfsSmmuPlan p;
@@ -131,7 +131,9 @@ static UfsSmmuPlan planUfsSmmu(uint16_t stream, uint64_t dma, uint64_t bytes, Re
     p.reuse = true;
     return p;
   }
-  enum {kBankAttempts = 8};
+  unsigned limit = maxAttempts;
+  if (limit > s.banks - 1) limit = s.banks - 1;
+  if (!limit) limit = 1;
   UfsSmmuPlan first = planUfsSmmuBank(s, read, 0);
   if (!first.error) return first;
   auto retryable = [](const char *e) {
@@ -139,12 +141,72 @@ static UfsSmmuPlan planUfsSmmu(uint16_t stream, uint64_t dma, uint64_t bytes, Re
            !__builtin_strcmp(e, "reserved context bank not bypass");
   };
   if (!retryable(first.error)) return first;
-  for (unsigned attempt = 1; attempt < kBankAttempts; ++attempt) {
+  for (unsigned attempt = 1; attempt < limit; ++attempt) {
     UfsSmmuPlan next = planUfsSmmuBank(s, read, attempt);
     if (!next.error) return next;
     if (!retryable(next.error)) break;
   }
   return first;
+}
+
+template <class Read>
+static UfsSmmuPlan planUfsSmmu(uint16_t stream, uint64_t dma, uint64_t bytes, Read read)
+{
+  enum {kBankAttempts = 8};
+  return planUfsSmmuAttempts(stream, dma, bytes, read, kBankAttempts);
+}
+
+// v41: if the firmware left our exact stream on a real translating context or a
+// bank shared with another stream, do not touch that context. Hide only our SMR
+// slot and mark the old bank occupied while planning a fresh bypass context;
+// the caller then retargets only our SMR/S2CR to the new bank, preserving all
+// other streams and the old bank's SCTLR/CBAR/CBA2R. A failed plan still keeps
+// the original v40 error (and its smr/s2cr) for diagnostics.
+struct UfsSmmuRetargetPlan {
+  UfsSmmuPlan target;
+  bool retarget = false;
+  uint32_t oldSmr = 0, oldS2cr = 0;
+  unsigned oldBank = 0;
+  uint32_t oldSctlr = 0, oldCbar = 0, oldCba2r = 0;
+};
+
+template <class Read>
+static UfsSmmuRetargetPlan planFairladySmmu(uint16_t stream, uint64_t dma, uint64_t bytes, Read read)
+{
+  UfsSmmuRetargetPlan result;
+  result.target = planUfsSmmu(stream, dma, bytes, read);
+  if (!result.target.error) return result;
+  bool retryable = !__builtin_strcmp(result.target.error, "reserved context bank not bypass") ||
+                   !__builtin_strcmp(result.target.error, "reserved context bank already used");
+  if (!retryable) return result;
+  UfsSmmuScan s = scanUfsSmmu(stream, dma, bytes, read);
+  if (s.error || s.matches != 1 || s.masked || s.matchSlot == 0xffffffffU) return result;
+  uint32_t oldRoute = s.matchS2cr;
+  unsigned oldBank = oldRoute & 255;
+  if (((oldRoute >> 16) & 3) != 0 || oldBank >= s.banks) return result;
+  // Hide the exact SMR slot and make the old bank unusable to the planner. All
+  // other streams stay visible, so shared banks remain unavailable as well.
+  auto planningRead = [&](unsigned at) -> uint32_t {
+    if (at == 0x800 + 4 * s.matchSlot) return 0;
+    if (at == (s.pages + oldBank) * 4096) return read(at) | 1U;
+    return read(at);
+  };
+  // Search every bank except bank 0: the top eight may all belong to firmware
+  // (display/GPU/secure contexts) on this SoC.
+  UfsSmmuPlan target = planUfsSmmuAttempts(stream, dma, bytes, planningRead, s.banks - 1);
+  if (target.error || target.reuse || target.bank == oldBank) return result;
+  target.slot = s.matchSlot;
+  target.smr = s.matchSmr;
+  target.s2cr = oldRoute;
+  result.target = target;
+  result.retarget = true;
+  result.oldSmr = s.matchSmr;
+  result.oldS2cr = oldRoute;
+  result.oldBank = oldBank;
+  result.oldSctlr = read((s.pages + oldBank) * 4096);
+  result.oldCbar = read(0x1000 + 4 * oldBank);
+  result.oldCba2r = read(0x1800 + 4 * oldBank);
+  return result;
 }
 
 // The caller must first quiesce the UFS queue. The planner refuses other
@@ -171,5 +233,27 @@ static const char *configureUfsSmmu(const UfsSmmuPlan &p, uint16_t stream, Read 
   if (read(0x800 + 4 * p.slot) != (0x80000000U | stream) ||
       read(0xc00 + 4 * p.slot) != p.bank)
     return "SMMU stream mapping readback";
+  return nullptr;
+}
+
+template <class Read, class Write>
+static const char *configureFairladySmmu(const UfsSmmuRetargetPlan &p, uint16_t stream, Read read, Write write)
+{
+  if (p.target.error) return p.target.error;
+  if (p.retarget &&
+      (read(0x800 + 4 * p.target.slot) != p.oldSmr ||
+       read(0xc00 + 4 * p.target.slot) != p.oldS2cr))
+    return "UFS stream changed since planning";
+  const char *failure = configureUfsSmmu(p.target, stream, read, write);
+  if (failure) return failure;
+  if (p.retarget) {
+    if (read(0x800 + 4 * p.target.slot) != (0x80000000U | stream) ||
+        read(0xc00 + 4 * p.target.slot) != p.target.bank)
+      return "SMMU stream mapping readback";
+    if (read((p.target.pages + p.oldBank) * 4096) != p.oldSctlr ||
+        read(0x1000 + 4 * p.oldBank) != p.oldCbar ||
+        read(0x1800 + 4 * p.oldBank) != p.oldCba2r)
+      return "preserved SMMU context changed";
+  }
   return nullptr;
 }
