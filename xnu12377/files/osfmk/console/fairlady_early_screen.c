@@ -1176,8 +1176,8 @@ fairlady_early_fault_handled(f_u64 far)
 	flush_fb_rows(y, 44U);
 }
 
-#define FAIRLADY_PANIC_RESET_SECONDS 12ULL
-#define FAIRLADY_PANIC_RESET_TEXT "AUTO RESET 12S PSCI"
+#define FAIRLADY_PANIC_RESET_SECONDS 30ULL
+#define FAIRLADY_PANIC_RESET_TEXT "AUTO RESET 30S PSCI"
 
 /* v42: after a confirmed panic has been painted and flushed to the GOP
  * framebuffer, keep the evidence on screen for a fixed window, then request
