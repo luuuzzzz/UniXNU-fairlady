@@ -1,0 +1,110 @@
+{
+  "version": "v43b",
+  "tested_at_local": "2026-12-21T17:02:52+08:00..2026-12-21T17:05:18+08:00",
+  "host_environment": "Windows LULUZ (client:582478:1817947600081946)",
+  "mode": "RAM-only: fastboot boot -> fastboot stage -> oem ramdisk; no flash/erase/UFS/GPT/userdata/NVRAM write",
+  "device": {
+    "serial": "3B164G01TZH00000",
+    "product": "PLZ110",
+    "model": "PLZ110",
+    "device": "OP64DDL1"
+  },
+  "firmware": {
+    "file": "v43b/Mu-fairlady-v43b.img",
+    "bytes": 3313664,
+    "sha256": "f0f16937b71d4acf62947e755202468645bc6d53ee2573cef74ba7556349d0aa"
+  },
+  "payload": {
+    "file": "v43b/Mu-fairlady-payload-v43b.img",
+    "bytes": 188743680,
+    "sha256": "f3614d298b13b7c63dc8a6b49402d083975833c83d7ddb2ebf6a3cbb0a6d96b7"
+  },
+  "timeline": {
+    "adb_reboot_bootloader": "17:02:53.153",
+    "bootloader_seen_s": 8.6,
+    "fastboot_boot_ok": "17:03:07.663",
+    "fairlady_uefi_seen_s": 27.3,
+    "fastboot_stage_kb": 184320,
+    "fastboot_stage_s": 5.29,
+    "oem_ramdisk_ok": "17:03:41.058",
+    "first_live_log_s": 2.00,
+    "panic_observed_in_live_log_s": 3.56,
+    "last_live_log_s": 6.70,
+    "oem_reboot_sent_s": 6.89,
+    "oem_reboot_ok": true,
+    "script_reset_seen": false,
+    "windows_wpd_pid_2764_last_arrival_local": "2026-12-21T17:04:55+08:00",
+    "windows_wpd_last_arrival_after_oem_reboot_s": 67.06,
+    "android_mtp_reenumerated": true,
+    "adb_reenumerated_after_oem_reboot": false
+  },
+  "loader": {
+    "cpu0_resident": true,
+    "commands_ok": [
+      "oem live-log",
+      "get_staged",
+      "oem screenshot",
+      "oem reboot"
+    ],
+    "live_log_count": 7,
+    "screenshot_count": 2,
+    "command_line": "-v serial=0 debug=0x14e cpus=1 kt_fixed_zones=240 sheng-data-persist=2 -no_slto_panic native-ufs-root=1 native-ufs-diagnostics=1 fairlady-live=8C9B2C000",
+    "first_live_log_bytes": 1728,
+    "last_live_log_bytes": 5534
+  },
+  "xnu": {
+    "cpu4_started": true,
+    "screenshot_panic": "PANIC CONFIRMED; STG=S6.3 S6.03 IOFINDBSD_WAIT_ROOT_MATCHING; REASON UFS ROOT FAILURE: HIB UIC_RC HCS=00000010F IS=00000004 A2=00000001 STAGE=HIBERN; ALIAS=0xFFFFFFE002000000; LIVE OBSERVER WAIT REBOOT",
+    "panic_reason": "UFS ROOT FAILURE: hib UIC_RC hcs=0000010f is=00000004 a2=00000001 stage=hibernate exit result=0",
+    "fault_kind": "0x00000001",
+    "fault_hk": 1,
+    "fault_vf_ok": 1
+  },
+  "live_mailbox": {
+    "active": true,
+    "first_log_owner": 1,
+    "first_log_heartbeat": 5,
+    "first_log_stage": 3,
+    "first_log_stage_count": 3,
+    "first_log_stage_ring": [
+      "S0 LIVE_INIT",
+      "S1 START_ENTRY",
+      "S2 ARM_INIT",
+      "S3 PE_PLATFORM"
+    ],
+    "panic_log_owner": 2,
+    "panic_log_heartbeat": 188,
+    "panic_log_stage": 603,
+    "panic_log_stage_count": 182,
+    "panic_log_panic": 1,
+    "panic_log_fault": 1,
+    "panic_log_banner": 1,
+    "panic_log_stage_label": "S6.03 IOFINDBSD_WAIT_ROOT_MATCHING",
+    "panic_log_stage_ring_last": "stage=603 PANIC CONFIRMED",
+    "mailbox_pa": "0x8C9B2C000",
+    "mailbox_kva_alias": "0xFFFFFFE002000000",
+    "boot_args_pa": "0x8C9A08000",
+    "kernel_pa": "0x8C0004000"
+  },
+  "remote_reboot": {
+    "command": "fastboot -s fairlady-uefi oem reboot",
+    "sent": true,
+    "ok": true,
+    "loader_reset_path": "FbNextReboot -> gRT->ResetSystem(EfiResetCold)",
+    "verified": true,
+    "evidence": "fastboot device disappeared after OKAY; Windows PnP recorded USB\\VID_22D9&PID_2764 last arrival at 2026-12-21 17:04:55; present device is Android MTP/WPD only",
+    "caveat": "Script resetSeen=False because it only watched adb/fastboot; Android returned as WPD/MTP PID_2764 without Android Composite ADB Interface"
+  },
+  "post_reboot": {
+    "windows_pnp": "USB\\VID_22D9&PID_2764\\3B164G01TZH00000 (WPD/MTP only)",
+    "adb_devices": [],
+    "fastboot_devices": [],
+    "usb_debugging_interface_present": false
+  },
+  "constraints": {
+    "no_flash_erase": true,
+    "no_ufs_gpt_userdata_nvram_write": true,
+    "root_mounted": false,
+    "desktop_reached": false
+  }
+}

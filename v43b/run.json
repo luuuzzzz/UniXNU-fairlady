@@ -1,0 +1,16 @@
+{
+  "version": "v43b",
+  "status": "runtime_tested_live_mailbox_active_remote_reboot_verified",
+  "device_runtime_tested": true,
+  "live_mailbox_active": true,
+  "panic_auto_logged": true,
+  "remote_reboot_sent": true,
+  "remote_reboot_ok": true,
+  "remote_reboot_verified": true,
+  "script_reset_seen": false,
+  "post_reboot_android_mtp_enumeration_verified": true,
+  "post_reboot_adb_enumeration": false,
+  "evidence_dir": "v43b/evidence-v43b",
+  "runtime_result": "v43b/evidence-v43b/runtime_result.json",
+  "notes": "Live mailbox active: owner=1 at 2.0s (S0 LIVE_INIT..S3 PE_PLATFORM), owner=2/panic=1 at 3.56s (S6.03 IOFINDBSD_WAIT_ROOT_MATCHING, UFS ROOT FAILURE HIB UIC_RC); screenshot shows LIVE OBSERVER WAIT REBOOT; host sent oem reboot at 6.89s OK. Script resetSeen=false because Android re-enumerated as WPD/MTP PID_2764 at 17:04:55 without ADB interface."
+}

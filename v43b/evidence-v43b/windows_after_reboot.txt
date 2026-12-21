@@ -1,0 +1,14 @@
+=== After v43b oem reboot (checked 2026-12-21T17:06:40.4944009+08:00) ===
+
+Status Class                 FriendlyName          InstanceId
+------ -----                 ------------          ----------
+OK     AndroidUsbDeviceClass Android ADB Interface USB\VID_22D9&PID_2769\3B164G01TZH00000
+
+
+
+KeyName                        Data
+-------                        ----
+DEVPKEY_Device_LastArrivalDate 2026/12/21 17:04:55
+
+
+adb devices: empty; fastboot devices: empty
