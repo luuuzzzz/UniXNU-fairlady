@@ -1,0 +1,12 @@
+
+fastboot: controller event signalled
+fastboot: UsbDevice protocol Success after 0 tries
+fastboot: StartEx Success after 0 tries
+fastboot: ready as fairlady-uefi
+fastboot: waiting 180 s for a payload (fastboot stage, then oem ramdisk)
+fastboot: payload volume published (188743680 bytes)
+fastboot: payload volume published after 4900 ms
+fastboot: poll timer re-armed
+fairlady: \EFI\UniXNU\unixnu.toml on volume 2
+fairlady: loading \EFI\UniXNU\UniXNU.efi (95232 bytes)
+DARWINBOOT: loader v2 installed EL1
