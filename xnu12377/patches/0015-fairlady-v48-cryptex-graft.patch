@@ -1,0 +1,116 @@
+diff --git a/bsd/kern/bsd_init.c b/bsd/kern/bsd_init.c
+index d53e613..fe424c3 100644
+--- a/bsd/kern/bsd_init.c
++++ b/bsd/kern/bsd_init.c
+@@ -152,6 +152,8 @@
+ #include <sys/annibale_sparse.h>
+ #if APFS
+ #include <sys/annibale_apfs_check.h>
++#include <sys/sysctl.h>
++#include <sys/ioccom.h>
+ #endif
+ #include <vm/vm_kern.h>                 /* for kmem_suballoc() */
+ #include <sys/proc_uuid_policy.h>       /* proc_uuid_policy_init() */
+@@ -495,6 +497,94 @@ bsd_rooted_ramdisk(void)
+  */
+ extern void fairlady_early_screen_stage_alias(unsigned int stage, const char *label);
+ 
++/*
++ * Fairlady v48: put the SystemOS/AppOS cryptex volumes where the sealed OS root
++ * expects them (/private/preboot/Cryptexes/{OS,App}, reached through the OS
++ * volume's /System/Cryptexes/OS symlink), so dyld can read the shared cache
++ * from the cryptex and /sbin/launchd can resolve libSystem.B.dylib.
++ *
++ * The OS volume is read-only, but APFS has synthetic directories (kern.apfs_synthetic)
++ * for mount points on sealed volumes, and graft (APFS_IOC_GRAFT) for showing another
++ * container's volume in a directory, the way iOS grafts its cryptexes into Preboot.
++ */
++struct fairlady_v48_graft_req {
++	char spec[128];
++};
++#define FAIRLADY_V48_APFS_IOC_GRAFT _IOW('J', 250, struct fairlady_v48_graft_req)
++
++extern int kernel_sysctlbyname(const char *name, void *oldp, size_t *oldlenp,
++    void *newp, size_t newlen);
++
++static void
++fairlady_v48_stage_err(unsigned int stage, const char *prefix, int error)
++{
++	char label[48];
++
++	snprintf(label, sizeof(label), "%s_%d", prefix, error);
++	fairlady_early_screen_stage_alias(stage, label);
++}
++
++static int
++fairlady_v48_synth_dir(const char *path)
++{
++	return kernel_sysctlbyname("kern.apfs_synthetic", NULL, NULL,
++	    __DECONST(void *, path), strlen(path));
++}
++
++static int
++fairlady_v48_graft_volume(const char *dir, const char *dev)
++{
++	vnode_t vp = NULLVP;
++	struct fairlady_v48_graft_req req;
++	int error = vnode_lookup(dir, 0, &vp, vfs_context_kernel());
++
++	if (error != 0) {
++		return error;
++	}
++	bzero(&req, sizeof(req));
++	strlcpy(req.spec, dev, sizeof(req.spec));
++	error = VNOP_IOCTL(vp, FAIRLADY_V48_APFS_IOC_GRAFT, (caddr_t)&req, 0,
++	    vfs_context_kernel());
++	vnode_put(vp);
++	return error;
++}
++
++static void
++fairlady_v48_cryptex_prepare(void)
++{
++	static const char *const dirs[] = {
++		"/private/preboot/Cryptexes",
++		"/private/preboot/Cryptexes/OS",
++		"/private/preboot/Cryptexes/App",
++	};
++	int error = 0;
++
++	printf("FAIRLADY XNU V48 CRYPTEX: synthetic Preboot dirs + graft /dev/disk4s2,/dev/disk4s3\n");
++	fairlady_early_screen_stage_alias(622, "S6.22 PREBOOT_SYNTH_BEGIN");
++	for (size_t i = 0; i < sizeof(dirs) / sizeof(dirs[0]); i++) {
++		error = fairlady_v48_synth_dir(dirs[i]);
++		if (error != 0) {
++			fairlady_v48_stage_err(629, "S6.22 SYNTH_FAIL", error);
++			break;
++		}
++	}
++	if (error == 0) {
++		fairlady_early_screen_stage_alias(623, "S6.23 CRYPTEX_DIRS_OK");
++		error = fairlady_v48_graft_volume("/private/preboot/Cryptexes/OS", "/dev/disk4s2");
++		if (error != 0) {
++			fairlady_v48_stage_err(630, "S6.23 OS_GRAFT_FAIL", error);
++		} else {
++			fairlady_early_screen_stage_alias(624, "S6.24 OS_GRAFT_OK");
++		}
++	}
++	error = fairlady_v48_graft_volume("/private/preboot/Cryptexes/App", "/dev/disk4s3");
++	if (error != 0) {
++		fairlady_v48_stage_err(631, "S6.24 APP_GRAFT_FAIL", error);
++	} else {
++		fairlady_early_screen_stage_alias(625, "S6.25 APP_GRAFT_OK");
++	}
++}
++
+ void
+ bsd_init(void)
+ {
+@@ -1072,6 +1162,7 @@ fairlady_early_screen_stage_alias(581, "S5.81 BSD_AUTOCONF_DONE");
+ 		fairlady_early_screen_stage_alias(612, "S6.12 PRE_DEVFS_MOUNT");
+ 		devfs_kernel_mount(mounthere);
+ 		fairlady_early_screen_stage_alias(613, "S6.13 DEVFS_MOUNTED");
++		fairlady_v48_cryptex_prepare();
+ 		fairlady_early_screen_stage_alias(614, "S6.14 PRE_INPUT_INIT");
+ 		annibale_input_init();           /* /dev/annibale-touch */
+ 		fairlady_early_screen_stage_alias(615, "S6.15 INPUT_INIT_DONE");

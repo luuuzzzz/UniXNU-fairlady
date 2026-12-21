@@ -448,6 +448,19 @@ jobs:
                          'case FSIOC_KERNEL_ROOTAUTH:'):
               if marker not in build_script:
                   raise SystemExit(f'BLOCKED: build script must stage v47 APFS ROOTAUTH overlay into xnu26/files: {marker}')
+          patch15 = repo / 'xnu12377/patches/0015-fairlady-v48-cryptex-graft.patch'
+          if not patch15.is_file():
+              raise SystemExit('BLOCKED: v48 cryptex graft patch 0015 missing')
+          p15 = patch15.read_text(encoding='utf-8')
+          for marker in ('fairlady_v48_cryptex_prepare', 'FAIRLADY XNU V48 CRYPTEX',
+                         'kern.apfs_synthetic', 'APFS_IOC_GRAFT', '/dev/disk4s2', '/dev/disk4s3',
+                         '/private/preboot/Cryptexes/OS', '/private/preboot/Cryptexes/App'):
+              if marker not in p15:
+                  raise SystemExit(f'BLOCKED: v48 patch 0015 missing {marker}')
+          for marker in ('0015-fairlady-v48-cryptex-graft.patch', 'FAIRLADY XNU V48 CRYPTEX',
+                         'fairlady_v48_cryptex_prepare'):
+              if marker not in build_script:
+                  raise SystemExit(f'BLOCKED: build script must apply/check v48 cryptex graft artifact {marker}')
           if not (repo / 'tools/test-fairlady-smmu-planner.cpp').is_file():
               raise SystemExit('BLOCKED: v40/v41 SMMU planner test source missing')
           patch13 = (repo / 'xnu12377/patches/0013-fairlady-v43-live-observer.patch')
@@ -764,6 +777,7 @@ jobs:
                          b'FAIRLADY XNU V46 NATIVEUFS_MEDIA_BDEVSW',
                          b'FAIRLADY XNU V46 NATIVEUFS_BDEVSW',
                          b'FAIRLADY XNU V47 ROOTAUTH',
+                         b'FAIRLADY XNU V48 CRYPTEX',
                          b'UCCS_TMO', b'UIC_RC', b'UHXS_TMO', b'UPMCRS',
                          b'hib %s %x>%x i=%x a=%x', b'hostStepDetail',
                          b'AUTO RESET 30S PSCI', b'PSCI RESET RETURNED'):
@@ -838,6 +852,12 @@ jobs:
                          'S6.19 BSD_INIT_DONE', 'S6.20 PRE_LOAD_INIT_PROGRAM',
                          'S6.21 LOAD_INIT_RETURNED'):
               assert marker in built_init, f'v31 patch did not land in built bsd_init: {marker}'
+          for marker in ('FAIRLADY XNU V48 CRYPTEX', 'fairlady_v48_cryptex_prepare',
+                         'kern.apfs_synthetic', 'FAIRLADY_V48_APFS_IOC_GRAFT',
+                         '/private/preboot/Cryptexes/OS', '/dev/disk4s2',
+                         'S6.22 PREBOOT_SYNTH_BEGIN', 'S6.23 CRYPTEX_DIRS_OK',
+                         'S6.24 OS_GRAFT_OK', 'S6.25 APP_GRAFT_OK'):
+              assert marker in built_init, f'v48 cryptex graft patch did not land in built bsd_init: {marker}'
           built_audio = Path('out/fairlady/xnu12377/src/bsd/dev/annibale/annibale_audio.c').read_text(encoding='utf-8')
           built_adsp = Path('out/fairlady/xnu12377/src/bsd/dev/annibale/annibale_adsp.c').read_text(encoding='utf-8')
           built_reach = Path('out/fairlady/xnu12377/src/bsd/dev/annibale/annibale_audio_reach.c').read_text(encoding='utf-8')

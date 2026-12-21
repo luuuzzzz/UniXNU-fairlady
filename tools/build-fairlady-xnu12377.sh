@@ -82,6 +82,7 @@ if [ ! -d "$SRC/.git" ]; then
   git -C "$SRC" apply --whitespace=nowarn "$REPO/xnu12377/patches/0012-fairlady-v38-nativeufsroot-verifiedroot.patch"
   git -C "$SRC" apply --whitespace=nowarn "$REPO/xnu12377/patches/0013-fairlady-v43-live-observer.patch"
   git -C "$SRC" apply --whitespace=nowarn "$REPO/xnu12377/patches/0014-fairlady-v46-nativeufs-media.patch"
+  git -C "$SRC" apply --whitespace=nowarn "$REPO/xnu12377/patches/0015-fairlady-v48-cryptex-graft.patch"
 fi
 
 # v43: refresh the freestanding early-screen/mailbox overlay every run.  They are
@@ -138,6 +139,22 @@ if ! grep -q 'bsd/dev/fairlady/NativeUfsMedia.cpp' "$SRC/bsd/conf/files"; then
 fi
 if ! grep -q '^bsd/dev/fairlady/NativeUfsMedia.cpp' "$SRC/bsd/conf/files"; then
   echo "BLOCKED: v46 NativeUfsMedia.cpp missing from bsd/conf/files" >&2
+  exit 1
+fi
+# v48 patch 0015: synthesize /private/preboot/Cryptexes/{OS,App} on the sealed OS root
+# and graft disk4s2 (SystemOS) / disk4s3 (AppOS) there before /sbin/launchd runs.
+if ! grep -q 'fairlady_v48_cryptex_prepare' "$SRC/bsd/kern/bsd_init.c"; then
+  if grep -q 'FAIRLADY XNU V48 CRYPTEX' "$SRC/bsd/kern/bsd_init.c"; then
+    echo "BLOCKED: partial v48 patch 0015 state in $SRC" >&2
+    exit 1
+  fi
+  git -C "$SRC" apply --whitespace=nowarn "$REPO/xnu12377/patches/0015-fairlady-v48-cryptex-graft.patch"
+fi
+if ! grep -q 'FAIRLADY XNU V48 CRYPTEX' "$SRC/bsd/kern/bsd_init.c" ||
+   ! grep -q 'fairlady_v48_cryptex_prepare();' "$SRC/bsd/kern/bsd_init.c" ||
+   ! grep -q '"/dev/disk4s2"' "$SRC/bsd/kern/bsd_init.c" ||
+   ! grep -q 'kern.apfs_synthetic' "$SRC/bsd/kern/bsd_init.c"; then
+  echo "BLOCKED: v48 cryptex graft preparation missing from bsd_init.c" >&2
   exit 1
 fi
 if ! grep -q 'FAIRLADY XNU V43 LIVE_OBSERVER MAILBOX' "$SRC/osfmk/console/fairlady_early_screen.c" ||
