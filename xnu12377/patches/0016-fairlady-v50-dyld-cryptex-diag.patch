@@ -1,0 +1,77 @@
+diff --git a/bsd/kern/bsd_init.c b/bsd/kern/bsd_init.c
+index fe424c3..5d63ece 100644
+--- a/bsd/kern/bsd_init.c
++++ b/bsd/kern/bsd_init.c
+@@ -585,6 +585,64 @@ fairlady_v48_cryptex_prepare(void)
+ 	}
+ }
+ 
++/*
++ * Fairlady v50: after the graft, prove that dyld and the shared cache are visible
++ * through the OS volume symlink and directly through Preboot.  Each stage carries
++ * the lookup/attribute result and (for regular files) the size, so a single
++ * live-log answers whether the remaining launchd failure is path visibility or
++ * dyld's cache search logic.
++ */
++static void
++fairlady_v50_check_path(unsigned int stage, const char *tag, const char *path)
++{
++	vnode_t vp = NULLVP;
++	struct vnode_attr va;
++	vfs_context_t ctx = vfs_context_kernel();
++	char label[48];
++	int error;
++
++	error = vnode_lookup(path, 0, &vp, ctx);
++	if (error != 0) {
++		snprintf(label, sizeof(label), "S6.26 %s LOOKUP_%d", tag, error);
++	} else {
++		VATTR_INIT(&va);
++		VATTR_WANTED(&va, va_size);
++		error = vnode_getattr(vp, &va, ctx);
++		if (error != 0) {
++			snprintf(label, sizeof(label), "S6.26 %s ATTR_%d", tag, error);
++		} else if (vnode_isdir(vp)) {
++			snprintf(label, sizeof(label), "S6.26 %s DIR", tag);
++		} else if (vnode_isreg(vp)) {
++			snprintf(label, sizeof(label), "S6.26 %s SZ_%lld", tag,
++			    (long long)va.va_size);
++		} else {
++			snprintf(label, sizeof(label), "S6.26 %s TYPE_%d", tag,
++			    (int)vnode_vtype(vp));
++		}
++		vnode_put(vp);
++	}
++	fairlady_early_screen_stage_alias(stage, label);
++}
++
++static void
++fairlady_v50_check_cryptex_paths(void)
++{
++	printf("FAIRLADY XNU V50 DYLD: verify cryptex/graft VFS paths\n");
++	fairlady_v50_check_path(626, "DYLD", "/usr/lib/dyld");
++	fairlady_v50_check_path(627, "OSLINK", "/System/Cryptexes/OS");
++	fairlady_v50_check_path(628, "PREBOOT", "/private/preboot/Cryptexes/OS");
++	fairlady_v50_check_path(629, "CACHE",
++	    "/System/Cryptexes/OS/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64e");
++	fairlady_v50_check_path(630, "PRECACHE",
++	    "/private/preboot/Cryptexes/OS/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64e");
++	fairlady_v50_check_path(631, "CACHEDIR",
++	    "/System/Cryptexes/OS/System/Library/Caches/com.apple.dyld");
++	fairlady_v50_check_path(632, "PRECACHEDIR",
++	    "/private/preboot/Cryptexes/OS/System/Library/Caches/com.apple.dyld");
++	fairlady_v50_check_path(633, "LIBSYS",
++	    "/System/Cryptexes/OS/usr/lib/libSystem.B.dylib");
++}
++
+ void
+ bsd_init(void)
+ {
+@@ -1163,6 +1221,7 @@ fairlady_early_screen_stage_alias(581, "S5.81 BSD_AUTOCONF_DONE");
+ 		devfs_kernel_mount(mounthere);
+ 		fairlady_early_screen_stage_alias(613, "S6.13 DEVFS_MOUNTED");
+ 		fairlady_v48_cryptex_prepare();
++		fairlady_v50_check_cryptex_paths();
+ 		fairlady_early_screen_stage_alias(614, "S6.14 PRE_INPUT_INIT");
+ 		annibale_input_init();           /* /dev/annibale-touch */
+ 		fairlady_early_screen_stage_alias(615, "S6.15 INPUT_INIT_DONE");

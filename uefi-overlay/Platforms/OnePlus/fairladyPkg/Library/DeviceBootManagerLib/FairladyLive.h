@@ -12,11 +12,11 @@
 #define FAIRLADY_LIVE_H_
 
 #define FAIRLADY_LIVE_MAGIC        0x56494C46U /* memory bytes "FLIV" */
-#define FAIRLADY_LIVE_VERSION      1U
-#define FAIRLADY_LIVE_LOG_CAP      64U
+#define FAIRLADY_LIVE_VERSION      2U
+#define FAIRLADY_LIVE_LOG_CAP      48U
 #define FAIRLADY_LIVE_STAGE_LABEL  48U
 #define FAIRLADY_LIVE_LOG_LABEL    32U
-#define FAIRLADY_LIVE_REASON_LEN   96U
+#define FAIRLADY_LIVE_REASON_LEN   1024U
 
 #define FAIRLADY_LIVE_OWNER_LOADER  0U
 #define FAIRLADY_LIVE_OWNER_RUNNING 1U
@@ -56,23 +56,23 @@ typedef struct {
   unsigned long long  spsr;                // 0x078
   char                stage_label[FAIRLADY_LIVE_STAGE_LABEL]; // 0x080
   char                panic_reason[FAIRLADY_LIVE_REASON_LEN]; // 0x0b0
-  char                last_label[FAIRLADY_LIVE_STAGE_LABEL];  // 0x110
-  unsigned int        log_head;            // 0x140
-  unsigned int        log_count;           // 0x144
-  unsigned long long  stage_epoch;         // 0x148
-  unsigned long long  last_stage_cntpct;   // 0x150
-  unsigned int        hk_count;            // 0x158
-  unsigned int        vf_ok_count;         // 0x15c
-  unsigned int        vf_fail_count;       // 0x160
-  unsigned int        fast_ok_count;       // 0x164
-  unsigned int        recover_ok_count;    // 0x168
-  unsigned int        sub_count;           // 0x16c
-  unsigned int        substage;            // 0x170
-  unsigned int        substage_pad;        // 0x174
-  char                substage_label[FAIRLADY_LIVE_STAGE_LABEL]; // 0x178
-  unsigned char       reserved_0[0x58];    // 0x1a8..0x1ff
-  FAIRLADY_LIVE_LOG_ENTRY log[FAIRLADY_LIVE_LOG_CAP]; // 0x200..0xdff
-  unsigned char       reserved_1[0x200];   // 0xe00..0xfff
+  char                last_label[FAIRLADY_LIVE_STAGE_LABEL];  // 0x4b0
+  unsigned int        log_head;            // 0x4e0
+  unsigned int        log_count;           // 0x4e4
+  unsigned long long  stage_epoch;         // 0x4e8
+  unsigned long long  last_stage_cntpct;   // 0x4f0
+  unsigned int        hk_count;            // 0x4f8
+  unsigned int        vf_ok_count;         // 0x4fc
+  unsigned int        vf_fail_count;       // 0x500
+  unsigned int        fast_ok_count;       // 0x504
+  unsigned int        recover_ok_count;    // 0x508
+  unsigned int        sub_count;           // 0x50c
+  unsigned int        substage;            // 0x510
+  unsigned int        substage_pad;        // 0x514
+  char                substage_label[FAIRLADY_LIVE_STAGE_LABEL]; // 0x518
+  unsigned char       reserved_0[0x58];    // 0x548..0x59f
+  FAIRLADY_LIVE_LOG_ENTRY log[FAIRLADY_LIVE_LOG_CAP]; // 0x5a0..0xe9f
+  unsigned char       reserved_1[0x160];   // 0xea0..0xfff
 } FAIRLADY_LIVE_MAILBOX;
 
 #endif

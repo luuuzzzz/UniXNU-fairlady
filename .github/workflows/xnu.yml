@@ -475,6 +475,24 @@ jobs:
                          'CTLFLAG_KERN | CTLFLAG_LOCKED'):
               if marker not in build_script:
                   raise SystemExit(f'BLOCKED: build script must stage v49 APFS synthetic sysctl overlay: {marker}')
+          patch16 = repo / 'xnu12377/patches/0016-fairlady-v50-dyld-cryptex-diag.patch'
+          if not patch16.is_file():
+              raise SystemExit('BLOCKED: v50 dyld/cryptex diagnostic patch 0016 missing')
+          p16 = patch16.read_text(encoding='utf-8')
+          for marker in ('FAIRLADY XNU V50 DYLD', 'fairlady_v50_check_cryptex_paths',
+                         'fairlady_v50_check_path', 'S6.26 %s', 'vnode_lookup',
+                         '"/usr/lib/dyld"', '"/System/Cryptexes/OS"',
+                         '"/private/preboot/Cryptexes/OS"',
+                         '/System/Cryptexes/OS/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64e',
+                         '/private/preboot/Cryptexes/OS/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64e',
+                         '"/System/Cryptexes/OS/usr/lib/libSystem.B.dylib"'):
+              if marker not in p16:
+                  raise SystemExit(f'BLOCKED: v50 patch 0016 missing {marker}')
+          for marker in ('0016-fairlady-v50-dyld-cryptex-diag.patch', 'FAIRLADY XNU V50 DYLD',
+                         'fairlady_v50_check_cryptex_paths', 'FAIRLADY_PANIC_REASON_MAX 1024U',
+                         'FAIRLADY_LIVE_VERSION 2U', 'FAIRLADY_LIVE_REASON_LEN 1024U'):
+              if marker not in build_script:
+                  raise SystemExit(f'BLOCKED: build script must apply/check v50 dyld/cryptex artifacts: {marker}')
           if not (repo / 'tools/test-fairlady-smmu-planner.cpp').is_file():
               raise SystemExit('BLOCKED: v40/v41 SMMU planner test source missing')
           patch13 = (repo / 'xnu12377/patches/0013-fairlady-v43-live-observer.patch')
@@ -546,6 +564,13 @@ jobs:
                          'FAIRLADY_LIVE_MAILBOX'):
               if marker not in early_live_h:
                   raise SystemExit(f'BLOCKED: fairlady_live.h missing ABI marker {marker}')
+          for marker in ('FAIRLADY_LIVE_VERSION      2U', 'FAIRLADY_LIVE_LOG_CAP      48U',
+                         'FAIRLADY_LIVE_REASON_LEN   1024U', 'reserved_1[0x160]'):
+              if marker not in early_live_h:
+                  raise SystemExit(f'BLOCKED: v50 fairlady_live.h missing ABI layout marker {marker}')
+          uefi_live_h = (repo / 'uefi-overlay/Platforms/OnePlus/fairladyPkg/Library/DeviceBootManagerLib/FairladyLive.h').read_text(encoding='utf-8')
+          if uefi_live_h != early_live_h:
+              raise SystemExit('BLOCKED: v50 XNU and UEFI FairladyLive.h headers diverge (one side would reject mailbox v2)')
           adt_gen_src = (repo / 'scripts/make-fairlady-adt.py').read_text(encoding='utf-8')
           for marker in ('cpu_regs=0', 'struct.pack(\'<I\', cpu_regs)', 'cpu_regs=args.cpu_regs'):
               if marker not in adt_gen_src:
@@ -612,6 +637,11 @@ jobs:
           panic_bridge = (repo / 'xnu12377/files/bsd/dev/fairlady/fairlady_panic.c').read_text(encoding='utf-8')
           if 'fairlady_early_panic_report' not in panic_bridge or 'vsnprintf' not in panic_bridge:
               raise SystemExit('BLOCKED: v24 panic bridge does not route to fairlady_early_panic_report')
+          for marker in ('FAIRLADY_PANIC_REASON_MAX 1024U', 'char buf[FAIRLADY_PANIC_REASON_MAX]'):
+              if marker not in panic_bridge:
+                  raise SystemExit(f'BLOCKED: v50 panic bridge missing full-length reason buffer marker {marker}')
+          if 'char buf[96]' in panic_bridge:
+              raise SystemExit('BLOCKED: v50 panic bridge still truncates boot_progress_panic at 96 bytes')
           for marker in ('dsb sy', 'dc cvac'):
               if marker not in early_c:
                   raise SystemExit(f'BLOCKED: v23 early screen C missing cache barrier {marker}')
@@ -877,6 +907,19 @@ jobs:
                          'S6.22 PREBOOT_SYNTH_BEGIN', 'S6.23 CRYPTEX_DIRS_OK',
                          'S6.24 OS_GRAFT_OK', 'S6.25 APP_GRAFT_OK'):
               assert marker in built_init, f'v48 cryptex graft patch did not land in built bsd_init: {marker}'
+          for marker in ('FAIRLADY XNU V50 DYLD', 'fairlady_v50_check_cryptex_paths',
+                         'fairlady_v50_check_cryptex_paths();', 'S6.26 %s',
+                         '/System/Cryptexes/OS/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64e',
+                         '/private/preboot/Cryptexes/OS/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64e',
+                         '"/System/Cryptexes/OS/usr/lib/libSystem.B.dylib"'):
+              assert marker in built_init, f'v50 dyld/cryptex diagnostics did not land in built bsd_init: {marker}'
+          built_panic = Path('out/fairlady/xnu12377/src/bsd/dev/fairlady/fairlady_panic.c').read_text(encoding='utf-8')
+          for marker in ('FAIRLADY_PANIC_REASON_MAX 1024U', 'char buf[FAIRLADY_PANIC_REASON_MAX]'):
+              assert marker in built_panic, f'v50 panic buffer did not land in built fairlady_panic.c: {marker}'
+          built_live_h = Path('out/fairlady/xnu12377/src/osfmk/console/fairlady_live.h').read_text(encoding='utf-8')
+          for marker in ('FAIRLADY_LIVE_VERSION      2U', 'FAIRLADY_LIVE_LOG_CAP      48U',
+                         'FAIRLADY_LIVE_REASON_LEN   1024U', 'reserved_1[0x160]'):
+              assert marker in built_live_h, f'v50 mailbox ABI did not land in built fairlady_live.h: {marker}'
           built_audio = Path('out/fairlady/xnu12377/src/bsd/dev/annibale/annibale_audio.c').read_text(encoding='utf-8')
           built_adsp = Path('out/fairlady/xnu12377/src/bsd/dev/annibale/annibale_adsp.c').read_text(encoding='utf-8')
           built_reach = Path('out/fairlady/xnu12377/src/bsd/dev/annibale/annibale_audio_reach.c').read_text(encoding='utf-8')

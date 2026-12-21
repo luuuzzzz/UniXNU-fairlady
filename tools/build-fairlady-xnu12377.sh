@@ -95,6 +95,7 @@ if [ ! -d "$SRC/.git" ]; then
   git -C "$SRC" apply --whitespace=nowarn "$REPO/xnu12377/patches/0013-fairlady-v43-live-observer.patch"
   git -C "$SRC" apply --whitespace=nowarn "$REPO/xnu12377/patches/0014-fairlady-v46-nativeufs-media.patch"
   git -C "$SRC" apply --whitespace=nowarn "$REPO/xnu12377/patches/0015-fairlady-v48-cryptex-graft.patch"
+  git -C "$SRC" apply --whitespace=nowarn "$REPO/xnu12377/patches/0016-fairlady-v50-dyld-cryptex-diag.patch"
 fi
 
 # v43: refresh the freestanding early-screen/mailbox overlay every run.  They are
@@ -103,6 +104,11 @@ fi
 mkdir -p "$SRC/osfmk/console"
 cp "$REPO/xnu12377/files/osfmk/console/fairlady_early_screen.c" "$SRC/osfmk/console/fairlady_early_screen.c"
 cp "$REPO/xnu12377/files/osfmk/console/fairlady_live.h" "$SRC/osfmk/console/fairlady_live.h"
+if ! grep -q 'FAIRLADY_LIVE_VERSION 2U' "$SRC/osfmk/console/fairlady_live.h" ||
+   ! grep -q 'FAIRLADY_LIVE_REASON_LEN 1024U' "$SRC/osfmk/console/fairlady_live.h"; then
+  echo "BLOCKED: v50 fairlady_live.h is not mailbox v2 with 1024-byte panic_reason" >&2
+  exit 1
+fi
 
 # Keep the cached-workspace path idempotent if a previous build stopped before 0011.
 if ! grep -q 'S6.09 PRE_SECURE_BSDROOT' "$SRC/bsd/kern/bsd_init.c"; then
@@ -167,6 +173,21 @@ if ! grep -q 'FAIRLADY XNU V48 CRYPTEX' "$SRC/bsd/kern/bsd_init.c" ||
    ! grep -q '"/dev/disk4s2"' "$SRC/bsd/kern/bsd_init.c" ||
    ! grep -q 'kern.apfs_synthetic' "$SRC/bsd/kern/bsd_init.c"; then
   echo "BLOCKED: v48 cryptex graft preparation missing from bsd_init.c" >&2
+  exit 1
+fi
+# v50 patch 0016: keep complete exec/launchd panic reason and probe cryptex/dyld/graft paths.
+if ! grep -q 'fairlady_v50_check_cryptex_paths' "$SRC/bsd/kern/bsd_init.c"; then
+  if grep -q 'FAIRLADY XNU V50 DYLD' "$SRC/bsd/kern/bsd_init.c"; then
+    echo "BLOCKED: partial v50 patch 0016 state in $SRC" >&2
+    exit 1
+  fi
+  git -C "$SRC" apply --whitespace=nowarn "$REPO/xnu12377/patches/0016-fairlady-v50-dyld-cryptex-diag.patch"
+fi
+if ! grep -q 'FAIRLADY XNU V50 DYLD' "$SRC/bsd/kern/bsd_init.c" ||
+   ! grep -q 'fairlady_v50_check_cryptex_paths();' "$SRC/bsd/kern/bsd_init.c" ||
+   ! grep -q 'S6.26 %s' "$SRC/bsd/kern/bsd_init.c" ||
+   ! grep -q '/System/Cryptexes/OS/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64e' "$SRC/bsd/kern/bsd_init.c"; then
+  echo "BLOCKED: v50 dyld/cryptex path diagnostics missing from bsd_init.c" >&2
   exit 1
 fi
 if ! grep -q 'FAIRLADY XNU V43 LIVE_OBSERVER MAILBOX' "$SRC/osfmk/console/fairlady_early_screen.c" ||
@@ -235,9 +256,13 @@ echo "+ staged v31 patched annibale_audio.c/annibale_adsp.c/annibale_audio_reach
 # ship bsd/dev/fairlady), generate the policy/anchor assembly from the verified public
 # inputs, and inject the XNU_NATIVE_UFS/NATIVE_VERIFIED_BLOCK compile macros.
 mkdir -p "$SRC/bsd/dev/fairlady"
-for v38_file in NativeUfs.cpp SmmuTakeover.h verified_root.h verified_root.c verified_root_xnu_crypto.c VerifiedBlockPolicy.h NativeUfsMedia.cpp; do
+for v38_file in fairlady_panic.c NativeUfs.cpp SmmuTakeover.h verified_root.h verified_root.c verified_root_xnu_crypto.c VerifiedBlockPolicy.h NativeUfsMedia.cpp; do
   cp "$REPO/xnu12377/files/bsd/dev/fairlady/$v38_file" "$SRC/bsd/dev/fairlady/$v38_file"
 done
+if ! grep -q 'FAIRLADY_PANIC_REASON_MAX 1024U' "$SRC/bsd/dev/fairlady/fairlady_panic.c"; then
+  echo "BLOCKED: v50 fairlady_panic.c does not carry the 1024-byte panic reason buffer" >&2
+  exit 1
+fi
 python3 "$REPO/tools/gen-verified-root-inputs.py" \
   --assets-dir "$VERIFIED_ROOT_INPUTS" \
   --output "$SRC/bsd/dev/fairlady/verified_root_inputs.s" 2>&1 | tee -a "$LOG"

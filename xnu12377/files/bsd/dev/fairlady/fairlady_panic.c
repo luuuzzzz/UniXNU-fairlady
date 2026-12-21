@@ -12,6 +12,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
+/* v50: match FAIRLADY_LIVE_REASON_LEN in osfmk/console/fairlady_live.h. */
+#define FAIRLADY_PANIC_REASON_MAX 1024U
+
 extern void fairlady_early_panic_report(const char *reason);
 extern int vsnprintf(char *buf, size_t size, const char *fmt, va_list ap);
 
@@ -19,7 +22,7 @@ void
 boot_progress_panic(const char *format, va_list *args, unsigned long caller,
     unsigned reason, uint64_t options_mask)
 {
-	char buf[96];
+	char buf[FAIRLADY_PANIC_REASON_MAX];
 	va_list ap;
 
 	(void)caller;
