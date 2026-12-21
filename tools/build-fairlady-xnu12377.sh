@@ -358,7 +358,7 @@ if ! grep -q 'FAIRLADY XNU V54 NATIVERAMBLOCK_READY' "$SRC/bsd/dev/fairlady/Nati
 fi
 # v55: persistent Data-store failure telemetry (live mailbox substage_label),
 # persistent label copies, safe strategy IOLog, and FUA fallback + flush.
-if ! grep -q 'FAIRLADY XNU V55 DATA_STORE' "$SRC/bsd/dev/fairlady/NativeRamBlock.cpp" ||
+if ! grep -q 'FAIRLADY XNU V54 DATA_STORE v55' "$SRC/bsd/dev/fairlady/NativeRamBlock.cpp" ||
    ! grep -q 'S6.27 DST st%u h%u g%u/%u' "$SRC/bsd/dev/fairlady/NativeRamBlock.cpp" ||
    ! grep -q 'S6.27 RWB %c b%llx' "$SRC/bsd/dev/fairlady/NativeRamBlock.cpp" ||
    grep -q 'block %s failed' "$SRC/bsd/dev/fairlady/NativeRamBlock.cpp" ||

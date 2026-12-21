@@ -171,7 +171,7 @@ public:
     } else {
       snprintf(telemetry, sizeof(telemetry), "S6.27 DST st0 cond");
     }
-    IOLog("FAIRLADY XNU V55 DATA_STORE state=%u header=%u gpt=%u after=%u mode=%u direct=%d pages=%llu present=%llu first=%llu fail=%u/%c/0x%x/0x%x/0x%x/0x%x/%u\n",
+    IOLog("FAIRLADY XNU V54 DATA_STORE v55 state=%u header=%u gpt=%u after=%u mode=%u direct=%d pages=%llu present=%llu first=%llu fail=%u/%c/0x%x/0x%x/0x%x/0x%x/%u\n",
           native_data_persist_state, native_data_persist_header, native_data_persist_gpt,
           native_data_persist_gpt_after, mode, direct ? 1 : 0,
           (unsigned long long)native_data_persist_pages,
