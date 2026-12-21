@@ -1,0 +1,29 @@
+{
+  "verified": true,
+  "payload": "/home/user/build/unixnu-fairlady/v50/Mu-fairlady-payload-v50.img",
+  "payload_bytes": 188743680,
+  "payload_sha256": "652b1729ac4a8cc56abc84a828c4c202c3b37588b42c68776934fe2008c1c90e",
+  "size_mib": 180,
+  "content_bytes": 139992516,
+  "kernel_bytes": 138685032,
+  "kernel_sha256": "4180c2d0668dda242f6ec4a55c22c38fce8fcfd9436552ade75f53d7c7aa5ade",
+  "adt_bytes": 11604,
+  "adt_sha256": "ceaa783f04ebc9f537300ccf8353779405643129e32238ebddfedb2ac2507fe1",
+  "trustcache_bytes": 89080,
+  "trustcache_sha256": "ff0ed48a9c18276919faa745dff17f01e4874f083f460a06fdc0aec47492ee1c",
+  "ramdisk_installed_path": "EFI/UniXNU/Payloads/owner-data-44gib.dbr",
+  "ramdisk_bytes": 1085568,
+  "ramdisk_sha256": "de31befd12830db2f712dd5a7b6ffefb4f52795bd7588ce90c16dfe04bc1f6ed",
+  "ramdisk_logical_bytes": 47244640256,
+  "root_matching_xml_sha256": "47c220290784500c25f0105884a3dd435aef40926c82d454c6721a4dae72d7ad",
+  "kernel_args": "-v serial=0 debug=0x14e cpus=1 kt_fixed_zones=240 sheng-data-persist=2 -no_slto_panic native-ufs-root=1 native-ufs-diagnostics=1",
+  "fat_files": [
+    "EFI/UNIXNU/PAYLOADS/DarwinBoot.efi",
+    "EFI/UNIXNU/PAYLOADS/kernel.macho",
+    "EFI/UNIXNU/PAYLOADS/kernel.macho.adt",
+    "EFI/UNIXNU/PAYLOADS/kernel.macho.trustcache",
+    "EFI/UNIXNU/PAYLOADS/owner-data-44gib.dbr",
+    "EFI/UNIXNU/UniXNU.efi",
+    "EFI/UNIXNU/unixnu.toml"
+  ]
+}

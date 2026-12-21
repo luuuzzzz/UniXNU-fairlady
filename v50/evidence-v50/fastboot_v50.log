@@ -1,0 +1,121 @@
+[23:01:01.153] === v50 real-device run: resident CPU0 loader + XNU live mailbox, one RAM-only fastboot; no flash/erase ===
+[23:01:01.344] firmware: C:\Users\Administrator\WorkBuddy\2026-11-14-09-50-03\unixnu-fairlady\v50\Mu-fairlady-v50.img | 3313664 bytes | sha256 2de26c5dc4718cd7d1984b54c5b9244dde1f989ec7a087b533b67e10f80f13d0
+[23:01:01.346] payload : C:\Users\Administrator\WorkBuddy\2026-11-14-09-50-03\unixnu-fairlady\v50\Mu-fairlady-payload-v50.img | 188743680 bytes | sha256 652b1729ac4a8cc56abc84a828c4c202c3b37588b42c68776934fe2008c1c90e
+[23:01:01.554] adb -P 5037 devices: [List of devices attached | 3B164G01TZH00000       device product:PLZ110 model:PLZ110 device:OP64DDL1 transport_id:4]
+[23:01:01.580] fastboot devices: []
+[23:01:01.581] adb -P 5037 -s 3B164G01TZH00000 reboot bootloader
+[23:01:07.339] adb reboot bootloader => exit=0 out=[]
+[23:01:16.089] fastboot devices (wait bootloader): [3B164G01TZH00000	 fastboot]
+[23:01:16.090] bootloader device seen after 8.7s
+[23:01:16.382] fastboot boot Mu-fairlady-v50.img => exit=0
+Sending 'boot.img' (3236 KB)                       OKAY [  0.080s]
+Booting                                            OKAY [  0.180s]
+Finished. Total time: 0.265s
+[23:01:16.991] fastboot devices (wait fairlady-uefi): [????????????	 fastboot]
+[23:01:17.336] fastboot devices (wait fairlady-uefi): []
+[23:01:43.661] fastboot devices (wait fairlady-uefi): [fairlady-uefi	 fastboot]
+[23:01:43.662] fairlady-uefi seen after 27.3s
+[23:01:49.700] fastboot stage v50 payload => exit=0
+Sending 'C:\Users\Administrator\WorkBuddy\2026-11-14-09-50-03\unixnu-fairlady\v50\Mu-fairlady-payload-v50.img' (184320 KB) OKAY [  5.284s]
+Finished. Total time: 5.335s
+[23:01:49.779] fastboot oem ramdisk => exit=0
+OKAY [  0.035s]
+Finished. Total time: 0.035s
+[23:01:51.831] poll[2.00s] devices: [fairlady-uefi	 fastboot]
+[23:01:51.903] oem live-log #1 => exit=0
+OKAY [  0.010s]
+Finished. Total time: 0.010s
+[23:01:51.971] get_staged live-log 001_2p0s => exit=0
+Uploading 'C:\Users\Administrator\WorkBuddy\2026-11-14-09-50-03\unixnu-fairlady\v50\v50_live_log_001_2p0s.txt' OKAY [  0.024s]
+Finished. Total time: 0.024s
+[23:01:51.976] LIVE-LOG SAVED #1 at 2.00s: 1728 bytes sha256 c75d31781511e248ddb6260fdbc77e40b0bf89a08cd1e122e5de630db182350c changed=True
+[23:01:52.787] oem screenshot at 2.00s => exit=0
+OKAY [  0.760s]
+Finished. Total time: 0.760s
+[23:01:53.081] get_staged screenshot 001_2p0s => exit=0
+Uploading 'C:\Users\Administrator\WorkBuddy\2026-11-14-09-50-03\unixnu-fairlady\v50\v50_screen_001_2p0s.bmp' OKAY [  0.243s]
+Finished. Total time: 0.243s
+[23:01:53.091] SCREENSHOT SAVED 001_2p0s: 9630774 bytes sha256 edce867b655527ac176d188b2573e23f08331c5b88ea91c2486e09998475da78
+[23:01:53.447] oem live-log #2 => exit=0
+OKAY [  0.010s]
+Finished. Total time: 0.010s
+[23:01:53.516] get_staged live-log 002_3p6s => exit=0
+Uploading 'C:\Users\Administrator\WorkBuddy\2026-11-14-09-50-03\unixnu-fairlady\v50\v50_live_log_002_3p6s.txt' OKAY [  0.024s]
+Finished. Total time: 0.024s
+[23:01:53.517] LIVE-LOG SAVED #2 at 3.57s: 4747 bytes sha256 ac94fc6371913f1811993f8113d2eb43eec77cf70afb40af603a208d818eb881 changed=True
+[23:01:53.518] PANIC OBSERVED IN LIVE-LOG at 3.57s
+[23:01:54.331] oem screenshot at 3.57s => exit=0
+OKAY [  0.768s]
+Finished. Total time: 0.768s
+[23:01:54.622] get_staged screenshot 002_3p6s => exit=0
+Uploading 'C:\Users\Administrator\WorkBuddy\2026-11-14-09-50-03\unixnu-fairlady\v50\v50_screen_002_3p6s.bmp' OKAY [  0.243s]
+Finished. Total time: 0.243s
+[23:01:54.634] SCREENSHOT SAVED 002_3p6s: 9630774 bytes sha256 3c12baebf1118660dcadf95aecbb4cfcc0f0568445058b2dd18aa6505cd412a2
+[23:01:54.986] oem live-log #3 => exit=0
+OKAY [  0.010s]
+Finished. Total time: 0.010s
+[23:01:55.051] get_staged live-log 003_5p1s => exit=0
+Uploading 'C:\Users\Administrator\WorkBuddy\2026-11-14-09-50-03\unixnu-fairlady\v50\v50_live_log_003_5p1s.txt' OKAY [  0.024s]
+Finished. Total time: 0.024s
+[23:01:55.052] LIVE-LOG SAVED #3 at 5.11s: 4747 bytes sha256 32076a44f0a07a8a6d2c331ca6b7d8909cfa4e09bab2d4bf289ea9e2ca3e335e changed=True
+[23:01:55.394] oem live-log #4 => exit=0
+OKAY [  0.010s]
+Finished. Total time: 0.010s
+[23:01:55.461] get_staged live-log 004_5p5s => exit=0
+Uploading 'C:\Users\Administrator\WorkBuddy\2026-11-14-09-50-03\unixnu-fairlady\v50\v50_live_log_004_5p5s.txt' OKAY [  0.024s]
+Finished. Total time: 0.024s
+[23:01:55.462] LIVE-LOG SAVED #4 at 5.53s: 4747 bytes sha256 8bce8a05ab8d22c08e26f155dd518c282ba9d7bee619616cc07491a292dff9ff changed=True
+[23:01:55.806] oem live-log #5 => exit=0
+OKAY [  0.010s]
+Finished. Total time: 0.010s
+[23:01:55.871] get_staged live-log 005_5p9s => exit=0
+Uploading 'C:\Users\Administrator\WorkBuddy\2026-11-14-09-50-03\unixnu-fairlady\v50\v50_live_log_005_5p9s.txt' OKAY [  0.024s]
+Finished. Total time: 0.024s
+[23:01:55.872] LIVE-LOG SAVED #5 at 5.94s: 4747 bytes sha256 cfc3853ae1bc9713c9b91fb965aa83c13eccc1299d7e525126764eab56502fa1 changed=True
+[23:01:56.217] oem live-log #6 => exit=0
+OKAY [  0.010s]
+Finished. Total time: 0.010s
+[23:01:56.286] get_staged live-log 006_6p3s => exit=0
+Uploading 'C:\Users\Administrator\WorkBuddy\2026-11-14-09-50-03\unixnu-fairlady\v50\v50_live_log_006_6p3s.txt' OKAY [  0.024s]
+Finished. Total time: 0.024s
+[23:01:56.288] LIVE-LOG SAVED #6 at 6.35s: 4747 bytes sha256 f23226e1ba1069cc283193c8124398211cce02f684ce519a8d74a0193c87496e changed=True
+[23:01:56.632] oem live-log #7 => exit=0
+OKAY [  0.010s]
+Finished. Total time: 0.010s
+[23:01:56.702] get_staged live-log 007_6p8s => exit=0
+Uploading 'C:\Users\Administrator\WorkBuddy\2026-11-14-09-50-03\unixnu-fairlady\v50\v50_live_log_007_6p8s.txt' OKAY [  0.024s]
+Finished. Total time: 0.024s
+[23:01:56.704] LIVE-LOG SAVED #7 at 6.76s: 4747 bytes sha256 676b0ed7d7d67166ec122eb00db77c7e125117d58dff4f1be9a43b3a659e13e0 changed=True
+[23:01:56.706] panic live-log captured; leaving observe loop to send oem reboot
+[23:01:56.745] sending oem reboot through resident loader at 6.97s
+[23:01:56.798] oem reboot (resident) => exit=0
+OKAY [  0.010s]
+Finished. Total time: 0.010s
+[23:01:56.863] post-reboot[7.02s] fastboot=[] adb=[List of devices attached]
+[23:01:57.428] post-reboot[7.58s] fastboot=[] adb=[List of devices attached]
+[23:01:57.979] post-reboot[8.15s] fastboot=[] adb=[List of devices attached]
+[23:01:58.531] post-reboot[8.70s] fastboot=[] adb=[List of devices attached]
+[23:01:59.089] post-reboot[9.25s] fastboot=[] adb=[List of devices attached]
+[23:01:59.642] post-reboot[9.81s] fastboot=[] adb=[List of devices attached]
+[23:02:00.193] post-reboot[10.36s] fastboot=[] adb=[List of devices attached]
+[23:02:00.746] post-reboot[10.91s] fastboot=[] adb=[List of devices attached]
+[23:02:01.299] post-reboot[11.47s] fastboot=[] adb=[List of devices attached]
+[23:02:01.856] post-reboot[12.02s] fastboot=[] adb=[List of devices attached]
+[23:02:02.420] post-reboot[12.58s] fastboot=[] adb=[List of devices attached]
+[23:02:02.982] post-reboot[13.14s] fastboot=[] adb=[List of devices attached]
+[23:02:03.537] post-reboot[13.70s] fastboot=[] adb=[List of devices attached]
+[23:02:04.089] post-reboot[14.26s] fastboot=[] adb=[List of devices attached]
+[23:02:04.638] post-reboot[14.81s] fastboot=[] adb=[List of devices attached]
+[23:02:05.192] post-reboot[15.36s] fastboot=[] adb=[List of devices attached]
+[23:02:05.748] post-reboot[15.91s] fastboot=[] adb=[List of devices attached]
+[23:02:06.301] post-reboot[16.47s] fastboot=[] adb=[List of devices attached]
+[23:02:06.852] post-reboot[17.02s] fastboot=[] adb=[List of devices attached]
+[23:02:07.403] post-reboot[17.57s] fastboot=[] adb=[List of devices attached]
+[23:02:07.954] post-reboot[18.12s] fastboot=[] adb=[List of devices attached]
+[23:02:08.508] post-reboot[18.67s] fastboot=[] adb=[List of devices attached]
+[23:02:09.061] post-reboot[19.23s] fastboot=[] adb=[List of devices attached]
+[23:02:09.621] REMOTE REBOOT OBSERVED at 19.78s after oem ramdisk: adb=[List of devices attached | 3B164G01TZH00000       device product:PLZ110 model:PLZ110 device:OP64DDL1 transport_id:5] fastboot=[]
+[23:02:09.621] rebootSent=True resetSeen=True resetAt=19.7819972 captures=9
+[23:02:09.646] final fastboot devices: []
+[23:02:09.673] final adb -P 5037 devices: [List of devices attached | 3B164G01TZH00000       device product:PLZ110 model:PLZ110 device:OP64DDL1 transport_id:5]
+[23:02:09.673] === done (RAM-only; no flash/erase/UFS write) ===

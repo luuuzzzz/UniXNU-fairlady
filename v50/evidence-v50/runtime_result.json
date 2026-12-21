@@ -1,0 +1,240 @@
+{
+  "version": "v50",
+  "date": "2026-12-21",
+  "time_window_asia_shanghai": [
+    "23:01:01.153",
+    "23:02:09.673"
+  ],
+  "constraints": [
+    "RAM-only fastboot boot/stage/oem ramdisk",
+    "no flash/erase/UFS/GPT/userdata/NVRAM write"
+  ],
+  "firmware": {
+    "file": "Mu-fairlady-v50.img",
+    "bytes": 3313664,
+    "sha256": "2de26c5dc4718cd7d1984b54c5b9244dde1f989ec7a087b533b67e10f80f13d0"
+  },
+  "payload": {
+    "file": "Mu-fairlady-payload-v50.img",
+    "bytes": 188743680,
+    "sha256": "652b1729ac4a8cc56abc84a828c4c202c3b37588b42c68776934fe2008c1c90e"
+  },
+  "actions_run": {
+    "workflow": "xnu.yml",
+    "run_id": 50822093435,
+    "head_sha": "a90ace13cfd4151a2590b915f9413cb4378cba77",
+    "conclusion": "success",
+    "url": "https://github.com/luuuzzzz/UniXNU-fairlady/actions/runs/50822093435"
+  },
+  "timeline": {
+    "fastboot_boot_ok": "0.265s",
+    "fairlady_uefi_seen_after_s": 27.3,
+    "fastboot_stage_ok": "5.335s",
+    "oem_ramdisk_ok": "0.035s",
+    "first_live_log": "2.00s (1728 B)",
+    "panic_live_log": "3.57s (4747 B)",
+    "oem_reboot_sent": "6.97s OK",
+    "reboot_observed_adb": "19.78s",
+    "captures": 9,
+    "resetSeen": true
+  },
+  "live_log": {
+    "owner": 2,
+    "heartbeat": 233,
+    "stage": 621,
+    "stage_count": 215,
+    "panic": 1,
+    "fault": 5,
+    "banner": 1,
+    "screen_ready": 1,
+    "fb": "1216x2640",
+    "rowbytes": 4864,
+    "elapsed_s": 5.676,
+    "stage_label": "S6.21 LOAD_INIT_RETURNED",
+    "last_label": "S6.21 LOAD_INIT_RETURNED",
+    "panic_reason_full": "initproc failed to start -- exit reason namespace 6 subcode 0x1 description: Library not loaded: /usr/lib/libSystem.B.dylib   Referenced from: <162D1085-1171-34C7-A7AC-F2805371BFAB> /sbin/launchd   Reason: tried: '/usr/lib/libSystem.B.dylib' (no such file, no dyld cache)",
+    "missing_library": "/usr/lib/libSystem.B.dylib",
+    "referenced_from": "<162D1085-1171-34C7-A7AC-F2805371BFAB> /sbin/launchd",
+    "reason": "tried: '/usr/lib/libSystem.B.dylib' (no such file, no dyld cache)",
+    "panic_reason_truncated": false,
+    "last_stage_ring": [
+      [
+        195,
+        "S6.13 DEVFS_MOUNTED"
+      ],
+      [
+        196,
+        "S6.22 PREBOOT_SYNTH_BEGIN"
+      ],
+      [
+        197,
+        "S6.23 CRYPTEX_DIRS_OK"
+      ],
+      [
+        198,
+        "S6.24 OS_GRAFT_OK"
+      ],
+      [
+        199,
+        "S6.25 APP_GRAFT_OK"
+      ],
+      [
+        200,
+        "S6.26 DYLD SZ_1333584"
+      ],
+      [
+        201,
+        "S6.26 OSLINK DIR"
+      ],
+      [
+        202,
+        "S6.26 PREBOOT DIR"
+      ],
+      [
+        203,
+        "S6.26 CACHE SZ_622592"
+      ],
+      [
+        204,
+        "S6.26 PRECACHE SZ_622592"
+      ],
+      [
+        205,
+        "S6.26 CACHEDIR DIR"
+      ],
+      [
+        206,
+        "S6.26 PRECACHEDIR DIR"
+      ],
+      [
+        207,
+        "S6.26 LIBSYS LOOKUP_2"
+      ],
+      [
+        208,
+        "S6.14 PRE_INPUT_INIT"
+      ],
+      [
+        209,
+        "S6.15 INPUT_INIT_DONE"
+      ],
+      [
+        210,
+        "S6.16 PRE_AUDIO_INIT"
+      ],
+      [
+        211,
+        "S6.17 AUDIO_INIT_DONE"
+      ],
+      [
+        212,
+        "S6.18 POST_MOUNT_INIT_DONE"
+      ],
+      [
+        213,
+        "S6.19 BSD_INIT_DONE"
+      ],
+      [
+        214,
+        "S6.20 PRE_LOAD_INIT_PROGRAM"
+      ],
+      [
+        215,
+        "S6.21 LOAD_INIT_RETURNED"
+      ],
+      [
+        216,
+        "PANIC CONFIRMED"
+      ]
+    ],
+    "dyld_and_launchd_visible": true,
+    "cryptex_grafts_visible": true,
+    "libsystem_in_os_or_systemos_root": false,
+    "bsd_init_completed": true,
+    "launchd_initproc_started": true,
+    "launchd_survived": false,
+    "desktop_reached": false
+  },
+  "evidence_zip": {
+    "file": "v50-evidence-runtime.zip",
+    "bytes": 173116,
+    "sha256": "3129db4a4bf900e054c95a8ba2d84d78caab7a6a6dc83842b75c8036189a47db"
+  },
+  "files": [
+    {
+      "file": "fastboot_v50.log",
+      "bytes": 8474,
+      "sha256": "a40d9e5073d370e0334e19f3f6aadd18b7f75968232e8888f4aa0df5b3171cca"
+    },
+    {
+      "file": "run-v50.ps1",
+      "bytes": 11720,
+      "sha256": "e0ae6ecf94cf0e9a066bde1fb270acc7566b1cc0a3269711410f165eca17d559"
+    },
+    {
+      "file": "payload-v50.json",
+      "bytes": 2054,
+      "sha256": "7ad42cad67c0ca4fa57c04bcf60be682bd0f24ecac62cfa575823a9713e88186"
+    },
+    {
+      "file": "verify-v50.log",
+      "bytes": 1393,
+      "sha256": "55e975968eb55100345a6ce51958d4fa87436a350f1ddae59c4e61be7c4c56e1"
+    },
+    {
+      "file": "v50-evidence-runtime.zip",
+      "bytes": 173116,
+      "sha256": "3129db4a4bf900e054c95a8ba2d84d78caab7a6a6dc83842b75c8036189a47db"
+    },
+    {
+      "file": "v50_screen_001_2p0s.bmp",
+      "bytes": 9630774,
+      "sha256": "edce867b655527ac176d188b2573e23f08331c5b88ea91c2486e09998475da78"
+    },
+    {
+      "file": "v50_screen_002_3p6s.bmp",
+      "bytes": 9630774,
+      "sha256": "3c12baebf1118660dcadf95aecbb4cfcc0f0568445058b2dd18aa6505cd412a2"
+    },
+    {
+      "file": "v50_screen_002_3p6s.jpg",
+      "bytes": 175882,
+      "sha256": "982ab631ba2356f8918fe51b85557078864367e7af5da690aa1cbd4ece6585a3"
+    },
+    {
+      "file": "v50_live_log_001_2p0s.txt",
+      "bytes": 1728,
+      "sha256": "c75d31781511e248ddb6260fdbc77e40b0bf89a08cd1e122e5de630db182350c"
+    },
+    {
+      "file": "v50_live_log_002_3p6s.txt",
+      "bytes": 4747,
+      "sha256": "ac94fc6371913f1811993f8113d2eb43eec77cf70afb40af603a208d818eb881"
+    },
+    {
+      "file": "v50_live_log_003_5p1s.txt",
+      "bytes": 4747,
+      "sha256": "32076a44f0a07a8a6d2c331ca6b7d8909cfa4e09bab2d4bf289ea9e2ca3e335e"
+    },
+    {
+      "file": "v50_live_log_004_5p5s.txt",
+      "bytes": 4747,
+      "sha256": "8bce8a05ab8d22c08e26f155dd518c282ba9d7bee619616cc07491a292dff9ff"
+    },
+    {
+      "file": "v50_live_log_005_5p9s.txt",
+      "bytes": 4747,
+      "sha256": "cfc3853ae1bc9713c9b91fb965aa83c13eccc1299d7e525126764eab56502fa1"
+    },
+    {
+      "file": "v50_live_log_006_6p3s.txt",
+      "bytes": 4747,
+      "sha256": "f23226e1ba1069cc283193c8124398211cce02f684ce519a8d74a0193c87496e"
+    },
+    {
+      "file": "v50_live_log_007_6p8s.txt",
+      "bytes": 4747,
+      "sha256": "676b0ed7d7d67166ec122eb00db77c7e125117d58dff4f1be9a43b3a659e13e0"
+    }
+  ]
+}
