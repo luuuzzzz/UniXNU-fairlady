@@ -192,6 +192,11 @@ if ! grep -q 'FAIRLADY XNU V38 NATIVEUFS_ROOT_VERIFIEDROOT' "$SRC/bsd/dev/fairla
   echo "BLOCKED: v38 marker missing from staged NativeUfs.cpp" >&2
   exit 1
 fi
+if ! grep -q 'FAIRLADY XNU V45 RSA_SELF_CONTAINED' "$SRC/bsd/dev/fairlady/verified_root_xnu_crypto.c" ||
+   grep -q 'rsa_make_pub(&' "$SRC/bsd/dev/fairlady/verified_root_xnu_crypto.c"; then
+  echo "BLOCKED: v45 self-contained RSA verifier missing from staged verified_root_xnu_crypto.c" >&2
+  exit 1
+fi
 python3 - "$ANNIBALE_KERNEL/xnu26/build-macos.sh" "$SRC" <<'PY'
 import glob, os, sys
 from pathlib import Path

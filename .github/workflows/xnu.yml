@@ -455,6 +455,13 @@ jobs:
                          'planFairladySmmu', 'configureFairladySmmu', 'SMMU %s smr=%08x s2cr=%08x'):
               if marker not in nativeufs_src:
                   raise SystemExit(f'BLOCKED: NativeUfs.cpp missing {marker}')
+          rsa_src = (repo / 'xnu12377/files/bsd/dev/fairlady/verified_root_xnu_crypto.c').read_text(encoding='utf-8')
+          for marker in ('FAIRLADY XNU V45 RSA_SELF_CONTAINED', 'VR_RSA_LIMBS', 'modmul',
+                         'digest_info_sha256', 'e != 65537u'):
+              if marker not in rsa_src:
+                  raise SystemExit(f'BLOCKED: verified_root_xnu_crypto.c missing v45 {marker}')
+          if 'rsa_make_pub(&' in rsa_src or 'rsa_verify_pkcs1v15(&' in rsa_src:
+              raise SystemExit('BLOCKED: v45 VerifiedRoot must not call minicrypto-absent CoreCrypto RSA slots')
           for marker in ('FAIRLADY_PANIC_RESET_SECONDS', '0x84000009ULL',
                          'AUTO RESET 30S PSCI', 'PSCI RESET RETURNED', 'fairlady_panic_arm_reset'):
               if marker not in early_c:
@@ -716,10 +723,11 @@ jobs:
           assert b'FAIRLADY XNU V41 SMMU RETARGET' in kernel, 'v41 SMMU retarget marker missing from kernel'
           for marker in (b'FAIRLADY XNU V42 HIBERNATE_DIAG PANIC_AUTO_RESET',
                          b'FAIRLADY XNU V44 HIB_UPMCRS_SEMANTICS',
+                         b'FAIRLADY XNU V45 RSA_SELF_CONTAINED',
                          b'UCCS_TMO', b'UIC_RC', b'UHXS_TMO', b'UPMCRS',
                          b'hib %s %x>%x i=%x a=%x', b'hostStepDetail',
                          b'AUTO RESET 30S PSCI', b'PSCI RESET RETURNED'):
-              assert marker in kernel, f'fairlady v42 hibernate diagnostic/panic reset marker missing from kernel: {marker!r}'
+              assert marker in kernel, f'fairlady v42/v44/v45 diagnostic marker missing from kernel: {marker!r}'
           for marker in (b'FAIRLADY XNU V43 LIVE_OBSERVER MAILBOX',
                          b'EARLY DIAGNOSTIC V43 LIVE_OBSERVER',
                          b'EARLY DIAGNOSTIC V43 PANIC WAIT REBOOT',
@@ -764,6 +772,9 @@ jobs:
               assert marker in built_conf, f'v38 VerifiedRoot source missing from built bsd/conf/files: {marker}'
           for source_name in ('verified_root.c', 'verified_root_xnu_crypto.c', 'verified_root_inputs.s'):
               assert Path('out/fairlady/xnu12377/src/bsd/dev/fairlady', source_name).is_file(), f'v38 staged source missing: {source_name}'
+          built_rsa = Path('out/fairlady/xnu12377/src/bsd/dev/fairlady/verified_root_xnu_crypto.c').read_text(encoding='utf-8')
+          assert 'FAIRLADY XNU V45 RSA_SELF_CONTAINED' in built_rsa and 'modmul' in built_rsa, 'v45 staged RSA verifier missing from built tree'
+          assert 'rsa_make_pub(&' not in built_rsa and 'rsa_verify_pkcs1v15(&' not in built_rsa, 'v45 staged RSA verifier still calls CoreCrypto slots'
           v38_verification = json.loads(Path('v38/verified-root/verification.json').read_text(encoding='utf-8'))
           assert len(kernel) <= 180 * 1024 * 1024, f'v38 kernel {len(kernel)} bytes exceeds 180 MiB'
           built_init = Path('out/fairlady/xnu12377/src/bsd/kern/bsd_init.c').read_text(encoding='utf-8')
