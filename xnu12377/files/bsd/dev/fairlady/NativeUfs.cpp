@@ -383,7 +383,13 @@ static void smmuBypassStream (uint16_t stream, OSSharedPtr<IOMemoryMap> &keep, u
     gRootDiagnostic.stage = "SMMU planning";
     gRootDiagnostic.result = static_cast<uint32_t> (kIOReturnNotReady);
     gRootDiagnostic.smr = plan.smr; gRootDiagnostic.s2cr = plan.s2cr;
-    rootDiagnosticFailure (plan.error);
+    if (!__builtin_strcmp (plan.error, "conflicting UFS stream mapping")) {
+      static char detail[96];
+      snprintf (detail, sizeof (detail), "%s smr=%08x s2cr=%08x", plan.error, plan.smr, plan.s2cr);
+      rootDiagnosticFailure (detail);
+    } else {
+      rootDiagnosticFailure (plan.error);
+    }
     panic ("NATIVE_UFS smmu: %s slot=%u smr=%x s2cr=%x", plan.error, plan.slot, plan.smr, plan.s2cr);
   }
   unsigned bank = plan.bank, index = plan.slot;
@@ -2005,6 +2011,7 @@ bool NativeUfs::startRoot (IOService *provider)
 {
   const char *why = "";
   native_ufs_root_step = 1;
+  IOLog ("FAIRLADY XNU V40 SMMU REUSE existing-bank\n");
 #if defined(NATIVE_VERIFIED_BLOCK) && NATIVE_VERIFIED_BLOCK
   IOLog ("FAIRLADY XNU V38 NATIVEUFS_ROOT_VERIFIEDROOT policy_count=%llu\n",
          static_cast<unsigned long long> (verified_root_policy_count));

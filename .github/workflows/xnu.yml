@@ -423,19 +423,28 @@ jobs:
               if marker not in p12:
                   raise SystemExit(f'BLOCKED: v38 patch 0012 missing {marker}')
           for filename in ('verified_root.h', 'verified_root.c', 'verified_root_xnu_crypto.c',
-                           'VerifiedBlockPolicy.h', 'NativeUfs.cpp'):
+                           'VerifiedBlockPolicy.h', 'NativeUfs.cpp', 'SmmuTakeover.h'):
               if not (repo / 'xnu12377/files/bsd/dev/fairlady' / filename).is_file():
                   raise SystemExit(f'BLOCKED: v38 source missing xnu12377/files/bsd/dev/fairlady/{filename}')
+          if not (repo / 'tools/test-fairlady-smmu-planner.cpp').is_file():
+              raise SystemExit('BLOCKED: v40 SMMU planner test source missing')
           nativeufs_src = (repo / 'xnu12377/files/bsd/dev/fairlady/NativeUfs.cpp').read_text(encoding='utf-8')
-          for marker in ('FAIRLADY XNU V38 NATIVEUFS_ROOT_VERIFIEDROOT', 'configureVerification', 'verified_root_policy_count'):
+          for marker in ('FAIRLADY XNU V38 NATIVEUFS_ROOT_VERIFIEDROOT', 'configureVerification', 'verified_root_policy_count',
+                         'FAIRLADY XNU V40 SMMU REUSE'):
               if marker not in nativeufs_src:
-                  raise SystemExit(f'BLOCKED: v38 NativeUfs.cpp missing {marker}')
+                  raise SystemExit(f'BLOCKED: NativeUfs.cpp missing {marker}')
+          smmu_src = (repo / 'xnu12377/files/bsd/dev/fairlady/SmmuTakeover.h').read_text(encoding='utf-8')
+          for marker in ('scanUfsSmmu', 'existing bypass mapping', 'kBankAttempts = 8',
+                         'reserved context bank not bypass', 'reserved context bank already used'):
+              if marker not in smmu_src:
+                  raise SystemExit(f'BLOCKED: v40 SmmuTakeover.h missing {marker}')
           for marker in ('verify-verified-root-inputs.py', 'gen-verified-root-inputs.py',
                          '0012-fairlady-v38-nativeufsroot-verifiedroot.patch',
                          '-DXNU_NATIVE_UFS=1', '-DNATIVE_VERIFIED_BLOCK=1',
                          '-DNATIVE_VERIFIED_BLOCK_MULTI_POLICY=1',
                          'verified_root_inputs.s', 'NativeUfsRoot',
-                         'FAIRLADY XNU V38 NATIVEUFS_ROOT_VERIFIEDROOT'):
+                         'FAIRLADY XNU V38 NATIVEUFS_ROOT_VERIFIEDROOT',
+                         'NativeUfs.cpp SmmuTakeover.h verified_root.h'):
               if marker not in build_script:
                   raise SystemExit(f'BLOCKED: v38 build script wiring missing {marker}')
           verification = json.loads((repo / 'v38/verified-root/verification.json').read_text(encoding='utf-8'))
@@ -486,6 +495,11 @@ jobs:
           print('XNU 12377.121.6 source lock satisfied: Apple tag pinned, annibale kernel/userland pinned, IOStorageFamily pinned, fairlady overlay present')
           print('0 Apple prelinked kexts, 11 iOS 26.6.2 resources and existing verify gates retained')
           PY
+
+      - name: Test fairlady SMMU planner (upstream + v40 lower-bank reuse)
+        run: |
+          c++ -std=c++17 -Wall -Wextra -O2 tools/test-fairlady-smmu-planner.cpp -o /tmp/fairlady-smmu-planner-test
+          /tmp/fairlady-smmu-planner-test
 
       - name: Build XNU 12377.121.6 and the FAT payload
         env:
@@ -644,6 +658,15 @@ jobs:
                          b'owner signature and hash table', b'read block integrity',
                          b'root window service start', b'signed window identities'):
               assert marker in kernel, f'fairlady v38 NativeUfsRoot/VerifiedRoot marker missing from kernel: {marker!r}'
+          assert b'FAIRLADY XNU V40 SMMU REUSE' in kernel, 'v40 SMMU reuse marker missing from kernel'
+          built_smmu = Path('out/fairlady/xnu12377/src/bsd/dev/fairlady/SmmuTakeover.h').read_text(encoding='utf-8')
+          for marker in ('scanUfsSmmu', 'existing bypass mapping', 'reserved context bank not bypass',
+                         'reserved context bank already used'):
+              assert marker in built_smmu, f'v40 SMMU header missing from built tree: {marker}'
+          built_ufs = Path('out/fairlady/xnu12377/src/bsd/dev/fairlady/NativeUfs.cpp').read_text(encoding='utf-8')
+          for marker in ('FAIRLADY XNU V40 SMMU REUSE', 'conflicting UFS stream mapping',
+                         '%s smr=%08x s2cr=%08x'):
+              assert marker in built_ufs, f'v40 NativeUfs diagnostic marker missing from built tree: {marker}'
           built_kct = Path('out/fairlady/xnu12377/src/iokit/KernelConfigTables.cpp').read_text(encoding='utf-8')
           for marker in ("'IOClass'         = NativeUfs;", "'IOMatchCategory' = NativeUfsRoot;",
                          "'IOProviderClass' = IOPlatformExpertDevice;", "'IOProbeScore'    = 500:32;"):

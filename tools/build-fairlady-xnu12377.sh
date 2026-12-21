@@ -152,7 +152,7 @@ echo "+ staged v31 patched annibale_audio.c/annibale_adsp.c/annibale_audio_reach
 # ship bsd/dev/fairlady), generate the policy/anchor assembly from the verified public
 # inputs, and inject the XNU_NATIVE_UFS/NATIVE_VERIFIED_BLOCK compile macros.
 mkdir -p "$SRC/bsd/dev/fairlady"
-for v38_file in NativeUfs.cpp verified_root.h verified_root.c verified_root_xnu_crypto.c VerifiedBlockPolicy.h; do
+for v38_file in NativeUfs.cpp SmmuTakeover.h verified_root.h verified_root.c verified_root_xnu_crypto.c VerifiedBlockPolicy.h; do
   cp "$REPO/xnu12377/files/bsd/dev/fairlady/$v38_file" "$SRC/bsd/dev/fairlady/$v38_file"
 done
 python3 "$REPO/tools/gen-verified-root-inputs.py" \
