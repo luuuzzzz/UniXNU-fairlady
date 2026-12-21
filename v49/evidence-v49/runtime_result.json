@@ -1,0 +1,195 @@
+{
+  "version": "v49",
+  "date": "2026-12-21",
+  "time_window_asia_shanghai": [
+    "21:31:30.117",
+    "21:32:23.733"
+  ],
+  "constraints": [
+    "RAM-only fastboot boot/stage/oem ramdisk",
+    "no flash/erase/UFS/GPT/userdata/NVRAM write"
+  ],
+  "firmware": {
+    "file": "Mu-fairlady-v49.img",
+    "bytes": 3313664,
+    "sha256": "f0f16937b71d4acf62947e755202468645bc6d53ee2573cef74ba7556349d0aa"
+  },
+  "payload": {
+    "file": "Mu-fairlady-payload-v49.img",
+    "bytes": 188743680,
+    "sha256": "dc05f6e8b1f09ce1bf8cd38dd2e2405037d1a465b0e02918bdb871dfa879896d"
+  },
+  "timeline": {
+    "fastboot_boot_ok": "0.263s",
+    "fairlady_uefi_seen_after_s": 27.1,
+    "fastboot_stage_ok": "5.351s",
+    "oem_ramdisk_ok": "0.035s",
+    "first_live_log": "2.01s (1635 B)",
+    "panic_live_log": "3.55s (5625 B)",
+    "oem_reboot_sent": "6.83s OK",
+    "reboot_observed_adb": "19.65s",
+    "captures": 9,
+    "resetSeen": true
+  },
+  "live_log": {
+    "owner": 2,
+    "heartbeat": 225,
+    "stage": 621,
+    "stage_count": 207,
+    "panic": 1,
+    "fault": 5,
+    "banner": 1,
+    "screen_ready": 1,
+    "fb": "1216x2640",
+    "rowbytes": 4864,
+    "elapsed_s": 5.562,
+    "stage_label": "S6.21 LOAD_INIT_RETURNED",
+    "last_label": "S6.21 LOAD_INIT_RETURNED",
+    "panic_reason_truncated_96b": "initproc failed to start -- exit reason namespace 6 subcode 0x1 description: Library not loade",
+    "last_stage_ring": [
+      [
+        195,
+        "S6.13 DEVFS_MOUNTED"
+      ],
+      [
+        196,
+        "S6.22 PREBOOT_SYNTH_BEGIN"
+      ],
+      [
+        197,
+        "S6.23 CRYPTEX_DIRS_OK"
+      ],
+      [
+        198,
+        "S6.24 OS_GRAFT_OK"
+      ],
+      [
+        199,
+        "S6.25 APP_GRAFT_OK"
+      ],
+      [
+        200,
+        "S6.14 PRE_INPUT_INIT"
+      ],
+      [
+        201,
+        "S6.15 INPUT_INIT_DONE"
+      ],
+      [
+        202,
+        "S6.16 PRE_AUDIO_INIT"
+      ],
+      [
+        203,
+        "S6.17 AUDIO_INIT_DONE"
+      ],
+      [
+        204,
+        "S6.18 POST_MOUNT_INIT_DONE"
+      ],
+      [
+        205,
+        "S6.19 BSD_INIT_DONE"
+      ],
+      [
+        206,
+        "S6.20 PRE_LOAD_INIT_PROGRAM"
+      ],
+      [
+        207,
+        "S6.21 LOAD_INIT_RETURNED"
+      ],
+      [
+        208,
+        "PANIC CONFIRMED"
+      ]
+    ],
+    "root_auth_passed": true,
+    "cryptex_dirs_and_grafts_passed": true,
+    "bsd_init_completed": true,
+    "launchd_initproc_started": true,
+    "desktop_reached": false
+  },
+  "evidence_zip": {
+    "file": "v49-evidence-runtime.zip",
+    "bytes": 184005,
+    "sha256": "ff14f66b9d73a21515f11790115a1b10507d60e19d26e576749b27d348b7154a"
+  },
+  "files": [
+    {
+      "file": "fastboot_v49.log",
+      "bytes": 8288,
+      "sha256": "493704e68d2c7efdba7cee3ca8d9fcd64f3b980261ade4822be2b58bb09efeb8"
+    },
+    {
+      "file": "run-v49.ps1",
+      "bytes": 11720,
+      "sha256": "c98dd71f20d7d85b6fb683cd704bd5bdcf00edf1b58e63bb2031a4f4eeb55409"
+    },
+    {
+      "file": "payload-v49.json",
+      "bytes": 2054,
+      "sha256": "4cad26dcc698a7a79ebd4a452c8a8ea5061c11b7080e8a77354927a526d79ceb"
+    },
+    {
+      "file": "verify-v49.log",
+      "bytes": 1393,
+      "sha256": "4dbfc155298a2f14c9c3b91d268e707722589f2d89a77c0517263ae604a1dae9"
+    },
+    {
+      "file": "v49-evidence-runtime.zip",
+      "bytes": 184005,
+      "sha256": "ff14f66b9d73a21515f11790115a1b10507d60e19d26e576749b27d348b7154a"
+    },
+    {
+      "file": "v49_screen_001_2p0s.bmp",
+      "bytes": 9630774,
+      "sha256": "eb74d4a881cebc4ded68b7d770c82ef83e9374fc9c97c2d4f064cf279ac2e334"
+    },
+    {
+      "file": "v49_screen_002_3p5s.bmp",
+      "bytes": 9630774,
+      "sha256": "5ea3cf10afbd6e25cd57e28a548d0a572d162457f76d236a58dd9c8c7e0f161d"
+    },
+    {
+      "file": "v49_screen_002_3p5s.jpg",
+      "bytes": 175809,
+      "sha256": "d54e9947404187fd837f98b898c2db0dfca8402102cd66043cb0373cd3a494e4"
+    },
+    {
+      "file": "v49_live_log_001_2p0s.txt",
+      "bytes": 1635,
+      "sha256": "3ffbb64822008f6dde2d762d9fc15f89a117d571986fc3850b9548c88093ff9b"
+    },
+    {
+      "file": "v49_live_log_002_3p5s.txt",
+      "bytes": 5625,
+      "sha256": "b89db542cb1fd405142c99a58e97ad12195daef47205e8689a7f618cbe450d85"
+    },
+    {
+      "file": "v49_live_log_003_5p0s.txt",
+      "bytes": 5625,
+      "sha256": "1eada4c4660903862becd2e59918eca14926f4981bff02241967dbbc809edb20"
+    },
+    {
+      "file": "v49_live_log_004_5p4s.txt",
+      "bytes": 5625,
+      "sha256": "160411e2f7f83ec13b80cf2d6f61caf975fca70130cea281dc5e0117256562a9"
+    },
+    {
+      "file": "v49_live_log_005_5p8s.txt",
+      "bytes": 5625,
+      "sha256": "3ce7aef868cd0bc3d067376ebcf6f1caf48c8602af03930164f390b5bfdfc002"
+    },
+    {
+      "file": "v49_live_log_006_6p3s.txt",
+      "bytes": 5625,
+      "sha256": "1664265c98ec72a93c37f66d5b48cea0047c8705b95018b30bbb02a4f47f20b6"
+    },
+    {
+      "file": "v49_live_log_007_6p7s.txt",
+      "bytes": 5625,
+      "sha256": "d3a1e748be9f5533aa84ab2378ea45ef2314ad8a46a6be97cfa9669bbf96e83b"
+    }
+  ]
+}
