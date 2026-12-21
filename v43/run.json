@@ -1,0 +1,15 @@
+{
+  "version": "v43",
+  "status": "runtime_tested_live_mailbox_inactive",
+  "device_runtime_tested": true,
+  "live_mailbox_active": false,
+  "remote_reboot_verified": false,
+  "auto_reset_observed": true,
+  "evidence_dir": "v43/evidence-v43",
+  "runtime_result": "v43/evidence-v43/runtime_result.json",
+  "v43b": {
+    "prepared": true,
+    "device_tested": false,
+    "reason": "device not enumerated on Windows host before v43b run"
+  }
+}

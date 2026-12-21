@@ -1377,7 +1377,7 @@ FairladyResidentPrepare (
   ZeroMem (CommandLine, sizeof (CommandLine));
   CopyMem (CommandLine, Entry.Args, CmdLen);
   CmdLen += AsciiSPrint (CommandLine + CmdLen, sizeof (CommandLine) - CmdLen,
-                         " fairlady-live=0x%lx", (UINT64)LivePage);
+                         " fairlady-live=%lx", (UINT64)LivePage);
   if (CmdLen >= sizeof (CommandLine)) {
     Status = EFI_BAD_BUFFER_SIZE;
     goto Fail;

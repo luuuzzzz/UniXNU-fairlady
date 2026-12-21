@@ -1,0 +1,26 @@
+FAIRLADY LIVE OBSERVER v1
+owner=0 heartbeat=0 stage=0 stage_count=0 panic=0 fault=0 banner=0
+boot_args=0x00000008C9A08000 kernel_pa=0x00000008C0004000 live_pa=0x00000008C9B2C000
+screen_ready=1 fb=1216x2640 row=4864 elapsed=8.042s
+stage_label=
+last_label=
+substage=0 sub_count=0 label=
+panic_reason=
+fault kind=0xFFFFFFFF result=0xFFFFFFFFFFFFFFFF esr=0x0000000000000000 elr=0x0000000000000000
+fault far=0x0000000000000000 spsr=0x0000000000000000 hk=0 vf_ok=0 vf_fail=0 fast_ok=0 recover_ok=0
+---- STAGE RING (last 0 of 0) ----
+---- UEFI CONSOLE LOG (tail 4096) ----
+
+fastboot: controller event signalled
+fastboot: UsbDevice protocol Success after 0 tries
+fastboot: StartEx Success after 0 tries
+fastboot: ready as fairlady-uefi
+fastboot: waiting 180 s for a payload (fastboot stage, then oem ramdisk)
+fastboot: payload volume published (188743680 bytes)
+fastboot: payload volume published after 4660 ms
+fastboot: poll timer re-armed
+fairlady: \EFI\UniXNU\unixnu.toml on volume 2
+fairlady v43: resident prepared entry=0x8C75754A8 args=0x8C9A08000 window=0x130000000 used=0x9B2C000 live=0x8C9B2C000 cpu=0x400
+fairlady v43: kernel va=0xFFFFFFF007004000 pa=0x8C0004000 video=0xFC800000 1216x2640 row=4864
+fairlady v43: command line: -v serial=0 debug=0x14e cpus=1 kt_fixed_zones=240 sheng-data-persist=2 -no_slto_panic native-ufs-root=1 native-ufs-diagnostics=1 fairlady-live=0x8C9B2C000
+fairlady v43: PSCI CPU_ON 0x400 entry=0x8C9B2D000 info=0x8C9B2F000 args=0x8C9A08000; CPU0 enters resident observer

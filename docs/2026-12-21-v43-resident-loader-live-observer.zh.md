@@ -60,10 +60,23 @@
 - 离线校验 `tools/verify-v38-final-payload.py` PASS（`verified: true`，`v43/verify-v43.log`）：FAT16 内容、SHA256SUMS、ADT cpu0/reg、trustcache sidecar 与 owner-policy 固定值全部通过；7 个文件哈希写入 manifest。
 - `v43/run-v43.ps1` payload SHA 已替换为 `f3614d...96b7`，并在 `oem ramdisk` 后增加 2 秒稳定等待避免 BDS resident prepare 阶段与首个 fastboot 命令竞争；Windows 侧 `Parser::ParseFile` 返回 `PARSER OK`。
 
-## v43 实机运行
+## v43 实机运行（2026-12-21 15:45:33–15:47:06，Windows LULUZ）
 
-- 2026-12-21 13:38（Windows LULUZ）：`adb -P 5037 devices -l` 曾枚举到 `3B164G01TZH00000 device product:PLZ110 model:PLZ110 device:OP64DDL1 transport_id:1`；`fastboot devices` 为空。
-- 2026-12-21 13:54–13:56：再次检查时 `adb devices` 为空、`fastboot devices` 为空，`Get-PnpDevice` 未见任何 `USB\VID_22D9*` / WPD / ADB 节点（USB 总线仅见集线器和其它外设）。设备在主机侧已不在线，v43 RAM-only 实机流程尚未启动；需重新连接/唤醒手机后执行 `v43/run-v43.ps1`。
+- 设备重新连接后，单次 RAM-only 执行 `v43/run-v43.ps1`：`adb reboot bootloader` 后 8.7s 见 bootloader，`fastboot boot v43/Mu-fairlady-v43.img` OK，27.1s 见 `fairlady-uefi`；`fastboot stage` 184320 KB OK（5.36s），`oem ramdisk` OK（0.035s）。
+- CPU0 常驻 loader 成功应答 USB fastboot：2.01s 首次 `oem live-log` 成功，到 32.4s 共采到 59 份 `v43_live_log_*.txt`（1511–1512 B）与 6 张 `v43_screen_*.bmp`（2.0/7.2/12.4/17.6/22.8/28.0s，9,630,774 B）；首张 2.0s 截屏已显示 XNU 苹果标/进度条和 `PANIC CONFIRMED`，后续稳定显示 `STG=S6.3 S6.03 IOFINDBSD_WAIT_ROOT_MATCHING`、`ESR=0x0000000096000046 ELR=0xFFFFFFF00E57D91C FAR=0xFFFFFFF6A2B7C000 SPSR=0x40400204`、`REASON UFS ROOT FAILURE: HIB UIC_RC HCS=00000010F IS=00000004 A2=00000001 STAGE=HIBERN`、`AUTO RESET 30S PSCI`。这同时证明 CPU4（MPIDR `0x400`）成功被 `PSCI CPU_ON` 拉起并运行到 XNU panic。
+- 但 59 份 live-log 始终为 `owner=0 heartbeat=0 stage=0 stage_count=0 panic=0 fault=0 banner=0`、stage ring 为空；屏幕没有 `LIVE OBSERVER WAIT REBOOT`，XNU 走 v42 的 30s PSCI 回退，在 `oem ramdisk` 后 44.40s 主机重新看到 Android ADB（`3B164G01TZH00000 ... transport_id=2`），脚本记录 `rebootSent=False resetSeen=True resetAt=44.4029958 captures=65`。因此 v43 已验证 CPU0 常驻 loader/USB 命令通道，但 XNU live mailbox 未激活，远程 `oem reboot` 尚未触发。
+- 原始证据已归档 `v43/evidence-v43/`：`evidence-v43-runtime.zip`（576,481 B，SHA-256 `47f24d628cb9dbbacaf8a793a2269959c6d363e3adcfe9dc8ec28ddbd4696b80`，CDN `https://aka.doubaocdn.com/s/p8YvNsUyxG`）、`fastboot_v43.log`、59 份 live-log、6 份 BMP + 2 份 JPG、`runtime_result.json`；`v43/run.json` 记录 `device_runtime_tested=true`、`live_mailbox_active=false`、`remote_reboot_verified=false`。
+
+### 根因（已静态确认）
+
+- loader 日志中的实际 command line 为 `... fairlady-live=0x8C9B2C000`；而 XNU `fairlady_live_init()` 在匹配 `fairlady-live=` 后只接受连续十六进制字符 `[0-9a-fA-F]`，遇到 `0x` 中的 `x` 立即 break，得到 `digits=1`、`parsed=0`，随后被 `(digits==0 || (parsed&0xFFF)!=0 || parsed<0x100000)` 判定失败并提前 `return`。因此 `g_live_pa/g_live_active` 保持 0，mailbox 从未初始化/写入，`fairlady_live_ptr()` 在 panic 时为 NULL，只能走 `AUTO RESET 30S PSCI`；这与 59 份 `owner=0` live-log、无 `LIVE OBSERVER WAIT REBOOT` 屏显以及 30s 后自动复位完全一致。
+
+### v43b 最小修复（已构建并静态校验，待实机）
+
+- 仅修改 UEFI 一行格式串：`FairladyResidentBoot.c` 中 `" fairlady-live=0x%lx"` → `" fairlady-live=%lx"`，使 loader 向 `/chosen` command line 追加纯十六进制地址 `fairlady-live=8C9B2C000`，直接匹配 XNU 现有解析器；XNU 内核与 payload 未改动，继续复用 v43 内核/payload（`a0f2c7b9...b4868` / `f3614d...96b7`）。
+- 本地重新运行 `build_uefi.py -d fairlady -r DEBUG` 成功（15:55，Success），生成 `v43b/Mu-fairlady-v43b.img` 3,313,664 B SHA-256 `f0f16937b71d4acf62947e755202468645bc6d53ee2573cef74ba7556349d0aa`；静态检查确认 `BdsDxe.efi` 中旧串 `fairlady-live=0x%lx` 已消失、新串 `fairlady-live=%lx` 存在，`v43b/Mu-fairlady-payload-v43b.img` 与 v43 逐字节一致，`v43b/verify-v43b.log` 已记录。
+- `v43b/run-v43b.ps1` 在 v43 脚本基础上增加：live-log 一旦出现 `owner=2` 即记录 `PANIC OBSERVED IN LIVE-LOG`、强制抓一张 panic 截屏，3s 后跳出观察循环并向常驻 loader 发送 `oem reboot`，再等待 ADB/fastboot 重新枚举；若 live-log 始终未出现 `owner=2`，则保持 120s 观察窗口后在窗口末尾发送 `oem reboot`（兜底）。
+- v43b 固件/脚本已同步到 Windows `v43b/`，`Parser::ParseFile` 返回 `PARSER OK`；但准备实机运行前 Windows 主机在 15:57:37–15:58:14 轮询中已看不到任何 `USB\VID_22D9*` 节点，`adb devices` 与 `fastboot devices` 均为空，因此 v43b 尚未实机执行（`v43b device_tested=false`），下一步需用户重新插线并点亮手机。
 
 ## 双端同步与归档
 
@@ -73,8 +86,9 @@
   - `run-v43.ps1` 10,512 B SHA-256 `adc625135570439ac8010b0ed1e2e907f7b82af63ef374e913ae5711b1286f48`
   - `payload-v43.json`、`verify-v43.log`；Windows `Parser::ParseFile` 检查 `PARSER OK`。
 - 共享临时 CDN：firmware `https://aka.doubaocdn.com/s/LfGhnAF5lq`、payload `https://aka.doubaocdn.com/s/wDIE8xNfcM`、run 脚本 `https://aka.doubaocdn.com/s/mr4yEkUoF2`、manifest `https://aka.doubaocdn.com/s/3BaTwskfcp`、verify 日志 `https://aka.doubaocdn.com/s/AMkGyjHS6J`。
+- v43b 已同步到 Windows `v43b/`：`Mu-fairlady-v43b.img`（3,313,664 B，SHA-256 `f0f16937...9d0aa`）、`Mu-fairlady-payload-v43b.img`（188,743,680 B，SHA-256 `f3614d...96b7`，与 v43 payload 相同）、`run-v43b.ps1`（11,046 B，SHA-256 `803bf503...0acbe`）、`payload-v43b.json`（2,124 B，SHA-256 `b5abd6f7...23dd`）、`verify-v43b.log`（836 B，SHA-256 `eb88a11b...945b10`）。CDN：firmware `https://aka.doubaocdn.com/s/bJ41NFcmcu`、run 脚本 `https://aka.doubaocdn.com/s/5VDGcBJmnS`、manifest `https://aka.doubaocdn.com/s/avqGCrQRAA`、verify 日志 `https://aka.doubaocdn.com/s/h9l7hZuufg`。`v43/evidence-v43/` 已回传 VM 并归档。
 
 ## 风险边界与下一步
 
-- 当前下一步仅剩 v43 RAM-only 实机：手机重新在 Windows 主机枚举（ADB 或 bootloader fastboot）后，运行 `v43\run-v43.ps1`，由 CPU0 常驻 loader 应答 `oem live-log`/`oem screenshot`/`get_staged`/`oem reboot`，记录 120 秒观察窗口与远程重启证据。
-- 若 CPU4 MPIDR `0x400` 在 SM8850 fairlady 上未被 `PSCI CPU_ON` 接受，`oem live-log`/屏幕会保留 loader 状态；后续按实机证据调整 ADT `cpu_regs`（候选 CPU5 `0x500` 或 prime `0x10000`），不改 UB 持久分区。
+- 下一步仅在手机重新于 Windows 主机枚举（ADB 或 bootloader fastboot）后执行一次 `pwsh -NoProfile -File .\v43b\run-v43b.ps1`：验证 `oem live-log` 是否出现 `owner=1`、`S0 LIVE_INIT`、stage ring 与 panic 时 `owner=2`/`panic_reason`，以及是否显示 `LIVE OBSERVER WAIT REBOOT` 并在脚本发送 `oem reboot` 后重新枚举 ADB。若仍 `owner=0`，需检查 alias/邮件箱可见性或把 XNU 解析器改为显式支持 `0x` 前缀后重建内核。
+- 约束不变：RAM-only，`fastboot boot` → `fastboot stage` → `oem ramdisk`；不 flash/erase、不写 UFS/GPT/userdata/NVRAM、不持久化 `set_active`、不改 xbl/abl/厂商 PE32、不手改 `kernel.json`、不重跑 GptMaint/M2。即使 v43b 远程 `oem reboot` 成功，也只证明本次 RAM-only 观察与复位链路，不代表挂根/Data seed/launchd/用户态/桌面。

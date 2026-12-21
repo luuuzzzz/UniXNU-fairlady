@@ -1,0 +1,82 @@
+{
+  "version": "v43",
+  "tested_at_local": "2026-12-21T15:45:33+08:00..2026-12-21T15:47:06+08:00",
+  "host_environment": "Windows LULUZ (client:582478:1817947600081946)",
+  "mode": "RAM-only: fastboot boot -> fastboot stage -> oem ramdisk; no flash/erase/UFS/GPT/userdata/NVRAM write",
+  "device": {
+    "serial": "3B164G01TZH00000",
+    "product": "PLZ110",
+    "model": "PLZ110",
+    "device": "OP64DDL1"
+  },
+  "firmware": {
+    "file": "v43/Mu-fairlady-v43.img",
+    "bytes": 3313664,
+    "sha256": "4f884ad43685c4833d9eace5d98163392c67a3e90d8ca5d763403f23e32e1dae"
+  },
+  "payload": {
+    "file": "v43/Mu-fairlady-payload-v43.img",
+    "bytes": 188743680,
+    "sha256": "f3614d298b13b7c63dc8a6b49402d083975833c83d7ddb2ebf6a3cbb0a6d96b7"
+  },
+  "timeline": {
+    "adb_reboot_bootloader": "15:45:33.666",
+    "bootloader_seen_s": 8.7,
+    "fastboot_boot_ok": "15:45:48",
+    "fairlady_uefi_seen_s": 27.1,
+    "fastboot_stage_kb": 184320,
+    "fastboot_stage_s": 5.36,
+    "oem_ramdisk_ok": "15:46:21.65",
+    "first_live_log_s": 2.01,
+    "last_live_log_s": 32.4,
+    "adb_reenumerated_s": 44.4029958,
+    "reset_seen": true,
+    "reboot_sent_by_host": false
+  },
+  "loader": {
+    "cpu0_resident": true,
+    "commands_ok": [
+      "oem live-log",
+      "get_staged",
+      "oem screenshot"
+    ],
+    "live_log_count": 59,
+    "screenshot_count": 6,
+    "first_live_log_bytes": 1511,
+    "last_live_log_bytes": 1512
+  },
+  "xnu": {
+    "cpu4_started": true,
+    "screenshot_panic": "STG=S6.3 S6.03 IOFINDBSD_WAIT_ROOT_MATCHING; ESR=0x0000000096000046 ELR=0xFFFFFFF00E57D91C FAR=0xFFFFFFF6A2B7C000 SPSR=0x40400204; REASON UFS ROOT FAILURE: HIB UIC_RC HCS=00000010F IS=00000004 A2=00000001 STAGE=HIBERN; AUTO RESET 30S PSCI"
+  },
+  "live_mailbox": {
+    "owner": 0,
+    "heartbeat": 0,
+    "stage": 0,
+    "stage_count": 0,
+    "panic": 0,
+    "active": false,
+    "all_59_logs_zero": true,
+    "mailbox_pa": "0x8C9B2C000",
+    "boot_args_pa": "0x8C9A08000",
+    "kernel_pa": "0x8C0004000"
+  },
+  "panic_fallback": {
+    "auto_reset_30s_psci_shown": true,
+    "reset_observed": true
+  },
+  "root_cause": {
+    "summary": "UEFI appended fairlady-live=0x8C9B2C000 but XNU fairlady_live_init() parses only raw hex digits; it stops at 'x', produces parsed=0/digits=1 and returns early, leaving g_live_active=0 and mailbox never initialized.",
+    "command_line": "-v serial=0 debug=0x14e cpus=1 kt_fixed_zones=240 sheng-data-persist=2 -no_slto_panic native-ufs-root=1 native-ufs-diagnostics=1 fairlady-live=0x8C9B2C000",
+    "fixed_in": "v43b"
+  },
+  "v43b": {
+    "firmware": "v43b/Mu-fairlady-v43b.img",
+    "firmware_sha256": "f0f16937b71d4acf62947e755202468645bc6d53ee2573cef74ba7556349d0aa",
+    "payload": "v43b/Mu-fairlady-payload-v43b.img",
+    "payload_sha256": "f3614d298b13b7c63dc8a6b49402d083975833c83d7ddb2ebf6a3cbb0a6d96b7",
+    "change": "UEFI FairladyResidentBoot.c commandline format string fairlady-live=0x%lx -> fairlady-live=%lx; payload byte-identical to v43",
+    "device_tested": false,
+    "blocked_reason": "Windows host saw no USB VID_22D9 device / no adb / no fastboot at 2026-12-21 15:57:37-15:58:14 +08:00"
+  }
+}
