@@ -47,6 +47,20 @@ cp "$REPO/xnu12377/files/osfmk/minicrypto/mc_digests.c" \
    "$ANNIBALE_KERNEL/xnu26/files/osfmk/minicrypto/mc_digests.c"
 echo "+ staged v26 minicrypto overrides into $ANNIBALE_KERNEL/xnu26/files/osfmk/minicrypto" | tee -a "$LOG"
 
+# v47: annibale's xnu/files ships bsd/miscfs/apfs/apfs_vnops_write.inc and build-macos.sh
+# re-syncs it over $SRC on every invocation.  Stage the fairlady-patched copy into the
+# second overlay (xnu26/files, copied last) so FSIOC_KERNEL_ROOTAUTH is acknowledged by
+# the APFS vnode ioctl after VerifiedRoot has authenticated every served UFS block.
+mkdir -p "$ANNIBALE_KERNEL/xnu26/files/bsd/miscfs/apfs"
+cp "$REPO/xnu12377/files/bsd/miscfs/apfs/apfs_vnops_write.inc" \
+   "$ANNIBALE_KERNEL/xnu26/files/bsd/miscfs/apfs/apfs_vnops_write.inc"
+if ! grep -q 'FAIRLADY XNU V47 ROOTAUTH' "$ANNIBALE_KERNEL/xnu26/files/bsd/miscfs/apfs/apfs_vnops_write.inc" ||
+   ! grep -q 'case FSIOC_KERNEL_ROOTAUTH:' "$ANNIBALE_KERNEL/xnu26/files/bsd/miscfs/apfs/apfs_vnops_write.inc"; then
+  echo "BLOCKED: v47 APFS ROOTAUTH overlay missing from xnu26/files" >&2
+  exit 1
+fi
+echo "+ staged v47 APFS ROOTAUTH override into $ANNIBALE_KERNEL/xnu26/files/bsd/miscfs/apfs" | tee -a "$LOG"
+
 if [ ! -d "$SRC/.git" ]; then
   run_logged bash "$ANNIBALE_KERNEL/xnu26/apply.sh" "$SRC"
   cp -a "$REPO/xnu12377/files/." "$SRC/"
@@ -260,6 +274,11 @@ cp "$ANNIBALE_KERNEL/xnu-deps/build/pthread/inc/TargetConditionals.h" \
   "$SRC/BUILD/obj/EXPORT_HDRS/iokit/TargetConditionals.h"
 run_logged bash "$ANNIBALE_KERNEL/xnu26/deps-macos.sh" --stage2
 run_logged bash "$ANNIBALE_KERNEL/xnu26/build-macos.sh"
+if ! grep -q 'FAIRLADY XNU V47 ROOTAUTH' "$SRC/bsd/miscfs/apfs/apfs_vnops_write.inc" ||
+   ! grep -q 'case FSIOC_KERNEL_ROOTAUTH:' "$SRC/bsd/miscfs/apfs/apfs_vnops_write.inc"; then
+  echo "BLOCKED: v47 APFS ROOTAUTH overlay did not reach $SRC/bsd/miscfs/apfs/apfs_vnops_write.inc" >&2
+  exit 1
+fi
 
 BUILT="$SRC/BUILD/obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837"
 cp "$BUILT" "$REPO/out/fairlady/kernel/kernel.macho"

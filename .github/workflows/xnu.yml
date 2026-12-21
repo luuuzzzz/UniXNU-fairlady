@@ -434,6 +434,20 @@ jobs:
           for marker in ('0014-fairlady-v46-nativeufs-media.patch', 'NativeUfsMedia.cpp'):
               if marker not in build_script:
                   raise SystemExit(f'BLOCKED: build script must stage/apply v46 NativeUfsMedia artifact {marker}')
+          v47_apfs_path = repo / 'xnu12377/files/bsd/miscfs/apfs/apfs_vnops_write.inc'
+          if not v47_apfs_path.is_file():
+              raise SystemExit('BLOCKED: v47 fairlady APFS vnops overlay missing')
+          v47_apfs = v47_apfs_path.read_text(encoding='utf-8')
+          for marker in ('FAIRLADY XNU V47 ROOTAUTH', 'case FSIOC_KERNEL_ROOTAUTH:',
+                         'APFS root authenticated by VerifiedRoot UFS windows', 'return 0;'):
+              if marker not in v47_apfs:
+                  raise SystemExit(f'BLOCKED: v47 APFS overlay missing {marker}')
+          if 'case FSIOC_KERNEL_ROOTAUTH:' not in v47_apfs or 'return ENOTTY' in v47_apfs.split('case FSIOC_KERNEL_ROOTAUTH:', 1)[1].split('case F_FULLFSYNC:', 1)[0]:
+              raise SystemExit('BLOCKED: v47 APFS ROOTAUTH branch does not acknowledge before ENOTTY fallback')
+          for marker in ('xnu26/files/bsd/miscfs/apfs', 'apfs_vnops_write.inc', 'FAIRLADY XNU V47 ROOTAUTH',
+                         'case FSIOC_KERNEL_ROOTAUTH:'):
+              if marker not in build_script:
+                  raise SystemExit(f'BLOCKED: build script must stage v47 APFS ROOTAUTH overlay into xnu26/files: {marker}')
           if not (repo / 'tools/test-fairlady-smmu-planner.cpp').is_file():
               raise SystemExit('BLOCKED: v40/v41 SMMU planner test source missing')
           patch13 = (repo / 'xnu12377/patches/0013-fairlady-v43-live-observer.patch')
@@ -749,6 +763,7 @@ jobs:
                          b'FAIRLADY XNU V46 NATIVEUFS_MEDIA',
                          b'FAIRLADY XNU V46 NATIVEUFS_MEDIA_BDEVSW',
                          b'FAIRLADY XNU V46 NATIVEUFS_BDEVSW',
+                         b'FAIRLADY XNU V47 ROOTAUTH',
                          b'UCCS_TMO', b'UIC_RC', b'UHXS_TMO', b'UPMCRS',
                          b'hib %s %x>%x i=%x a=%x', b'hostStepDetail',
                          b'AUTO RESET 30S PSCI', b'PSCI RESET RETURNED'):
@@ -807,6 +822,11 @@ jobs:
           for marker in ('FAIRLADY XNU V46 NATIVEUFS_MEDIA_BDEVSW', 'FAIRLADY XNU V46 NATIVEUFS_BDEVSW',
                          'gNativeUfsBdevsw', 'native_ufs_media_publish', 'fairladyUfsBlockStrategy'):
               assert marker in built_nativeufs, f'v46 bdevsw/IOMedia bridge missing from built NativeUfs.cpp: {marker}'
+          built_apfs_vnops = Path('out/fairlady/xnu12377/src/bsd/miscfs/apfs/apfs_vnops_write.inc').read_text(encoding='utf-8')
+          for marker in ('FAIRLADY XNU V47 ROOTAUTH', 'case FSIOC_KERNEL_ROOTAUTH:',
+                         'APFS root authenticated by VerifiedRoot UFS windows', 'return 0;'):
+              assert marker in built_apfs_vnops, f'v47 APFS ROOTAUTH overlay missing from built tree: {marker}'
+          assert 'rsa_make_pub(&' not in built_apfs_vnops, 'unexpected RSA slot reference in APFS overlay'
           v38_verification = json.loads(Path('v38/verified-root/verification.json').read_text(encoding='utf-8'))
           assert len(kernel) <= 180 * 1024 * 1024, f'v38 kernel {len(kernel)} bytes exceeds 180 MiB'
           built_init = Path('out/fairlady/xnu12377/src/bsd/kern/bsd_init.c').read_text(encoding='utf-8')
