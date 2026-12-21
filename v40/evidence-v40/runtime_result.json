@@ -1,0 +1,59 @@
+{
+  "schema": "fairlady-v40-runtime-result/v1",
+  "date": "2026-12-21",
+  "attempt": "single RAM-only: fastboot boot v37/Mu-fairlady.img -> fairlady-uefi -> stage v40 payload -> oem ramdisk",
+  "run_script": "v40/run-v40.ps1",
+  "host": "Windows LULUZ / PowerShell 7.6.4",
+  "runtime_logs_archive": {
+    "path": "v40/evidence-v40/v40_runtime_logs_20261221.zip",
+    "bytes": 113025,
+    "sha256": "662bbece0b7130ab567bfd2f1a6cf40afc7417020b1a2aee9f9de96b17c4056b",
+    "contains": [
+      "fastboot_v40.log",
+      "payload-v40.json",
+      "run-v40.ps1",
+      "v40_screen_8p0s.jpg",
+      "v40_oem_log_0p0s.txt",
+      "v40_oem_log_1p4s.txt",
+      "v40_oem_log_2p7s.txt",
+      "v40_oem_log_4p0s.txt",
+      "v40_oem_log_5p3s.txt",
+      "v40_oem_log_6p6s.txt",
+      "v40_oem_log_8p0s.txt",
+      "v40_oem_log_9p3s.txt"
+    ]
+  },
+  "panic": {
+    "banner": "PANIC CONFIRMED",
+    "stage": "S6.3 S6.03 IOFINDBSD_WAIT_ROOT_MATCHING",
+    "reason": "UFS ROOT FAILURE: RESERVED CONTEXT BANK NOT BYPASS STAGE=SMMU PLANNING RESULT=",
+    "photo": {
+      "path": "v40/evidence-v40/v40_smmu_reserved_not_bypass_photo.jpg",
+      "bytes": 1695653,
+      "sha256": "fe31c447f01d15d5dbf03d2698205b535e5dc77233b509ac9f8d189ea77bd82c",
+      "source_url": "https://aka.doubaocdn.com/s/nv512Ah231"
+    },
+    "crop": {
+      "path": "v40/evidence-v40/v40_smmu_reserved_not_bypass_crop.png",
+      "bytes": 3519665,
+      "sha256": "849a8fd3047a25b07ab7a65eb6cccd67c0728a28bd22032febafff779222990d"
+    }
+  },
+  "usb": {
+    "fairlady_uefi_disappeared_after_oem_ramdisk_s": 11.56,
+    "fairlady_uefi_absent_after_disappearance": true,
+    "fastboot_devices_empty": true,
+    "adb_devices_empty": true
+  },
+  "runtime_verdict": "v40 passed the v39 conflicting-stream check but rejected the existing UFS stream-0x60 context bank at SMMU planning (reserved context bank not bypass); no root mount, no Data seed initialization, no launchd and no desktop evidence. Device is halted in panic and needs a physical reboot.",
+  "device_runtime_tested": false,
+  "writes": {
+    "mode": "RAM-only",
+    "flash": false,
+    "erase": false,
+    "ufs_write": false,
+    "gpt_write": false,
+    "userdata_write": false,
+    "nvram_write": false
+  }
+}

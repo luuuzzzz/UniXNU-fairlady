@@ -1,0 +1,80 @@
+{
+  "schema": "fairlady-v41-run/v1",
+  "ci": {
+    "run_id": 50718017393,
+    "run_number": 57,
+    "job_id": 156503572187,
+    "head_sha": "da2e6d3974c338474f3c7502af9063ed35ad4937",
+    "artifact": "fairlady-xnu-57",
+    "artifact_id": 17403884490,
+    "artifact_bytes": 235842269,
+    "conclusion": "success",
+    "updated_at": "2026-12-21T03:20:44Z"
+  },
+  "kernel": {
+    "path": "v41/kernel/kernel.macho",
+    "bytes": 138664504,
+    "sha256": "066525d20c0dec72de37d37c82fb29403ea83c915b5dc65f63f303c415689f45"
+  },
+  "kernel_json": {
+    "path": "v41/kernel/kernel.json",
+    "bytes": 15342,
+    "sha256": "454ff9c332852565317c02cf816fdc2f565ed6cef6602cd6ef0b015ae8719d01"
+  },
+  "payload": {
+    "path": "v41/Mu-fairlady-payload-v41.img",
+    "bytes": 188743680,
+    "sha256": "3bf9d4e578448d9f95079c596a20a25b8cb95e4077103580a879c0d3f5487dd7"
+  },
+  "manifest": {
+    "path": "v41/payload-v41.json",
+    "bytes": 2054,
+    "sha256": "2d94a0fe2eef03d756539004f355c6349eb6e1596431afbd14e41cf84a233e88"
+  },
+  "adt": {
+    "path": "v41/payload-root/EFI/UniXNU/Payloads/kernel.macho.adt",
+    "bytes": 11604,
+    "sha256": "1f3e8171a32e175f56722224200859e3288cf498898d95cda9adfb791c45a312"
+  },
+  "run_script": {
+    "path": "v41/run-v41.ps1",
+    "bytes": 9672,
+    "sha256": "77d165b03039367ac295371baf08f1ccac1c68f6f20eace15a686c8dba5e7968"
+  },
+  "ci_gates": {
+    "smmu_planner_test": [
+      "PASS: v41 retarget preserves old context, skips occupied banks and refuses ambiguous mappings",
+      "PASS: v40 lower-bank/bank0 reuse, exclusivity, precise refusal, CBA2R repair"
+    ],
+    "panic_format_test": "PASS: real XNU panic/with_options/with_data wrappers, native va_list, early common hook and inactive fallback"
+  },
+  "static_verification": {
+    "online_verified": true,
+    "v40_marker": "FAIRLADY XNU V40 SMMU REUSE existing-bank",
+    "v41_markers": [
+      "FAIRLADY XNU V41 SMMU RETARGET fallback",
+      "FAIRLADY XNU V41 SMMU RETARGET oldbank=%u oldsmr=%x olds2cr=%x newbank=%u"
+    ],
+    "diagnostic_format": "SMMU %s smr=%08x s2cr=%08x",
+    "device_runtime_tested": false
+  },
+  "previous_v40_device_result": {
+    "path": "v40/evidence-v40/runtime_result.json",
+    "result": "failed at XNU S6.03 IOFINDBSD_WAIT_ROOT_MATCHING: RESERVED CONTEXT BANK NOT BYPASS STAGE=SMMU PLANNING",
+    "device_runtime_tested": false
+  },
+  "host_sync": {
+    "windows_v41_payload_sha256": "3bf9d4e578448d9f95079c596a20a25b8cb95e4077103580a879c0d3f5487dd7",
+    "windows_payload_bytes": 188743680,
+    "windows_manifest_sha256": "2d94a0fe2eef03d756539004f355c6349eb6e1596431afbd14e41cf84a233e88",
+    "windows_run_script_sha256": "77d165b03039367ac295371baf08f1ccac1c68f6f20eace15a686c8dba5e7968",
+    "payload_cdn": "https://aka.doubaocdn.com/s/aWCCwN5CLV",
+    "manifest_cdn": "https://aka.doubaocdn.com/s/nP01nsPTP1",
+    "run_script_cdn": "https://aka.doubaocdn.com/s/1V9KvXA57F",
+    "windows_parser_check": "PARSER OK",
+    "device_online_readonly_check": {
+      "adb_devices_empty": true,
+      "fastboot_devices_empty": true
+    }
+  }
+}
