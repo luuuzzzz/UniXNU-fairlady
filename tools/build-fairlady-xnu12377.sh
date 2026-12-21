@@ -61,6 +61,18 @@ if ! grep -q 'FAIRLADY XNU V47 ROOTAUTH' "$ANNIBALE_KERNEL/xnu26/files/bsd/miscf
 fi
 echo "+ staged v47 APFS ROOTAUTH override into $ANNIBALE_KERNEL/xnu26/files/bsd/miscfs/apfs" | tee -a "$LOG"
 
+# v49: annibale's apfs_vfsops.c registers kern.apfs_synthetic without CTLFLAG_KERN.
+# kernel_sysctlbyname() from bsd_init is rejected by sysctl_root (EPERM) unless the
+# leaf carries CTLFLAG_KERN; stage the fairlady copy into xnu26/files (copied last).
+cp "$REPO/xnu12377/files/bsd/miscfs/apfs/apfs_vfsops.c" \
+   "$ANNIBALE_KERNEL/xnu26/files/bsd/miscfs/apfs/apfs_vfsops.c"
+if ! grep -q 'FAIRLADY XNU V49 SYNTH_SYSCTL' "$ANNIBALE_KERNEL/xnu26/files/bsd/miscfs/apfs/apfs_vfsops.c" ||
+   ! grep -q 'CTLFLAG_KERN | CTLFLAG_LOCKED' "$ANNIBALE_KERNEL/xnu26/files/bsd/miscfs/apfs/apfs_vfsops.c"; then
+  echo "BLOCKED: v49 APFS synthetic sysctl overlay missing from xnu26/files" >&2
+  exit 1
+fi
+echo "+ staged v49 APFS synthetic-sysctl override into $ANNIBALE_KERNEL/xnu26/files/bsd/miscfs/apfs" | tee -a "$LOG"
+
 if [ ! -d "$SRC/.git" ]; then
   run_logged bash "$ANNIBALE_KERNEL/xnu26/apply.sh" "$SRC"
   cp -a "$REPO/xnu12377/files/." "$SRC/"

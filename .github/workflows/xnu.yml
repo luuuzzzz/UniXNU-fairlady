@@ -461,6 +461,20 @@ jobs:
                          'fairlady_v48_cryptex_prepare'):
               if marker not in build_script:
                   raise SystemExit(f'BLOCKED: build script must apply/check v48 cryptex graft artifact {marker}')
+          v49_apfs_vfsops_path = repo / 'xnu12377/files/bsd/miscfs/apfs/apfs_vfsops.c'
+          if not v49_apfs_vfsops_path.is_file():
+              raise SystemExit('BLOCKED: v49 fairlady APFS vfsops overlay missing')
+          v49_apfs_vfsops = v49_apfs_vfsops_path.read_text(encoding='utf-8')
+          for marker in ('FAIRLADY XNU V49 SYNTH_SYSCTL', 'apfs_vfsops.c',
+                         'apfs_synthetic', 'CTLFLAG_KERN | CTLFLAG_LOCKED'):
+              if marker not in v49_apfs_vfsops:
+                  raise SystemExit(f'BLOCKED: v49 APFS vfsops overlay missing {marker}')
+          if 'CTLTYPE_STRING | CTLFLAG_RW | CTLFLAG_KERN | CTLFLAG_LOCKED' not in v49_apfs_vfsops:
+              raise SystemExit('BLOCKED: v49 kern.apfs_synthetic is not CTLFLAG_KERN')
+          for marker in ('apfs_vfsops.c', 'FAIRLADY XNU V49 SYNTH_SYSCTL',
+                         'CTLFLAG_KERN | CTLFLAG_LOCKED'):
+              if marker not in build_script:
+                  raise SystemExit(f'BLOCKED: build script must stage v49 APFS synthetic sysctl overlay: {marker}')
           if not (repo / 'tools/test-fairlady-smmu-planner.cpp').is_file():
               raise SystemExit('BLOCKED: v40/v41 SMMU planner test source missing')
           patch13 = (repo / 'xnu12377/patches/0013-fairlady-v43-live-observer.patch')
@@ -841,6 +855,11 @@ jobs:
                          'APFS root authenticated by VerifiedRoot UFS windows', 'return 0;'):
               assert marker in built_apfs_vnops, f'v47 APFS ROOTAUTH overlay missing from built tree: {marker}'
           assert 'rsa_make_pub(&' not in built_apfs_vnops, 'unexpected RSA slot reference in APFS overlay'
+          built_apfs_vfsops = Path('out/fairlady/xnu12377/src/bsd/miscfs/apfs/apfs_vfsops.c').read_text(encoding='utf-8')
+          for marker in ('FAIRLADY XNU V49 SYNTH_SYSCTL',
+                         'CTLTYPE_STRING | CTLFLAG_RW | CTLFLAG_KERN | CTLFLAG_LOCKED',
+                         'apfs_sysctl_synthetic'):
+              assert marker in built_apfs_vfsops, f'v49 APFS synthetic sysctl overlay missing from built tree: {marker}'
           v38_verification = json.loads(Path('v38/verified-root/verification.json').read_text(encoding='utf-8'))
           assert len(kernel) <= 180 * 1024 * 1024, f'v38 kernel {len(kernel)} bytes exceeds 180 MiB'
           built_init = Path('out/fairlady/xnu12377/src/bsd/kern/bsd_init.c').read_text(encoding='utf-8')
