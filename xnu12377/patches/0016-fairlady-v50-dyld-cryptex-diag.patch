@@ -27,7 +27,7 @@ index fe424c3..5d63ece 100644
 +		snprintf(label, sizeof(label), "S6.26 %s LOOKUP_%d", tag, error);
 +	} else {
 +		VATTR_INIT(&va);
-+		VATTR_WANTED(&va, va_size);
++		VATTR_WANTED(&va, va_data_size);
 +		error = vnode_getattr(vp, &va, ctx);
 +		if (error != 0) {
 +			snprintf(label, sizeof(label), "S6.26 %s ATTR_%d", tag, error);
@@ -35,7 +35,7 @@ index fe424c3..5d63ece 100644
 +			snprintf(label, sizeof(label), "S6.26 %s DIR", tag);
 +		} else if (vnode_isreg(vp)) {
 +			snprintf(label, sizeof(label), "S6.26 %s SZ_%lld", tag,
-+			    (long long)va.va_size);
++			    (long long)va.va_data_size);
 +		} else {
 +			snprintf(label, sizeof(label), "S6.26 %s TYPE_%d", tag,
 +			    (int)vnode_vtype(vp));
