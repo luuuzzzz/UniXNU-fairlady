@@ -1,0 +1,78 @@
+{
+  "schema": "fairlady-v42-runtime-result/v1",
+  "date": "2026-12-21",
+  "attempt": "single RAM-only: adb reboot bootloader -> fastboot boot v37/Mu-fairlady.img -> fairlady-uefi -> stage v42 payload -> oem ramdisk",
+  "run_script": "v42/run-v42.ps1",
+  "payload_sha256": "5bbe97b60d7a8c588b9401cec5730c5f28499bfff570a76d2dbf74f069da8cb3",
+  "host": "Windows LULUZ / PowerShell 7.6.4",
+  "runtime_logs_archive": {
+    "path": "v42/evidence-v42/v42_runtime_logs_20261221.zip",
+    "bytes": 115787,
+    "sha256": "f8052b9d6c8960e5fb0205eeeab502465f8b9a4a2ea0bc0f394ea367fb952ede",
+    "source_url": "https://aka.doubaocdn.com/s/JM2qpgAh5E",
+    "contains": [
+      "fastboot_v42.log",
+      "run.json",
+      "run-v42.ps1",
+      "payload-v42.json",
+      "v42_screen_8p0s.jpg",
+      "v42_oem_log_0p0s.txt",
+      "v42_oem_log_1p4s.txt",
+      "v42_oem_log_2p7s.txt",
+      "v42_oem_log_4p0s.txt",
+      "v42_oem_log_5p3s.txt",
+      "v42_oem_log_6p7s.txt",
+      "v42_oem_log_8p0s.txt",
+      "v42_oem_log_9p4s.txt"
+    ],
+    "member_hashes": {
+      "fastboot_v42.log": {"bytes": 14745, "sha256": "c30f7097059c807c6c6cd075fdce8da76ae247077f653e6c65faaceacca07971"},
+      "v42_screen_8p0s.jpg": {"bytes": 177895, "sha256": "9b485a0c05151d3dcb85e03fd1b140cc347916ce752c8260a8272737eeeedd0f"},
+      "v42_oem_log_*.txt": {"count": 8, "bytes_each": 504, "sha256_each": "1586796e146daff9f5ff45604c85bd669a70dcb0a9f0f4544ce5cd2bf315d377"}
+    }
+  },
+  "timeline_local": {
+    "script_start": "12:28:42.947",
+    "adb_devices_precheck": "3B164G01TZH00000 device product:PLZ110 model:PLZ110 device:OP64DDL1",
+    "adb_reboot_bootloader": "12:28:48.865 exit=0",
+    "bootloader_seen": "12:28:57.195 after 8.3s",
+    "fastboot_boot": "12:28:57.481 exit=0",
+    "fairlady_uefi_seen": "12:29:24.545 after 27.1s",
+    "stage_payload": "12:29:30.666 exit=0 (5.4s)",
+    "oem_ramdisk": "12:29:30.739 exit=0",
+    "fairlady_uefi_disappeared_poll": "12:29:42.320 at 11.56s after oem ramdisk",
+    "auto_reset_observed": "12:30:26.866 at 56.09s after oem ramdisk",
+    "auto_reset_device": "adb 3B164G01TZH00000 device product:PLZ110 model:PLZ110 device:OP64DDL1 transport_id:2; fastboot empty",
+    "device_post_reset_readonly_check": "adb shell cat /proc/uptime = 20.87 85.99; getprop sys.boot_completed = 1; ro.product.model = PLZ110"
+  },
+  "captures": {
+    "oem_logs": "8 files x 504 bytes, SHA-256 1586796e146daff9f5ff45604c85bd669a70dcb0a9f0f4544ce5cd2bf315d377, identical to prior UEFI loader log samples",
+    "valid_screenshots": "7 full BMPs x 9630774 bytes (0p0s,1p4s,2p7s,4p0s,5p3s,6p7s,8p0s) showing UniXNU menu",
+    "truncated_screenshot": "v42_screen_9p4s.bmp 2097152 bytes is truncated/invalid (device disappeared during get_staged); script logged SCREENSHOT SAVED because it only checks non-empty file"
+  },
+  "auto_reset": {
+    "observed": true,
+    "seconds_after_oem_ramdisk": 56.09,
+    "host_or_manual_action_between_oem_ramdisk_and_reenumeration": false,
+    "interpretation": "The device disappeared from fastboot at 11.56s and later re-enumerated in adb at 56.09s with a fresh boot (uptime 20.87s and sys.boot_completed=1 at read-only check), without any host command or manual button press. Timing is consistent with the v42 30s panic-reset path (panic around ~11.6-12s, PSCI reset around ~42s, Android USB/adb ready at 56.09s).",
+    "caveat": "No post-USB-loss screen photo was captured, so the 'AUTO RESET 30S PSCI' banner, 'PSCI RESET RETURNED' text, and the v42 hibernate substep token/registers were not directly photographed this run. Treat auto-reset as host-observed behavior; exact reset source and panic detail still need one screen-photographed attempt (or the full Ace5 loader observer) for direct visual confirmation."
+  },
+  "panic_diagnostic": {
+    "captured": false,
+    "reason": "XNU screen was not photographed between fairlady-uefi disappearance (~11.56s) and auto reset; host cannot capture XNU framebuffer once fairlady-uefi USB disappears without DWC3/eUSB2 or loader observer.",
+    "known_from_v41": "v41 failed at S6.03 IOFINDBSD_WAIT_ROOT_MATCHING with UFS ROOT FAILURE: HIBERNATE EXIT STAGE=SMMU AND REQUEST LIST RESULT=00000000; v42 added per-substep hibernate diagnostics (MAP/UCRDY/UCCS_TMO/UIC_RC/UHXS_TMO/UPMCRS and hcs/is/a2) but the exact v42 substep is still unknown until photographed.",
+    "screen_text_candidates_to_capture_next": ["AUTO RESET 30S PSCI", "UFS ROOT FAILURE: hibernate exit ... hib <TOKEN> hcs=... is=... a2=...", "PSCI RESET RETURNED"]
+  },
+  "runtime_verdict": "v42 ran the full RAM-only boot (fairlady-uefi -> stage -> oem ramdisk), disappeared from fastboot at 11.56s as in v41, and the phone automatically re-enumerated in adb at 56.09s without manual reboot; read-only adb check confirmed fresh boot_completed=1. Automatic reset is therefore observed for the first time, but no root mount, Data seed initialization, launchd, userland or desktop evidence was produced, and the exact hibernate-exit substep was not photographed.",
+  "device_runtime_tested": true,
+  "writes": {
+    "mode": "RAM-only",
+    "flash": false,
+    "erase": false,
+    "ufs_write": false,
+    "gpt_write": false,
+    "userdata_write": false,
+    "nvram_write": false,
+    "persistent_set_active": false
+  }
+}

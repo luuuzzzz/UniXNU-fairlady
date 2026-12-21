@@ -1,0 +1,66 @@
+{
+  "schema": "fairlady-v41-runtime-result/v1",
+  "date": "2026-12-21",
+  "attempt": "single RAM-only: fastboot boot v37/Mu-fairlady.img -> fairlady-uefi -> stage v41 payload -> oem ramdisk",
+  "run_script": "v41/run-v41.ps1",
+  "host": "Windows LULUZ / PowerShell 7.6.4",
+  "runtime_logs_archive": {
+    "path": "v41/evidence-v41/v41_runtime_logs_20261221.zip",
+    "bytes": 109866,
+    "sha256": "676104e14ed5d0b7d2b989ac38da49e50f73fbff46aae75168bf84e6aec6d98b",
+    "contains": [
+      "fastboot_v41.log",
+      "run.json",
+      "v41_screen_8p0s.jpg",
+      "v41_oem_log_0p0s.txt",
+      "v41_oem_log_1p3s.txt",
+      "v41_oem_log_2p7s.txt",
+      "v41_oem_log_4p0s.txt",
+      "v41_oem_log_5p3s.txt",
+      "v41_oem_log_6p7s.txt",
+      "v41_oem_log_8p0s.txt",
+      "v41_oem_log_9p3s.txt"
+    ]
+  },
+  "panic": {
+    "banner": "PANIC CONFIRMED",
+    "stage": "S6.3 S6.03 IOFINDBSD_WAIT_ROOT_MATCHING",
+    "reason": "UFS ROOT FAILURE: HIBERNATE EXIT STAGE=SMMU AND REQUEST LIST RESULT=00000000 H",
+    "reason_note": "96-byte panic diagnostic buffer; full format string is 'UFS ROOT FAILURE: %s\\nstage=%s result=%08x\\nHC cap=...', so the visible first line is reason='hibernate exit', followed by stage='SMMU and request list', result=00000000, and the truncated 'H' from 'HC cap'.",
+    "photo": {
+      "path": "v41/evidence-v41/v41_s6.03_hibernate_exit_photo.jpg",
+      "bytes": 1468784,
+      "sha256": "cfff09854929c434557e0113e9f3798ba8b4299fb0fa9172dc8001b0162cac6b",
+      "source_url": "https://aka.doubaocdn.com/s/UHTp66RhPn"
+    },
+    "crop": {
+      "path": "v41/evidence-v41/v41_s6.03_hibernate_exit_crop.png",
+      "bytes": 1758407,
+      "sha256": "d1095817399ec8072ef2d13b0fecf9bf743710151bb847ac88bbec7a5454604f"
+    }
+  },
+  "boot_progress": {
+    "v39_failure": "CONFLICTING UFS STREAM MAPPING STAGE=SMMU PLANNING RESULT=60",
+    "v40_failure": "RESERVED CONTEXT BANK NOT BYPASS STAGE=SMMU PLANNING RESULT=",
+    "v41_interpretation": "SMMU planning, old-bank preservation and stream 0x60 retarget completed without returning a SMMU diagnostic; root bring-up advanced to the DME_HIBERNATE_EXIT UIC command inside hostBringUp, where uicHibern8Exit returned false. The exact substep (UCRDY, UCCS timeout, UIC result code, UHXS timeout, or UPMCRS) is not visible in the 96-byte panic buffer because the stage label was still 'SMMU and request list' and no per-substep registers were recorded.",
+    "auto_reset": "not implemented in v41; run-v41.ps1 has no panic reset or host auto-rerun, so the device remained halted until a manual long-press"
+  },
+  "usb": {
+    "fairlady_uefi_disappeared_after_oem_ramdisk_s": 11.56,
+    "fairlady_uefi_absent_after_disappearance": true,
+    "fastboot_devices_empty": true,
+    "adb_devices_empty": true,
+    "screenshot_9p3s_truncated_bytes": 5242880
+  },
+  "runtime_verdict": "v41 passed the SMMU retarget stage that blocked v39/v40, then failed at UFS DME_HIBERNATE_EXIT in NativeUfs hostBringUp; no root mount, no Data seed initialization, no launchd and no desktop evidence. Device halted in panic and needs a physical reboot; v42 will add exact substep diagnostics and a 30-second PSCI SYSTEM_RESET panic auto-reset.",
+  "device_runtime_tested": true,
+  "writes": {
+    "mode": "RAM-only",
+    "flash": false,
+    "erase": false,
+    "ufs_write": false,
+    "gpt_write": false,
+    "userdata_write": false,
+    "nvram_write": false
+  }
+}

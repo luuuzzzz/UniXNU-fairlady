@@ -63,6 +63,12 @@
     "result": "failed at XNU S6.03 IOFINDBSD_WAIT_ROOT_MATCHING: RESERVED CONTEXT BANK NOT BYPASS STAGE=SMMU PLANNING",
     "device_runtime_tested": false
   },
+  "device_runtime_result": {
+    "path": "v41/evidence-v41/runtime_result.json",
+    "result": "passed SMMU retarget; failed at XNU S6.03 IOFINDBSD_WAIT_ROOT_MATCHING: UFS ROOT FAILURE: HIBERNATE EXIT STAGE=SMMU AND REQUEST LIST RESULT=00000000",
+    "device_runtime_tested": true,
+    "no_auto_reset_in_v41": true
+  },
   "host_sync": {
     "windows_v41_payload_sha256": "3bf9d4e578448d9f95079c596a20a25b8cb95e4077103580a879c0d3f5487dd7",
     "windows_payload_bytes": 188743680,

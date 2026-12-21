@@ -1,0 +1,144 @@
+{
+  "schema": "fairlady-v42-run/v1",
+  "ci": {
+    "run_id": 50723839677,
+    "run_number": 59,
+    "job_id": 156522014681,
+    "head_sha": "278ef715914c8c29fbc553380a196f204408a631",
+    "artifact": "fairlady-xnu-59",
+    "artifact_id": 17406405991,
+    "artifact_bytes": 235843257,
+    "artifact_zip_sha256": "a88cb48b129218cc557234c2c7cf7b2fbd1ededfd5915a4db57b75ab2cf6feb5",
+    "conclusion": "success",
+    "updated_at": "2026-12-21T04:07:28Z"
+  },
+  "kernel": {
+    "path": "v42/kernel/kernel.macho",
+    "bytes": 138664568,
+    "sha256": "d2dfcf9a2431bb7d682bd06d4da049523d64178e1000da5ab592a8180233fb83"
+  },
+  "kernel_json": {
+    "path": "v42/kernel/kernel.json",
+    "bytes": 15342,
+    "sha256": "96c40e116c7c2deadced59944ad7e39793fb033f6608fb2e8812d5abbcee0109"
+  },
+  "payload": {
+    "path": "v42/Mu-fairlady-payload-v42.img",
+    "bytes": 188743680,
+    "sha256": "5bbe97b60d7a8c588b9401cec5730c5f28499bfff570a76d2dbf74f069da8cb3"
+  },
+  "manifest": {
+    "path": "v42/payload-v42.json",
+    "bytes": 2054,
+    "sha256": "48d0c386b60197cd6fe795b81b965f107d6c8daf83c74a4831b8de09aa932b02"
+  },
+  "adt": {
+    "path": "v42/payload-root/EFI/UniXNU/Payloads/kernel.macho.adt",
+    "bytes": 11604,
+    "sha256": "aa0f9556cd2856a05fcb8f76b34326f1e359ac7d8a7656bb4b28a0251bc761c1"
+  },
+  "run_script": {
+    "path": "v42/run-v42.ps1",
+    "bytes": 10575,
+    "sha256": "cdc575f275268e3434477b0d4f855f8d425af92883b62b288fd24230612059fe"
+  },
+  "logs": {
+    "ci_job_log": {
+      "path": "v42/logs/actions-ci-run59-job.log",
+      "bytes": 3268464,
+      "sha256": "100d3bfaf8f3f7ee5ba0a7538e1ae0cb9041aae0e56ec463c8ecc82cd75f849b"
+    },
+    "build_payload_log": {
+      "path": "v42/build-payload-v42.log",
+      "bytes": 5764,
+      "sha256": "69bc91790db4029c6c50c5fbe95a5c5cd9f86d98d561b5f803e40c6ffd602a46"
+    },
+    "verify_final_payload_log": {
+      "path": "v42/verify-final-payload.log",
+      "bytes": 1393,
+      "sha256": "c318a28a251cfee72a0fcb1de3cc576545bb9b7fbad0483de719f396389a78b7"
+    }
+  },
+  "ci_gates": {
+    "smmu_planner_test": [
+      "PASS: v41 retarget preserves old context, skips occupied banks and refuses ambiguous mappings",
+      "PASS: v40 lower-bank/bank0 reuse, exclusivity, precise refusal, CBA2R repair"
+    ],
+    "v42_source_and_built_markers": [
+      "FAIRLADY XNU V42 HIBERNATE_DIAG PANIC_AUTO_RESET",
+      "UCCS_TMO",
+      "UIC_RC",
+      "UHXS_TMO",
+      "UPMCRS",
+      "hib %s hcs=%08x is=%08x a2=%08x",
+      "FAIRLADY_PANIC_RESET_SECONDS",
+      "0x84000009ULL",
+      "AUTO RESET 30S PSCI",
+      "PSCI RESET RETURNED",
+      "fairlady_panic_arm_reset"
+    ],
+    "panic_format_test": "PASS: real XNU panic/with_options/with_data wrappers, native va_list, early common hook and inactive fallback"
+  },
+  "static_verification": {
+    "online_verified": true,
+    "offline_final_payload_verified": true,
+    "v42_markers": [
+      "FAIRLADY XNU V42 HIBERNATE_DIAG PANIC_AUTO_RESET",
+      "AUTO RESET 30S PSCI",
+      "PSCI RESET RETURNED"
+    ],
+    "hibernate_diagnostic_format": "hib %s hcs=%08x is=%08x a2=%08x",
+    "hibernate_failure_tokens": [
+      "MAP",
+      "UCRDY",
+      "UCCS_TMO",
+      "UIC_RC",
+      "UHXS_TMO",
+      "UPMCRS"
+    ],
+    "panic_auto_reset": "PSCI SYSTEM_RESET (0x84000009) after 30s busy-wait; screen shows AUTO RESET 30S PSCI; if SMC returns screen shows PSCI RESET RETURNED",
+    "device_runtime_tested": false
+  },
+  "previous_v41_device_result": {
+    "path": "v41/evidence-v41/runtime_result.json",
+    "result": "passed SMMU retarget and request-list takeover; failed at XNU S6.03 IOFINDBSD_WAIT_ROOT_MATCHING: UFS ROOT FAILURE: HIBERNATE EXIT STAGE=SMMU AND REQUEST LIST RESULT=00000000",
+    "device_runtime_tested": true,
+    "no_auto_reset_in_v41": true
+  },
+  "device_runtime_result": {
+    "path": "v42/evidence-v42/runtime_result.json",
+    "result": "v42 ran full RAM-only flow; fairlady-uefi disappeared at 11.56s after oem ramdisk and the device automatically re-enumerated in adb at 56.09s without manual reboot; read-only adb check confirmed fresh sys.boot_completed=1. Exact hibernate-exit substep and AUTO RESET 30S PSCI screen text were not photographed; no root/seed/launchd/desktop evidence.",
+    "device_runtime_tested": true,
+    "auto_reset_observed": true,
+    "auto_reset_seconds_after_oem_ramdisk": 56.09,
+    "exact_hibernate_substep_captured": false,
+    "runtime_logs_archive": {
+      "path": "v42/evidence-v42/v42_runtime_logs_20261221.zip",
+      "bytes": 115787,
+      "sha256": "f8052b9d6c8960e5fb0205eeeab502465f8b9a4a2ea0bc0f394ea367fb952ede"
+    }
+  },
+  "host_sync": {
+    "windows_v42_payload_sha256": "5bbe97b60d7a8c588b9401cec5730c5f28499bfff570a76d2dbf74f069da8cb3",
+    "windows_payload_bytes": 188743680,
+    "windows_manifest_sha256": "48d0c386b60197cd6fe795b81b965f107d6c8daf83c74a4831b8de09aa932b02",
+    "windows_run_script_sha256": "cdc575f275268e3434477b0d4f855f8d425af92883b62b288fd24230612059fe",
+    "windows_parser_check": "PARSER OK",
+    "payload_cdn": "https://aka.doubaocdn.com/s/JnmfkEEVQC",
+    "manifest_cdn": "https://aka.doubaocdn.com/s/f23bv40DYS",
+    "run_script_cdn": "https://aka.doubaocdn.com/s/j6zEKoIWI4",
+    "run_json_cdn": "https://aka.doubaocdn.com/s/Vmpmj8Ebiq",
+    "runtime_logs_zip_cdn": "https://aka.doubaocdn.com/s/JM2qpgAh5E",
+    "windows_device_online_precheck": {
+      "adb_serial": "3B164G01TZH00000",
+      "adb_product": "PLZ110",
+      "fastboot_devices_empty": true
+    },
+    "windows_device_post_run_readonly_check": {
+      "adb_serial": "3B164G01TZH00000",
+      "adb_product": "PLZ110",
+      "sys_boot_completed": "1",
+      "proc_uptime": "20.87 85.99"
+    }
+  }
+}
