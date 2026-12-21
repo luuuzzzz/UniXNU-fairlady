@@ -1,0 +1,60 @@
+{
+  "schema": "fairlady-v40-run/v1",
+  "ci": {
+    "run_id": 50703841401,
+    "run_number": 56,
+    "head_sha": "7f0ca69fe9f1753d93731d5990422e6f8dae7f01",
+    "artifact": "fairlady-xnu-56",
+    "artifact_id": 17398391322,
+    "conclusion": "success",
+    "updated_at": "2026-12-21T01:13:12Z"
+  },
+  "kernel": {
+    "path": "v40/kernel/kernel.macho",
+    "bytes": 138663776,
+    "sha256": "f7d73beb122e7e33a0d527178a3f2371871c629d90d91873d4976b94ddd70a19"
+  },
+  "kernel_json": {
+    "path": "v40/kernel/kernel.json",
+    "bytes": 15342,
+    "sha256": "8df29f698b6c503e51265ca9d87f542fd4a466b8e2805acbd2319a4d2b9c8631"
+  },
+  "payload": {
+    "path": "v40/Mu-fairlady-payload-v40.img",
+    "bytes": 188743680,
+    "sha256": "ac9d368637573239549f9cdd46353d22339cc716fa38d1523b7de4b1178d17c6"
+  },
+  "manifest": {
+    "path": "v40/payload-v40.json",
+    "bytes": 2054,
+    "sha256": "686121f2ba3424aff548538f21d77383f0ac74c388087a93ef8b5b42de94374c"
+  },
+  "adt": {
+    "path": "v40/payload-root/EFI/UniXNU/Payloads/kernel.macho.adt",
+    "bytes": 11604,
+    "sha256": "89d88de44510c9537825f3db22959ef052fd24cfcb2f0c13605a3675f9ea2832"
+  },
+  "run_script": {
+    "path": "v40/run-v40.ps1",
+    "bytes": 9673,
+    "sha256": "553cae209b00afd44a316ecdc2e8342efc691d9fb4af63360a29a9a6745b8f46"
+  },
+  "ci_gates": {
+    "smmu_planner_test": "PASS: v40 lower-bank/bank0 reuse, exclusivity, precise refusal, CBA2R repair",
+    "panic_format_test": "PASS: real XNU panic/with_options/with_data wrappers, native va_list, early common hook and inactive fallback"
+  },
+  "static_verification": {
+    "verified": true,
+    "v40_marker": "FAIRLADY XNU V40 SMMU REUSE existing-bank",
+    "diagnostic_format": "%s smr=%08x s2cr=%08x",
+    "device_runtime_tested": false
+  },
+  "host_sync": {
+    "windows_v40_payload_sha256": "ac9d368637573239549f9cdd46353d22339cc716fa38d1523b7de4b1178d17c6",
+    "windows_payload_bytes": 188743680,
+    "payload_cdn": "https://aka.doubaocdn.com/s/nyVljGufQm",
+    "manifest_cdn": "https://aka.doubaocdn.com/s/1DHLgMBSqb",
+    "run_script_cdn": "https://aka.doubaocdn.com/s/bpsRv9EHTf",
+    "fastboot_v40_devices_empty": true
+  }
+}
