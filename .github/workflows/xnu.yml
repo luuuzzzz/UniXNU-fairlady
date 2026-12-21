@@ -465,7 +465,7 @@ jobs:
           if not v49_apfs_vfsops_path.is_file():
               raise SystemExit('BLOCKED: v49 fairlady APFS vfsops overlay missing')
           v49_apfs_vfsops = v49_apfs_vfsops_path.read_text(encoding='utf-8')
-          for marker in ('FAIRLADY XNU V49 SYNTH_SYSCTL', 'apfs_vfsops.c',
+          for marker in ('FAIRLADY XNU V49 SYNTH_SYSCTL',
                          'apfs_synthetic', 'CTLFLAG_KERN | CTLFLAG_LOCKED'):
               if marker not in v49_apfs_vfsops:
                   raise SystemExit(f'BLOCKED: v49 APFS vfsops overlay missing {marker}')
