@@ -325,7 +325,7 @@ echo "+ staged v31 patched annibale_audio.c/annibale_adsp.c/annibale_audio_reach
 # ship bsd/dev/fairlady), generate the policy/anchor assembly from the verified public
 # inputs, and inject the XNU_NATIVE_UFS/NATIVE_VERIFIED_BLOCK compile macros.
 mkdir -p "$SRC/bsd/dev/fairlady"
-for v38_file in fairlady_panic.c NativeUfs.cpp SmmuTakeover.h verified_root.h verified_root.c verified_root_xnu_crypto.c VerifiedBlockPolicy.h NativeUfsMedia.cpp NativeRamBlock.cpp SparseDisk.h SeedDisk.h PersistOverlay.h DirectDisk.h RootCommands.h; do
+for v38_file in fairlady_panic.c NativeUfs.cpp SmmuTakeover.h verified_root.h verified_root.c verified_root_xnu_crypto.c VerifiedBlockPolicy.h NativeUfsMedia.cpp NativeRamBlock.cpp SparseDisk.h SeedDisk.h PersistOverlay.h DirectDisk.h RootCommands.h FairladyAMFI.cpp fairlady_trust_catalog.h; do
   cp "$REPO/xnu12377/files/bsd/dev/fairlady/$v38_file" "$SRC/bsd/dev/fairlady/$v38_file"
 done
 if ! grep -q 'FAIRLADY_PANIC_REASON_MAX 1024U' "$SRC/bsd/dev/fairlady/fairlady_panic.c"; then
@@ -371,10 +371,23 @@ if ! grep -q 'FAIRLADY XNU V54 DATA_STORE v55' "$SRC/bsd/dev/fairlady/NativeRamB
   echo "BLOCKED: v55 store telemetry/label/FUA fallback overlay missing" >&2
   exit 1
 fi
+# v56: read-only IOKit AMFI service using the pinned v33 trustcache bundle.
+if ! grep -q 'S6.28 AMFI READY' "$SRC/bsd/dev/fairlady/FairladyAMFI.cpp" ||
+   ! grep -q 'AppleMobileFileIntegrity' "$SRC/bsd/dev/fairlady/FairladyAMFI.cpp" ||
+   ! grep -q 'externalMethod' "$SRC/bsd/dev/fairlady/FairladyAMFI.cpp" ||
+   ! grep -q 'selector != 6' "$SRC/bsd/dev/fairlady/FairladyAMFI.cpp" ||
+   ! grep -q 'fltc_validate' "$SRC/bsd/dev/fairlady/FairladyAMFI.cpp" ||
+   ! grep -q 'S6.27 RWB %c b%llx n%u r%x c%llx p%u' "$SRC/bsd/dev/fairlady/NativeRamBlock.cpp"; then
+  echo "BLOCKED: v56 AMFI service or RWB telemetry overlay missing" >&2
+  exit 1
+fi
 # v54: register NativeRamBlock.cpp in bsd/conf/files and add its IOResources
 # personality to gIOKernelConfigTables.
 if ! grep -q '^bsd/dev/fairlady/NativeRamBlock.cpp' "$SRC/bsd/conf/files"; then
   printf 'bsd/dev/fairlady/NativeRamBlock.cpp\t\t\tstandard\n' >> "$SRC/bsd/conf/files"
+fi
+if ! grep -q '^bsd/dev/fairlady/FairladyAMFI.cpp' "$SRC/bsd/conf/files"; then
+  printf 'bsd/dev/fairlady/FairladyAMFI.cpp\t\t\tstandard\n' >> "$SRC/bsd/conf/files"
 fi
 python3 - "$SRC/iokit/KernelConfigTables.cpp" <<'PY'
 import sys
@@ -397,11 +410,32 @@ if "'IOMatchCategory' = NativeRamBlock" not in text:
 #endif
 '''
     p.write_text(text[:idx] + block + text[idx:])
+text = p.read_text()
+if "'IOClass'         = AppleMobileFileIntegrity" in text and "'IOMatchCategory' = AppleMobileFileIntegrity" not in text:
+    raise SystemExit('BLOCKED: partial v56 AppleMobileFileIntegrity personality in KernelConfigTables.cpp')
+if "'IOMatchCategory' = AppleMobileFileIntegrity" not in text:
+    idx = text.rfind('    \")";')
+    if idx < 0:
+        raise SystemExit('BLOCKED: KernelConfigTables.cpp final table terminator not found for v56 AMFI')
+    block = '''#if defined(XNU_FAIRLADY_AMFI) && XNU_FAIRLADY_AMFI
+    "   ,{"
+    "     'IOClass'         = AppleMobileFileIntegrity;"
+    "     'IOProviderClass' = IOResources;"
+    "     'IOMatchCategory' = AppleMobileFileIntegrity;"
+    "   }"
+#endif
+'''
+    p.write_text(text[:idx] + block + text[idx:])
 PY
 if ! grep -q '^bsd/dev/fairlady/NativeRamBlock.cpp' "$SRC/bsd/conf/files" ||
    ! grep -q "IOMatchCategory' = NativeRamBlock" "$SRC/iokit/KernelConfigTables.cpp" ||
    ! grep -q "IOProviderClass' = IOResources" "$SRC/iokit/KernelConfigTables.cpp"; then
   echo "BLOCKED: v54 NativeRamBlock build registration missing" >&2
+  exit 1
+fi
+if ! grep -q '^bsd/dev/fairlady/FairladyAMFI.cpp' "$SRC/bsd/conf/files" ||
+   ! grep -q "IOMatchCategory' = AppleMobileFileIntegrity" "$SRC/iokit/KernelConfigTables.cpp"; then
+  echo "BLOCKED: v56 AppleMobileFileIntegrity build registration missing" >&2
   exit 1
 fi
 if ! grep -q 'FAIRLADY XNU V45 RSA_SELF_CONTAINED' "$SRC/bsd/dev/fairlady/verified_root_xnu_crypto.c" ||
@@ -415,33 +449,36 @@ from pathlib import Path
 script = Path(sys.argv[1]); src = Path(sys.argv[2])
 text = script.read_text()
 needle = 'RC_NONARCH_CFLAGS="-ffile-prefix-map=$SRC/= -Wno-reserved-identifier -Wno-reserved-macro-identifier"'
-macros = ' -DXNU_NATIVE_UFS=1 -DNATIVE_VERIFIED_BLOCK=1 -DNATIVE_VERIFIED_BLOCK_MULTI_POLICY=1 -DXNU_NATIVE_RAM_BLOCK=1'
+wanted = ['-DXNU_NATIVE_UFS=1', '-DNATIVE_VERIFIED_BLOCK=1', '-DNATIVE_VERIFIED_BLOCK_MULTI_POLICY=1',
+          '-DXNU_NATIVE_RAM_BLOCK=1', '-DXNU_FAIRLADY_AMFI=1']
 changed = False
 if '-DXNU_NATIVE_UFS=1' not in text:
     if needle not in text:
         raise SystemExit('BLOCKED: annibale build-macos.sh RC_NONARCH_CFLAGS needle not found')
-    script.write_text(text.replace(needle, needle[:-1] + macros + '"', 1))
+    text = text.replace(needle, needle[:-1] + ' ' + ' '.join(wanted) + '"', 1)
     changed = True
-elif '-DNATIVE_VERIFIED_BLOCK=1' not in text or '-DNATIVE_VERIFIED_BLOCK_MULTI_POLICY=1' not in text:
-    raise SystemExit('BLOCKED: annibale build-macos.sh has partial v38 macro injection')
-elif '-DXNU_NATIVE_RAM_BLOCK=1' not in text:
-    old = '-DNATIVE_VERIFIED_BLOCK_MULTI_POLICY=1"'
-    if old not in text:
-        raise SystemExit('BLOCKED: annibale build-macos.sh v38 macro tail not found')
-    script.write_text(text.replace(old, '-DNATIVE_VERIFIED_BLOCK_MULTI_POLICY=1 -DXNU_NATIVE_RAM_BLOCK=1"', 1))
-    changed = True
+else:
+    for flag in wanted:
+        if flag not in text:
+            marker = wanted[wanted.index(flag) - 1]
+            old = marker + '"'
+            if old not in text:
+                raise SystemExit(f'BLOCKED: annibale build-macos.sh macro tail not found for {flag}')
+            text = text.replace(old, marker + ' ' + flag + '"', 1)
+            changed = True
+script.write_text(text)
 if changed:
     # Cached workspaces do not track compiler flag changes in kbuild dependencies:
     # force rebuild of the macro-sensitive objects and the final kernel link.
     for pattern in ('iokit/*/KernelConfigTables.o', 'bsd/*/NativeUfs.o',
-                    'bsd/*/NativeRamBlock.o', 'bsd/*/kern_exec.o',
+                    'bsd/*/NativeRamBlock.o', 'bsd/*/FairladyAMFI.o', 'bsd/*/kern_exec.o',
                     'bsd/*/verified_root.o', 'bsd/*/verified_root_xnu_crypto.o',
                     'bsd/*/verified_root_inputs.o', '*/mach.development.bcm2837*'):
         for path in glob.glob(str(src / 'BUILD/obj/DEVELOPMENT_ARM64_BCM2837' / pattern)):
             os.remove(path)
-    print('+ injected v54 compile macros into annibale build-macos.sh (new)', flush=True)
+    print('+ injected v54/v56 compile macros into annibale build-macos.sh (updated)', flush=True)
 else:
-    print('+ v54 compile macros already present in annibale build-macos.sh', flush=True)
+    print('+ v54/v56 compile macros already present in annibale build-macos.sh', flush=True)
 PY
 echo "+ staged v38 VerifiedRoot sources/assembly and compile macros into $SRC" | tee -a "$LOG"
 

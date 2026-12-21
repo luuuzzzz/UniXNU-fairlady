@@ -555,9 +555,21 @@ jobs:
           native_ram_block_src = (repo / 'xnu12377/files/bsd/dev/fairlady/NativeRamBlock.cpp').read_text(encoding='utf-8')
           for marker in ('FAIRLADY XNU V54 NATIVERAMBLOCK_READY', 'FAIRLADY XNU V54 NATIVERAMBLOCK_MEDIA',
                          'publishBlockDevice', 'readWriteRaw', 'fairlady_media_publish',
-                         'FAIRLADY XNU V54 DATA_STORE', 'fairladyRamBlockStrategy'):
+                         'FAIRLADY XNU V54 DATA_STORE', 'fairladyRamBlockStrategy',
+                         'S6.27 RWB %c b%llx n%u r%x c%llx p%u'):
               if marker not in native_ram_block_src:
-                  raise SystemExit(f'BLOCKED: v54 NativeRamBlock source missing {marker}')
+                  raise SystemExit(f'BLOCKED: v54/v56 NativeRamBlock source missing {marker}')
+          native_amfi_src = (repo / 'xnu12377/files/bsd/dev/fairlady/FairladyAMFI.cpp').read_text(encoding='utf-8')
+          for marker in ('S6.28 AMFI READY', 'AppleMobileFileIntegrity', 'AppleMobileFileIntegrityUserClient',
+                         'selector != 6', 'fltc_validate', 'kIOUserClientClassKey', 'fairlady_live_set_substage_label'):
+              if marker not in native_amfi_src:
+                  raise SystemExit(f'BLOCKED: v56 AMFI source missing {marker}')
+          if not (repo / 'xnu12377/files/bsd/dev/fairlady/fairlady_trust_catalog.h').is_file():
+              raise SystemExit('BLOCKED: v56 fairlady_trust_catalog.h missing')
+          for marker in ('FairladyAMFI.cpp', 'fairlady_trust_catalog.h', 'XNU_FAIRLADY_AMFI=1',
+                         "IOMatchCategory' = AppleMobileFileIntegrity"):
+              if marker not in build_script:
+                  raise SystemExit(f'BLOCKED: build script must stage/apply v56 AMFI artifacts: {marker}')
           native_ufs_media_src = (repo / 'xnu12377/files/bsd/dev/fairlady/NativeUfsMedia.cpp').read_text(encoding='utf-8')
           for marker in ('fairlady_media_publish', 'native_ufs_media_publish', 'FAIRLADY XNU V46 NATIVEUFS_MEDIA'):
               if marker not in native_ufs_media_src:
@@ -1027,12 +1039,19 @@ jobs:
               assert marker in built_panic, f'v50 panic buffer did not land in built fairlady_panic.c: {marker}'
           built_ramblock = Path('out/fairlady/xnu12377/src/bsd/dev/fairlady/NativeRamBlock.cpp').read_text(encoding='utf-8')
           for marker in ('FAIRLADY XNU V54 NATIVERAMBLOCK_READY', 'FAIRLADY XNU V54 NATIVERAMBLOCK_MEDIA',
-                         'publishBlockDevice', 'readWriteRaw', 'fairlady_media_publish'):
-              assert marker in built_ramblock, f'v54 NativeRamBlock did not land in built tree: {marker}'
+                         'publishBlockDevice', 'readWriteRaw', 'fairlady_media_publish',
+                         'S6.27 RWB %c b%llx n%u r%x c%llx p%u'):
+              assert marker in built_ramblock, f'v54/v56 NativeRamBlock did not land in built tree: {marker}'
+          built_amfi = Path('out/fairlady/xnu12377/src/bsd/dev/fairlady/FairladyAMFI.cpp').read_text(encoding='utf-8')
+          for marker in ('S6.28 AMFI READY', 'AppleMobileFileIntegrity', 'AppleMobileFileIntegrityUserClient',
+                         'selector != 6', 'fltc_validate', 'kIOUserClientClassKey'):
+              assert marker in built_amfi, f'v56 AMFI did not land in built tree: {marker}'
           built_config = Path('out/fairlady/xnu12377/src/iokit/KernelConfigTables.cpp').read_text(encoding='utf-8')
           for marker in ("'IOClass'         = NativeRamBlock", "'IOMatchCategory' = NativeRamBlock",
-                         "'IOProviderClass' = IOResources", "'IOResourceMatch' = IOBSD"):
-              assert marker in built_config, f'v54 NativeRamBlock personality did not land in built KernelConfigTables: {marker}'
+                         "'IOProviderClass' = IOResources", "'IOResourceMatch' = IOBSD",
+                         "'IOClass'         = AppleMobileFileIntegrity",
+                         "'IOMatchCategory' = AppleMobileFileIntegrity"):
+              assert marker in built_config, f'v54/v56 personality did not land in built KernelConfigTables: {marker}'
           built_live_h = Path('out/fairlady/xnu12377/src/osfmk/console/fairlady_live.h').read_text(encoding='utf-8')
           for marker in ('FAIRLADY_LIVE_VERSION      2U', 'FAIRLADY_LIVE_LOG_CAP      48U',
                          'FAIRLADY_LIVE_REASON_LEN   1024U', 'reserved_1[0x160]'):
