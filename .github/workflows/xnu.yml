@@ -537,6 +537,31 @@ jobs:
                          'fairlady_v53_reserve_init_stdio(p);', 'S6.27 INIT_STDIO_%d'):
               if marker not in build_script:
                   raise SystemExit(f'BLOCKED: build script must apply/check v53 init stdio artifacts: {marker}')
+          patch20 = repo / 'xnu12377/patches/0020-fairlady-v54-owner-data-mount.patch'
+          if not patch20.is_file():
+              raise SystemExit('BLOCKED: v54 owner Data mount patch 0020 missing')
+          p20 = patch20.read_text(encoding='utf-8')
+          for marker in ('FAIRLADY XNU V54 DATA_MOUNT', 'fairlady_v54_prepare_owner_data',
+                         'S6.27 DATA_MOUNT_%d', '84B04338-2588-44B8-BDA2-55C4059A3D60',
+                         'kernel_mount("apfs", NULLVP, NULLVP, "/private/var"',
+                         'KERNEL_MOUNT_NOAUTH'):
+              if marker not in p20:
+                  raise SystemExit(f'BLOCKED: v54 patch 0020 missing {marker}')
+          for marker in ('0020-fairlady-v54-owner-data-mount.patch', 'fairlady_v54_prepare_owner_data',
+                         'NativeRamBlock.cpp', 'XNU_NATIVE_RAM_BLOCK=1',
+                         "IOMatchCategory' = NativeRamBlock", 'bsd/dev/fairlady/NativeRamBlock.cpp'):
+              if marker not in build_script:
+                  raise SystemExit(f'BLOCKED: build script must stage/apply v54 owner Data artifacts: {marker}')
+          native_ram_block_src = (repo / 'xnu12377/files/bsd/dev/fairlady/NativeRamBlock.cpp').read_text(encoding='utf-8')
+          for marker in ('FAIRLADY XNU V54 NATIVERAMBLOCK_READY', 'FAIRLADY XNU V54 NATIVERAMBLOCK_MEDIA',
+                         'publishBlockDevice', 'readWriteRaw', 'fairlady_media_publish',
+                         'FAIRLADY XNU V54 DATA_STORE', 'fairladyRamBlockStrategy'):
+              if marker not in native_ram_block_src:
+                  raise SystemExit(f'BLOCKED: v54 NativeRamBlock source missing {marker}')
+          native_ufs_media_src = (repo / 'xnu12377/files/bsd/dev/fairlady/NativeUfsMedia.cpp').read_text(encoding='utf-8')
+          for marker in ('fairlady_media_publish', 'native_ufs_media_publish', 'FAIRLADY XNU V46 NATIVEUFS_MEDIA'):
+              if marker not in native_ufs_media_src:
+                  raise SystemExit(f'BLOCKED: v54 NativeUfsMedia shared publisher missing {marker}')
           if not (repo / 'tools/test-fairlady-smmu-planner.cpp').is_file():
               raise SystemExit('BLOCKED: v40/v41 SMMU planner test source missing')
           patch13 = (repo / 'xnu12377/patches/0013-fairlady-v43-live-observer.patch')
@@ -876,6 +901,9 @@ jobs:
                          b'S6.27 PREAD_ERR_%d', b'S6.27 PREAD_OK_%lld',
                          b'S6.27 SIGS_ERR_%d', b'S6.27 SIGS_OK',
                          b'FAIRLADY XNU V53 INIT_STDIO_RESERVE', b'S6.27 INIT_STDIO_%d',
+                         b'FAIRLADY XNU V54 DATA_MOUNT', b'S6.27 DATA_MOUNT_%d',
+                         b'FAIRLADY XNU V54 NATIVERAMBLOCK_READY',
+                         b'FAIRLADY XNU V54 NATIVERAMBLOCK_MEDIA', b'FAIRLADY XNU V54 DATA_STORE',
                          b'UCCS_TMO', b'UIC_RC', b'UHXS_TMO', b'UPMCRS',
                          b'hib %s %x>%x i=%x a=%x', b'hostStepDetail',
                          b'AUTO RESET 30S PSCI', b'PSCI RESET RETURNED'):
@@ -980,6 +1008,9 @@ jobs:
           for marker in ('fairlady_v53_reserve_init_stdio(p);', 'FAIRLADY XNU V53 INIT_STDIO_RESERVE',
                          'S6.27 INIT_STDIO_%d', 'fp_get_noref_locked'):
               assert marker in built_exec, f'v53 init stdio fd reservation did not land in built kern_exec: {marker}'
+          for marker in ('fairlady_v54_prepare_owner_data();', 'FAIRLADY XNU V54 DATA_MOUNT',
+                         'S6.27 DATA_MOUNT_%d', 'kernel_mount("apfs", NULLVP, NULLVP, "/private/var"'):
+              assert marker in built_exec, f'v54 owner Data mount did not land in built kern_exec: {marker}'
           built_vfs = Path('out/fairlady/xnu12377/src/bsd/vfs/vfs_syscalls.c').read_text(encoding='utf-8')
           for marker in ('fairlady_v52_open_tag', 'fairlady_v52_log_open',
                          'S6.27 ODIR_ERR_%d', 'S6.27 OCACHE_ERR_%d',
@@ -994,6 +1025,14 @@ jobs:
           built_panic = Path('out/fairlady/xnu12377/src/bsd/dev/fairlady/fairlady_panic.c').read_text(encoding='utf-8')
           for marker in ('FAIRLADY_PANIC_REASON_MAX 1024U', 'char buf[FAIRLADY_PANIC_REASON_MAX]'):
               assert marker in built_panic, f'v50 panic buffer did not land in built fairlady_panic.c: {marker}'
+          built_ramblock = Path('out/fairlady/xnu12377/src/bsd/dev/fairlady/NativeRamBlock.cpp').read_text(encoding='utf-8')
+          for marker in ('FAIRLADY XNU V54 NATIVERAMBLOCK_READY', 'FAIRLADY XNU V54 NATIVERAMBLOCK_MEDIA',
+                         'publishBlockDevice', 'readWriteRaw', 'fairlady_media_publish'):
+              assert marker in built_ramblock, f'v54 NativeRamBlock did not land in built tree: {marker}'
+          built_config = Path('out/fairlady/xnu12377/src/iokit/KernelConfigTables.cpp').read_text(encoding='utf-8')
+          for marker in ("'IOClass'         = NativeRamBlock", "'IOMatchCategory' = NativeRamBlock",
+                         "'IOProviderClass' = IOResources", "'IOResourceMatch' = IOBSD"):
+              assert marker in built_config, f'v54 NativeRamBlock personality did not land in built KernelConfigTables: {marker}'
           built_live_h = Path('out/fairlady/xnu12377/src/osfmk/console/fairlady_live.h').read_text(encoding='utf-8')
           for marker in ('FAIRLADY_LIVE_VERSION      2U', 'FAIRLADY_LIVE_LOG_CAP      48U',
                          'FAIRLADY_LIVE_REASON_LEN   1024U', 'reserved_1[0x160]'):

@@ -1,0 +1,82 @@
+diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -8006,6 +8006,67 @@
+ 	return reserved;
+ }
+ 
++/*
++ * Fairlady v54: launchd's first critical child (tzinit) requires a writable
++ * /private/var.  Bring up NativeRamBlock's owned 44 GiB packed Data seed and
++ * mount the APFS OwnerData volume on /private/var before exec'ing launchd.
++ * NativeRamBlock publishes its own /dev/disk5 + IOMedia so the standard APFS
++ * mount path can open the device by path.
++ */
++extern int native_ram_block_volume_seed(const char *uuid, dev_t *device,
++    char *path, size_t path_size, uint64_t *base, uint64_t *bytes, uint8_t digest[32]);
++
++static int
++fairlady_v54_prepare_owner_data(void)
++{
++	static const char data_uuid[] = "84B04338-2588-44B8-BDA2-55C4059A3D60";
++	char device_path[64];
++	char label[64];
++	uint8_t digest[32];
++	dev_t device = NODEV;
++	uint64_t base = 0, size = 0;
++	int error = 0;
++
++	memset(device_path, 0, sizeof(device_path));
++	if (!native_ram_block_volume_seed(data_uuid, &device, device_path,
++	    sizeof(device_path), &base, &size, digest)) {
++		error = ENOENT;
++		snprintf(label, sizeof(label), "S6.27 DATA_SEED_%d", error);
++		fairlady_early_screen_stage_alias(649, label);
++		printf("FAIRLADY XNU V54 DATA_MOUNT: NativeRamBlock seed lookup failed errno=%d\n", error);
++		return error;
++	}
++	fairlady_early_screen_stage_alias(649, "S6.27 DATA_DEV_OK");
++	if (device == NODEV || !device_path[0] || !size || (size & 4095)) {
++		error = EINVAL;
++		goto out;
++	}
++	error = kernel_mount("apfs", NULLVP, NULLVP, "/private/var", device_path,
++	    strlen(device_path) + 1, 0, KERNEL_MOUNT_NOAUTH, vfs_context_current());
++	if (error == 0) {
++		vnode_t vp = NULLVP;
++		error = vnode_lookup("/private/var", 0, &vp, vfs_context_current());
++		if (error == 0) {
++			mount_t mp = vnode_mount(vp);
++			struct vfsstatfs *sb = mp ? vfs_statfs(mp) : NULL;
++			if (!mp || !sb || (vfs_flags(mp) & MNT_RDONLY) ||
++			    strcmp(sb->f_fstypename, "apfs") != 0) {
++				error = EINVAL;
++			}
++			vnode_put(vp);
++		}
++	}
++out:
++	snprintf(label, sizeof(label), "S6.27 DATA_MOUNT_%d", error);
++	fairlady_early_screen_stage_alias(650, label);
++	if (error == 0) {
++		fairlady_early_screen_stage_alias(651, "S6.27 DATA_READY");
++	}
++	printf("FAIRLADY XNU V54 DATA_MOUNT: path=%s base=%llu size=%llu errno=%d\n",
++	    device_path, (unsigned long long)base, (unsigned long long)size, error);
++	return error;
++}
++
+ static int
+ load_init_program_at_path(proc_t p, user_addr_t scratch_addr, const char* path)
+ {
+@@ -8194,6 +8255,10 @@
+ 
+ 	(void) mach_vm_allocate_kernel(map, &scratch_addr, map_page_size,
+ 	    VM_MAP_KERNEL_FLAGS_ANYWHERE());
++	{
++		int data_error = fairlady_v54_prepare_owner_data();
++		printf("FAIRLADY XNU V54 OWNER_DATA: mount error=%d\n", data_error);
++	}
+ #if CONFIG_MEMORYSTATUS
+ 	(void) memorystatus_init_at_boot_snapshot();
+ #endif /* CONFIG_MEMORYSTATUS */

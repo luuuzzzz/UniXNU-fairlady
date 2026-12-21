@@ -41,14 +41,15 @@ static bool setMediaNumber (IOService *service, const char *key, UInt64 value, u
   return ok;
 }
 
-// Create, attach, start and register one read-only media object whose parent is
-// the NativeUfsBlock that serves the signed window. Returns the service with
-// its initial owner reference retained for boot lifetime (one per window).
-extern "C" IOService *native_ufs_media_publish (IOService *parent, const char *bsdName,
+// Create, attach, start and register one minimal IOMedia object under `parent`.
+// NativeUfsBlock uses it for its read-only signed root windows; NativeRamBlock
+// v54 uses the same class for its writable APFS Data disk.
+extern "C" IOService *fairlady_media_publish (IOService *parent, const char *bsdName,
     const char *volumeName, const char *uuid, uint64_t sizeBytes, uint32_t bmajor,
-    uint32_t bminor)
+    uint32_t bminor, const char *roleName, bool writable, bool whole)
 {
-  if (!parent || !bsdName || !bsdName[0] || !volumeName || !uuid || !uuid[0] || !sizeBytes) {
+  if (!parent || !bsdName || !bsdName[0] || !volumeName || !uuid || !uuid[0] || !sizeBytes ||
+      !roleName || !roleName[0]) {
     return nullptr;
   }
   NativeUfsMedia *media = OSTypeAlloc (NativeUfsMedia);
@@ -66,14 +67,14 @@ extern "C" IOService *native_ufs_media_publish (IOService *parent, const char *b
   properties = properties && setMediaString (media, "UUID", uuid);
   properties = properties && setMediaString (media, "VolumeUUID", uuid);
   properties = properties && setMediaString (media, "Volume Name", volumeName);
-  properties = properties && setMediaString (media, "Role", "System");
-  properties = properties && setMediaString (media, "Role Description", "System");
+  properties = properties && setMediaString (media, "Role", roleName);
+  properties = properties && setMediaString (media, "Role Description", roleName);
   properties = properties && setMediaNumber (media, "Size", sizeBytes, 64);
   properties = properties && setMediaNumber (media, "Block Size", 4096, 32);
   properties = properties && setMediaNumber (media, "Preferred Block Size", 4096, 32);
   if (properties) {
     OSArray *roles = OSArray::withCapacity (1);
-    OSString *role = OSString::withCString ("System");
+    OSString *role = OSString::withCString (roleName);
     if (roles && role && roles->setObject (role)) {
       properties = media->setProperty ("Roles", roles);
     } else {
@@ -87,8 +88,8 @@ extern "C" IOService *native_ufs_media_publish (IOService *parent, const char *b
     media->release ();
     return nullptr;
   }
-  media->setProperty ("Whole", false);
-  media->setProperty ("Writable", false);
+  media->setProperty ("Whole", whole);
+  media->setProperty ("Writable", writable);
   media->setProperty ("Internal", true);
   media->setProperty ("IOBuiltin", true);
   media->setProperty ("Leaf", true);
@@ -108,8 +109,19 @@ extern "C" IOService *native_ufs_media_publish (IOService *parent, const char *b
   }
   media->registerService ();
   const char *parentName = parent->getName ();
-  IOLog ("NativeUfs: published IOMedia %s %s uuid=%s size=%llu parent=%s\n",
+  IOLog ("NativeUfs: published IOMedia %s %s uuid=%s size=%llu parent=%s role=%s writable=%d\n",
          bsdName, volumeName, uuid, static_cast<unsigned long long> (sizeBytes),
-         parentName ? parentName : "-");
+         parentName ? parentName : "-", roleName, writable ? 1 : 0);
   return media;
+}
+
+// Create, attach, start and register one read-only media object whose parent is
+// the NativeUfsBlock that serves the signed window. Returns the service with
+// its initial owner reference retained for boot lifetime (one per window).
+extern "C" IOService *native_ufs_media_publish (IOService *parent, const char *bsdName,
+    const char *volumeName, const char *uuid, uint64_t sizeBytes, uint32_t bmajor,
+    uint32_t bminor)
+{
+  return fairlady_media_publish (parent, bsdName, volumeName, uuid, sizeBytes, bmajor,
+      bminor, "System", false, false);
 }

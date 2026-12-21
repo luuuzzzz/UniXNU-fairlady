@@ -244,6 +244,21 @@ if ! grep -q 'fairlady_v53_reserve_init_stdio' "$SRC/bsd/kern/kern_exec.c" ||
   echo "BLOCKED: v53 init stdio fd reservation missing" >&2
   exit 1
 fi
+# v54 patch 0020: mount NativeRamBlock's 44 GiB packed Data seed on /private/var before launchd.
+if ! grep -q 'fairlady_v54_prepare_owner_data' "$SRC/bsd/kern/kern_exec.c"; then
+  if grep -q 'FAIRLADY XNU V54 DATA_MOUNT' "$SRC/bsd/kern/kern_exec.c"; then
+    echo "BLOCKED: partial v54 patch 0020 state in $SRC" >&2
+    exit 1
+  fi
+  git -C "$SRC" apply --whitespace=nowarn "$REPO/xnu12377/patches/0020-fairlady-v54-owner-data-mount.patch"
+fi
+if ! grep -q 'fairlady_v54_prepare_owner_data' "$SRC/bsd/kern/kern_exec.c" ||
+   ! grep -q 'fairlady_v54_prepare_owner_data();' "$SRC/bsd/kern/kern_exec.c" ||
+   ! grep -q 'FAIRLADY XNU V54 DATA_MOUNT' "$SRC/bsd/kern/kern_exec.c" ||
+   ! grep -q 'S6.27 DATA_MOUNT_%d' "$SRC/bsd/kern/kern_exec.c"; then
+  echo "BLOCKED: v54 Data mount preparation missing" >&2
+  exit 1
+fi
 if ! grep -q 'FAIRLADY XNU V43 LIVE_OBSERVER MAILBOX' "$SRC/osfmk/console/fairlady_early_screen.c" ||
    ! grep -q 'fairlady_live_write_panic' "$SRC/osfmk/console/fairlady_early_screen.c" ||
    ! grep -q 'FAIRLADY_LIVE_MAGIC' "$SRC/osfmk/console/fairlady_live.h"; then
@@ -310,7 +325,7 @@ echo "+ staged v31 patched annibale_audio.c/annibale_adsp.c/annibale_audio_reach
 # ship bsd/dev/fairlady), generate the policy/anchor assembly from the verified public
 # inputs, and inject the XNU_NATIVE_UFS/NATIVE_VERIFIED_BLOCK compile macros.
 mkdir -p "$SRC/bsd/dev/fairlady"
-for v38_file in fairlady_panic.c NativeUfs.cpp SmmuTakeover.h verified_root.h verified_root.c verified_root_xnu_crypto.c VerifiedBlockPolicy.h NativeUfsMedia.cpp; do
+for v38_file in fairlady_panic.c NativeUfs.cpp SmmuTakeover.h verified_root.h verified_root.c verified_root_xnu_crypto.c VerifiedBlockPolicy.h NativeUfsMedia.cpp NativeRamBlock.cpp SparseDisk.h SeedDisk.h PersistOverlay.h DirectDisk.h; do
   cp "$REPO/xnu12377/files/bsd/dev/fairlady/$v38_file" "$SRC/bsd/dev/fairlady/$v38_file"
 done
 if ! grep -q 'FAIRLADY_PANIC_REASON_MAX 1024U' "$SRC/bsd/dev/fairlady/fairlady_panic.c"; then
@@ -334,6 +349,46 @@ if ! grep -q 'FAIRLADY XNU V46 NATIVEUFS_MEDIA_BDEVSW' "$SRC/bsd/dev/fairlady/Na
   echo "BLOCKED: v46 NativeUfsMedia/bdevsw overlay missing from staged fairlady sources" >&2
   exit 1
 fi
+if ! grep -q 'FAIRLADY XNU V54 NATIVERAMBLOCK_READY' "$SRC/bsd/dev/fairlady/NativeRamBlock.cpp" ||
+   ! grep -q 'publishBlockDevice' "$SRC/bsd/dev/fairlady/NativeRamBlock.cpp" ||
+   ! grep -q 'readWriteRaw' "$SRC/bsd/dev/fairlady/NativeRamBlock.cpp" ||
+   ! grep -q 'FAIRLADY XNU V54 NATIVERAMBLOCK_MEDIA' "$SRC/bsd/dev/fairlady/NativeRamBlock.cpp"; then
+  echo "BLOCKED: v54 NativeRamBlock publish/readWriteRaw overlay missing" >&2
+  exit 1
+fi
+# v54: register NativeRamBlock.cpp in bsd/conf/files and add its IOResources
+# personality to gIOKernelConfigTables.
+if ! grep -q '^bsd/dev/fairlady/NativeRamBlock.cpp' "$SRC/bsd/conf/files"; then
+  printf 'bsd/dev/fairlady/NativeRamBlock.cpp\t\t\tstandard\n' >> "$SRC/bsd/conf/files"
+fi
+python3 - "$SRC/iokit/KernelConfigTables.cpp" <<'PY'
+import sys
+from pathlib import Path
+p = Path(sys.argv[1]); text = p.read_text()
+if "'IOClass'         = NativeRamBlock" in text and "'IOMatchCategory' = NativeRamBlock" not in text:
+    raise SystemExit('BLOCKED: partial v54 NativeRamBlock personality in KernelConfigTables.cpp')
+if "'IOMatchCategory' = NativeRamBlock" not in text:
+    idx = text.rfind('    \")";')
+    if idx < 0:
+        raise SystemExit('BLOCKED: KernelConfigTables.cpp final table terminator not found')
+    block = '''#if defined(XNU_NATIVE_RAM_BLOCK) && XNU_NATIVE_RAM_BLOCK
+    "   ,{"
+    "     'IOClass'         = NativeRamBlock;"
+    "     'IOMatchCategory' = NativeRamBlock;"
+    "     'IOProviderClass' = IOResources;"
+    "     'IOResourceMatch' = IOBSD;"
+    "     'IOProbeScore'    = 1000:32;"
+    "   }"
+#endif
+'''
+    p.write_text(text[:idx] + block + text[idx:])
+PY
+if ! grep -q '^bsd/dev/fairlady/NativeRamBlock.cpp' "$SRC/bsd/conf/files" ||
+   ! grep -q "IOMatchCategory' = NativeRamBlock" "$SRC/iokit/KernelConfigTables.cpp" ||
+   ! grep -q "IOProviderClass' = IOResources" "$SRC/iokit/KernelConfigTables.cpp"; then
+  echo "BLOCKED: v54 NativeRamBlock build registration missing" >&2
+  exit 1
+fi
 if ! grep -q 'FAIRLADY XNU V45 RSA_SELF_CONTAINED' "$SRC/bsd/dev/fairlady/verified_root_xnu_crypto.c" ||
    grep -q 'rsa_make_pub(&' "$SRC/bsd/dev/fairlady/verified_root_xnu_crypto.c"; then
   echo "BLOCKED: v45 self-contained RSA verifier missing from staged verified_root_xnu_crypto.c" >&2
@@ -345,26 +400,33 @@ from pathlib import Path
 script = Path(sys.argv[1]); src = Path(sys.argv[2])
 text = script.read_text()
 needle = 'RC_NONARCH_CFLAGS="-ffile-prefix-map=$SRC/= -Wno-reserved-identifier -Wno-reserved-macro-identifier"'
-macros = ' -DXNU_NATIVE_UFS=1 -DNATIVE_VERIFIED_BLOCK=1 -DNATIVE_VERIFIED_BLOCK_MULTI_POLICY=1'
-newly_injected = False
+macros = ' -DXNU_NATIVE_UFS=1 -DNATIVE_VERIFIED_BLOCK=1 -DNATIVE_VERIFIED_BLOCK_MULTI_POLICY=1 -DXNU_NATIVE_RAM_BLOCK=1'
+changed = False
 if '-DXNU_NATIVE_UFS=1' not in text:
     if needle not in text:
         raise SystemExit('BLOCKED: annibale build-macos.sh RC_NONARCH_CFLAGS needle not found')
     script.write_text(text.replace(needle, needle[:-1] + macros + '"', 1))
-    newly_injected = True
+    changed = True
 elif '-DNATIVE_VERIFIED_BLOCK=1' not in text or '-DNATIVE_VERIFIED_BLOCK_MULTI_POLICY=1' not in text:
     raise SystemExit('BLOCKED: annibale build-macos.sh has partial v38 macro injection')
-if newly_injected:
+elif '-DXNU_NATIVE_RAM_BLOCK=1' not in text:
+    old = '-DNATIVE_VERIFIED_BLOCK_MULTI_POLICY=1"'
+    if old not in text:
+        raise SystemExit('BLOCKED: annibale build-macos.sh v38 macro tail not found')
+    script.write_text(text.replace(old, '-DNATIVE_VERIFIED_BLOCK_MULTI_POLICY=1 -DXNU_NATIVE_RAM_BLOCK=1"', 1))
+    changed = True
+if changed:
     # Cached workspaces do not track compiler flag changes in kbuild dependencies:
     # force rebuild of the macro-sensitive objects and the final kernel link.
     for pattern in ('iokit/*/KernelConfigTables.o', 'bsd/*/NativeUfs.o',
+                    'bsd/*/NativeRamBlock.o', 'bsd/*/kern_exec.o',
                     'bsd/*/verified_root.o', 'bsd/*/verified_root_xnu_crypto.o',
                     'bsd/*/verified_root_inputs.o', '*/mach.development.bcm2837*'):
         for path in glob.glob(str(src / 'BUILD/obj/DEVELOPMENT_ARM64_BCM2837' / pattern)):
             os.remove(path)
-    print('+ injected v38 compile macros into annibale build-macos.sh (new)', flush=True)
+    print('+ injected v54 compile macros into annibale build-macos.sh (new)', flush=True)
 else:
-    print('+ v38 compile macros already present in annibale build-macos.sh', flush=True)
+    print('+ v54 compile macros already present in annibale build-macos.sh', flush=True)
 PY
 echo "+ staged v38 VerifiedRoot sources/assembly and compile macros into $SRC" | tee -a "$LOG"
 
