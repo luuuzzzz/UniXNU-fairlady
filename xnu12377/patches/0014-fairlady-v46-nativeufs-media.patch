@@ -1,0 +1,8 @@
+diff --git a/bsd/conf/files b/bsd/conf/files
+--- a/bsd/conf/files
++++ b/bsd/conf/files
+@@ -706,3 +706,4 @@
+ bsd/dev/fairlady/verified_root.c			standard
+ bsd/dev/fairlady/verified_root_xnu_crypto.c		standard
+ bsd/dev/fairlady/verified_root_inputs.s		standard
++bsd/dev/fairlady/NativeUfsMedia.cpp			standard

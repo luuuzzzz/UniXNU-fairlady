@@ -34,6 +34,12 @@ extern const uint8_t verified_root_key[];
 #include "RootDiagnostics.h"
 #include "TransferPoll.h"
 #include "SmmuTakeover.h"
+#include <miscfs/devfs/devfs.h>
+#include <sys/buf.h>
+#include <sys/conf.h>
+#include <sys/disk.h>
+#include <sys/errno.h>
+#include <sys/fcntl.h>
 
 static UfsRootDiagnostics gRootDiagnostic;
 static bool gRootDiagnosticEnabled;
@@ -1438,6 +1444,9 @@ class NativeUfsBlock : public IOBlockStorageDevice {
   uint64_t absolute = 0;      // byte offset of the window on LUN 0
   uint64_t bytes = 0;
   char label[32] = {};
+  char bsdName[16] = {};
+  unsigned windowIndex = 0;
+  void *devNode = nullptr;
   uint8_t *bounce = nullptr;
   IOLock *windowLock = nullptr;
   bool online = false;
@@ -1453,9 +1462,12 @@ public:
   bool signedVolumeUuid (char out[37]) const;
 #endif
   const char *windowLabel () const { return label; }
-  bool configure (const char *name, uint64_t absoluteOffset, uint64_t size);
+  uint64_t windowBytes () const { return bytes; }
+  bool isOnline () const { return online; }
+  bool configure (const char *name, uint64_t absoluteOffset, uint64_t size, unsigned index);
   bool start (IOService *provider) override;
   void free () override;
+  IOReturn readSectors (uint64_t block, uint64_t count, void *out);
   IOReturn doEjectMedia () override { return kIOReturnUnsupported; }
   IOReturn doFormatMedia (UInt64) override { return kIOReturnNotWritable; }
   UInt32 doGetFormatCapacities (UInt64 *, UInt32) const override { return 0; }
@@ -1478,6 +1490,12 @@ public:
   IOReturn doAsyncReadWrite (IOMemoryDescriptor *, UInt64, UInt64, IOStorageAttributes *, IOStorageCompletion *) override;
 };
 OSDefineMetaClassAndStructors (NativeUfsBlock, IOBlockStorageDevice)
+
+extern "C" IOService *native_ufs_media_publish (IOService *parent, const char *bsdName,
+    const char *volumeName, const char *uuid, uint64_t sizeBytes, uint32_t bmajor, uint32_t bminor);
+
+static NativeUfsBlock *gNativeUfsBlocks[4];
+static int gNativeUfsBdevMajor = -1;
 
 extern "C" {
 volatile uint32_t native_ufs_blocks_published = 0;
@@ -1513,12 +1531,14 @@ static void rootDiagnosticFailure (const char *reason)
   panic ("%s", gRootDiagnosticText);
 }
 
-bool NativeUfsBlock::configure (const char *name, uint64_t absoluteOffset, uint64_t size)
+bool NativeUfsBlock::configure (const char *name, uint64_t absoluteOffset, uint64_t size,
+                                unsigned index)
 {
-  if (!name || !ufsWindowGeometry (absoluteOffset, size)) {
+  if (!name || index >= 4 || !ufsWindowGeometry (absoluteOffset, size)) {
     return false;
   }
   strlcpy (label, name, sizeof (label));
+  windowIndex = index;
   absolute = absoluteOffset;
   bytes = size;
   windowLock = IOLockAlloc ();
@@ -1669,14 +1689,238 @@ extern "C" int native_ufs_block_authenticates (IOService *provider, const char *
 }
 #endif
 
+extern "C" {
+static int fairladyUfsBlockOpen (dev_t dev, int flags, int devtype, struct proc *p);
+static int fairladyUfsBlockClose (dev_t dev, int flags, int devtype, struct proc *p);
+static void fairladyUfsBlockStrategy (buf_t bp);
+static int fairladyUfsBlockIoctl (dev_t dev, u_long cmd, caddr_t data, int fflag, struct proc *p);
+static int fairladyUfsBlockSize (dev_t dev);
+}
+
+static NativeUfsBlock *fairladyUfsBlockForDevice (dev_t dev)
+{
+  unsigned index = minor (dev);
+  return index < 4 ? gNativeUfsBlocks[index] : nullptr;
+}
+
+static int fairladyUfsBlockOpen (dev_t dev, int flags, int devtype, struct proc *p)
+{
+  NativeUfsBlock *device = fairladyUfsBlockForDevice (dev);
+  (void)devtype;
+  (void)p;
+  if (!device || !device->isOnline ()) {
+    return ENXIO;
+  }
+  if (flags & FWRITE) {
+    return EROFS;
+  }
+  return 0;
+}
+
+static int fairladyUfsBlockClose (dev_t dev, int flags, int devtype, struct proc *p)
+{
+  (void)dev;
+  (void)flags;
+  (void)devtype;
+  (void)p;
+  return 0;
+}
+
+static int fairladyUfsBlockSize (dev_t dev)
+{
+  NativeUfsBlock *device = fairladyUfsBlockForDevice (dev);
+  return device && device->isOnline () ? 512 : -1;
+}
+
+static int fairladyUfsBlockErrno (IOReturn result)
+{
+  switch (result) {
+  case kIOReturnSuccess: return 0;
+  case kIOReturnBadArgument: return EINVAL;
+  case kIOReturnNotReady: return ENXIO;
+  case kIOReturnNotWritable: return EROFS;
+  case kIOReturnNotPrivileged: return EPERM;
+  default: return EIO;
+  }
+}
+
+static void fairladyUfsBlockStrategy (buf_t bp)
+{
+  NativeUfsBlock *device = fairladyUfsBlockForDevice (buf_device (bp));
+  uint32_t length = buf_count (bp);
+  if (!device || !device->isOnline ()) {
+    buf_seterror (bp, ENXIO);
+    buf_setresid (bp, length);
+    buf_biodone (bp);
+    return;
+  }
+  if (!(buf_flags (bp) & B_READ)) {
+    buf_seterror (bp, EROFS);
+    buf_setresid (bp, length);
+    buf_biodone (bp);
+    return;
+  }
+  if (!length || (length & 511)) {
+    buf_seterror (bp, EINVAL);
+    buf_setresid (bp, length);
+    buf_biodone (bp);
+    return;
+  }
+  uint64_t block = static_cast<uint64_t> (buf_blkno (bp));
+  IOReturn result = device->readSectors (block, length / 512,
+      reinterpret_cast<void *> (buf_dataptr (bp)));
+  if (result != kIOReturnSuccess) {
+    IOLog ("NativeUfs: %s block read failed block=%llu bytes=%u result=0x%x\n",
+           device->windowLabel (), static_cast<unsigned long long> (block), length,
+           static_cast<unsigned> (result));
+    buf_seterror (bp, fairladyUfsBlockErrno (result));
+    buf_setresid (bp, length);
+  } else {
+    buf_setresid (bp, 0);
+  }
+  buf_biodone (bp);
+}
+
+static int fairladyUfsBlockIoctl (dev_t dev, u_long cmd, caddr_t data, int fflag, struct proc *p)
+{
+  NativeUfsBlock *device = fairladyUfsBlockForDevice (dev);
+  (void)fflag;
+  (void)p;
+  if (!device || !device->isOnline ()) {
+    return ENXIO;
+  }
+  switch (cmd) {
+  case DKIOCGETBLOCKSIZE:
+    *reinterpret_cast<uint32_t *> (data) = 512;
+    return 0;
+  case DKIOCSETBLOCKSIZE:
+    return *reinterpret_cast<uint32_t *> (data) == 512 ? 0 : EINVAL;
+  case DKIOCGETBLOCKCOUNT:
+    *reinterpret_cast<uint64_t *> (data) = device->windowBytes () / 512;
+    return 0;
+  case DKIOCISWRITABLE:
+    *reinterpret_cast<uint32_t *> (data) = 0;
+    return 0;
+  case DKIOCGETMAXBLOCKCOUNTREAD:
+    *reinterpret_cast<uint64_t *> (data) = kDataMax / 512;
+    return 0;
+  default:
+    return ENOTTY;
+  }
+}
+
+extern "C" {
+static const struct bdevsw gNativeUfsBdevsw = {
+  fairladyUfsBlockOpen,
+  fairladyUfsBlockClose,
+  fairladyUfsBlockStrategy,
+  fairladyUfsBlockIoctl,
+  eno_dump,
+  fairladyUfsBlockSize,
+  D_DISK,
+};
+}
+
 bool NativeUfsBlock::start (IOService *provider)
 {
   if (!bounce || !windowLock || !IOBlockStorageDevice::start (provider)) {
     return false;
   }
+#if defined(NATIVE_VERIFIED_BLOCK) && NATIVE_VERIFIED_BLOCK
+  char uuid[37] = {};
+  if (!signedVolumeUuid (uuid)) {
+    IOLog ("NativeUfs: %s signed UUID unavailable at start\n", label);
+    return false;
+  }
+#else
+  return false;
+#endif
+  const char *name = nullptr;
+  if (!strcmp (label, "OS")) name = "disk4s1";
+  else if (!strcmp (label, "SystemOS")) name = "disk4s2";
+  else if (!strcmp (label, "AppOS")) name = "disk4s3";
+  if (!name || windowIndex >= 4 || gNativeUfsBdevMajor < 0 || gNativeUfsBlocks[windowIndex]) {
+    IOLog ("NativeUfs: %s cannot publish (index=%u major=%d)\n", label, windowIndex, gNativeUfsBdevMajor);
+    return false;
+  }
+  strlcpy (bsdName, name, sizeof (bsdName));
+  setName (label);
+  gNativeUfsBlocks[windowIndex] = this;
   online = true;
   registerService ();
+  IOService *media = native_ufs_media_publish (this, bsdName, label, uuid, bytes,
+      static_cast<uint32_t> (gNativeUfsBdevMajor), windowIndex);
+  if (!media) {
+    online = false;
+    gNativeUfsBlocks[windowIndex] = nullptr;
+    return false;
+  }
+  devNode = devfs_make_node (makedev (gNativeUfsBdevMajor, windowIndex), DEVFS_BLOCK,
+      UID_ROOT, GID_OPERATOR, 0600, "%s", bsdName);
+  if (!devNode) {
+    IOLog ("NativeUfs: %s /dev/%s node creation failed\n", label, bsdName);
+  }
+  IOLog ("FAIRLADY XNU V46 NATIVEUFS_MEDIA %s bsd=%s major=%d minor=%u bytes=%llu\n",
+         label, bsdName, gNativeUfsBdevMajor, windowIndex, static_cast<unsigned long long> (bytes));
   return true;
+}
+
+IOReturn NativeUfsBlock::readSectors (uint64_t block, uint64_t count, void *out)
+{
+  if (!out || !count || block >= bytes / 512 || count > bytes / 512 - block) {
+    return kIOReturnBadArgument;
+  }
+  if (!online) {
+    return kIOReturnNotReady;
+  }
+  struct Operations {
+    IOLock *mutex;
+    void *buffer;
+#if defined(NATIVE_VERIFIED_BLOCK) && NATIVE_VERIFIED_BLOCK
+    const vr_view *view;
+#endif
+    void lock () { IOLockLock (mutex); }
+    void unlock () { IOLockUnlock (mutex); }
+    IOReturn read (uint64_t lba, uint32_t blocks, void *dst) {
+      uint64_t t0 = timerTicks ();
+      IOReturn r = hostRead4k (0, lba, blocks, dst);
+      __atomic_fetch_add (&native_ufs_read_ticks, timerTicks () - t0, __ATOMIC_RELAXED);
+      return r;
+    }
+    IOReturn verify (uint64_t index, const void *data, size_t length) {
+#if defined(NATIVE_VERIFIED_BLOCK) && NATIVE_VERIFIED_BLOCK
+      uint64_t t0 = timerTicks ();
+      int status = vr_verify_block (view, index, data, length, &vr_xnu_crypto);
+      __atomic_fetch_add (&native_ufs_verify_ticks, timerTicks () - t0, __ATOMIC_RELAXED);
+      if (status != VR_OK) {
+        gRootDiagnostic.stage = "read block integrity";
+        gRootDiagnostic.verify = static_cast<uint32_t> (status);
+        __atomic_fetch_add (&native_ufs_integrity_failures, 1, __ATOMIC_RELAXED);
+        return kIOReturnNotPrivileged;
+      }
+      __atomic_fetch_add (&native_ufs_verified_blocks, 1, __ATOMIC_RELAXED);
+#else
+      (void) index; (void) data; (void) length;
+#endif
+      return kIOReturnSuccess;
+    }
+    uint64_t copy (uint64_t offset, const void *data, uint64_t length) {
+      memcpy (static_cast<uint8_t *> (buffer) + offset, data, static_cast<size_t> (length));
+      __atomic_fetch_add (&native_ufs_block_reads, 1, __ATOMIC_RELAXED);
+      return length;
+    }
+  } operations = { windowLock, out
+#if defined(NATIVE_VERIFIED_BLOCK) && NATIVE_VERIFIED_BLOCK
+    , &verified
+#endif
+  };
+  UfsWindowResult outcome = ufsReadWindow (operations, absolute, bytes, block, count, bounce);
+  if (outcome.status != kIOReturnSuccess) {
+    __atomic_fetch_add (&native_ufs_block_failures, 1, __ATOMIC_RELAXED);
+    gRootDiagnostic.result = static_cast<uint32_t> (outcome.status);
+    rootDiagnosticFailure ("root window block read failed");
+  }
+  return outcome.status;
 }
 
 IOReturn NativeUfsBlock::doAsyncReadWrite (IOMemoryDescriptor *buffer, UInt64 block, UInt64 count,
@@ -1747,6 +1991,14 @@ IOReturn NativeUfsBlock::doAsyncReadWrite (IOMemoryDescriptor *buffer, UInt64 bl
 
 void NativeUfsBlock::free ()
 {
+  if (devNode) {
+    devfs_remove (devNode);
+    devNode = nullptr;
+  }
+  if (windowIndex < 4 && gNativeUfsBlocks[windowIndex] == this) {
+    gNativeUfsBlocks[windowIndex] = nullptr;
+  }
+  online = false;
 #if defined(NATIVE_VERIFIED_BLOCK) && NATIVE_VERIFIED_BLOCK
   if (verifiedStorage) {
     kmem_free (kernel_map, verifiedStorage, verifiedStorageBytes);
@@ -2093,6 +2345,7 @@ bool NativeUfs::startRoot (IOService *provider)
   IOLog ("FAIRLADY XNU V41 SMMU RETARGET fallback\n");
   IOLog ("FAIRLADY XNU V42 HIBERNATE_DIAG PANIC_AUTO_RESET\n");
   IOLog ("FAIRLADY XNU V44 HIB_UPMCRS_SEMANTICS\n");
+  IOLog ("FAIRLADY XNU V46 NATIVEUFS_MEDIA_BDEVSW\n");
 #if defined(NATIVE_VERIFIED_BLOCK) && NATIVE_VERIFIED_BLOCK
   IOLog ("FAIRLADY XNU V38 NATIVEUFS_ROOT_VERIFIEDROOT policy_count=%llu\n",
          static_cast<unsigned long long> (verified_root_policy_count));
@@ -2135,6 +2388,16 @@ bool NativeUfs::startRoot (IOService *provider)
     return false;
   }
   // Prepare all windows or publish none. Diagnostics never decide policy.
+  if (gNativeUfsBdevMajor < 0) {
+    gNativeUfsBdevMajor = bdevsw_add (-1, &gNativeUfsBdevsw);
+    if (gNativeUfsBdevMajor < 0) {
+      IOFree (layout, sizeof (RootLayout));
+      IOService::stop (provider);
+      rootDiagnosticFailure ("root bdevsw registration failed");
+      return false;
+    }
+    IOLog ("FAIRLADY XNU V46 NATIVEUFS_BDEVSW major=%d\n", gNativeUfsBdevMajor);
+  }
   gPending = 0;
   gPendingProvider = this;
   struct Operations {
@@ -2151,7 +2414,7 @@ bool NativeUfs::startRoot (IOService *provider)
       gPendingUuid[index][0] = 0;
       uint64_t absolute = layout->userdataFirst * 4096ULL + layout->window[index].offset;
       if (!device || !device->init (static_cast<OSDictionary *> (nullptr)) ||
-          !device->configure (layout->window[index].name, absolute, layout->window[index].size)) return false;
+          !device->configure (layout->window[index].name, absolute, layout->window[index].size, index)) return false;
       gRootDiagnostic.stage = "root window attachment";
       if (!device->attach (owner)) return false;
       gPendingAttached[index] = true;
@@ -2192,6 +2455,13 @@ bool NativeUfs::startRoot (IOService *provider)
   IOFree (layout, sizeof (RootLayout));
   if (result.phase != UfsRootPhase::Complete) {
     gPending = 0;
+    if (result.phase == UfsRootPhase::Prepare || result.phase == UfsRootPhase::Identity ||
+        result.phase == UfsRootPhase::Schedule) {
+      if (gNativeUfsBdevMajor >= 0) {
+        bdevsw_remove (gNativeUfsBdevMajor, &gNativeUfsBdevsw);
+        gNativeUfsBdevMajor = -1;
+      }
+    }
     gRootDiagnostic.result = result.phase == UfsRootPhase::Identity ? kIOReturnNotPrivileged :
       result.phase == UfsRootPhase::Schedule ? kIOReturnNoResources : kIOReturnError;
     IOLog ("NativeUfs: root preparation failed phase=%u window=%u; nothing published\n",

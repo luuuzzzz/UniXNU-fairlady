@@ -423,9 +423,17 @@ jobs:
               if marker not in p12:
                   raise SystemExit(f'BLOCKED: v38 patch 0012 missing {marker}')
           for filename in ('verified_root.h', 'verified_root.c', 'verified_root_xnu_crypto.c',
-                           'VerifiedBlockPolicy.h', 'NativeUfs.cpp', 'SmmuTakeover.h'):
+                           'VerifiedBlockPolicy.h', 'NativeUfs.cpp', 'NativeUfsMedia.cpp', 'SmmuTakeover.h'):
               if not (repo / 'xnu12377/files/bsd/dev/fairlady' / filename).is_file():
-                  raise SystemExit(f'BLOCKED: v38 source missing xnu12377/files/bsd/dev/fairlady/{filename}')
+                  raise SystemExit(f'BLOCKED: v38/v46 source missing xnu12377/files/bsd/dev/fairlady/{filename}')
+          patch14 = (repo / 'xnu12377/patches/0014-fairlady-v46-nativeufs-media.patch')
+          if not patch14.is_file():
+              raise SystemExit('BLOCKED: v46 NativeUfsMedia patch 0014 missing')
+          if 'bsd/dev/fairlady/NativeUfsMedia.cpp' not in patch14.read_text(encoding='utf-8'):
+              raise SystemExit('BLOCKED: v46 patch 0014 does not register NativeUfsMedia.cpp')
+          for marker in ('0014-fairlady-v46-nativeufs-media.patch', 'NativeUfsMedia.cpp'):
+              if marker not in build_script:
+                  raise SystemExit(f'BLOCKED: build script must stage/apply v46 NativeUfsMedia artifact {marker}')
           if not (repo / 'tools/test-fairlady-smmu-planner.cpp').is_file():
               raise SystemExit('BLOCKED: v40/v41 SMMU planner test source missing')
           patch13 = (repo / 'xnu12377/patches/0013-fairlady-v43-live-observer.patch')
@@ -450,11 +458,25 @@ jobs:
                          'FAIRLADY XNU V40 SMMU REUSE', 'FAIRLADY XNU V41 SMMU RETARGET',
                          'FAIRLADY XNU V42 HIBERNATE_DIAG PANIC_AUTO_RESET',
                          'FAIRLADY XNU V44 HIB_UPMCRS_SEMANTICS',
+                         'FAIRLADY XNU V46 NATIVEUFS_MEDIA_BDEVSW', 'FAIRLADY XNU V46 NATIVEUFS_BDEVSW',
+                         'gNativeUfsBdevsw', 'native_ufs_media_publish', 'fairladyUfsBlockStrategy',
+                         'bdevsw_add', 'devfs_make_node', 'DKIOCGETBLOCKCOUNT', 'DKIOCSETBLOCKSIZE',
                          'hostStepDetail', 'hib %s %x>%x i=%x a=%x',
                          'UCCS_TMO', 'UIC_RC', 'UHXS_TMO', 'UPMCRS',
                          'planFairladySmmu', 'configureFairladySmmu', 'SMMU %s smr=%08x s2cr=%08x'):
               if marker not in nativeufs_src:
                   raise SystemExit(f'BLOCKED: NativeUfs.cpp missing {marker}')
+          media_src = (repo / 'xnu12377/files/bsd/dev/fairlady/NativeUfsMedia.cpp').read_text(encoding='utf-8')
+          for marker in ('FAIRLADY XNU V46 NATIVEUFS_MEDIA', 'native_ufs_media_publish',
+                         'class IOMedia : public IOService', 'OSDeclareDefaultStructors (IOMedia)',
+                         'OSDefineMetaClassAndStructors (NativeUfsMedia, IOMedia)',
+                         'kIOBSDNameKey', 'kIOBSDMajorKey', 'kIOBSDMinorKey'):
+              if marker not in media_src:
+                  raise SystemExit(f'BLOCKED: NativeUfsMedia.cpp missing v46 {marker}')
+          if 'OSDefineMetaClassAndStructors (IOMedia' in media_src or 'OSDefineMetaClassAndStructors(IOMedia' in media_src:
+              raise SystemExit('BLOCKED: v46 NativeUfsMedia.cpp must not redefine the annibale IOMedia metaclass')
+          if 'rsa_make_pub(&' in media_src:
+              raise SystemExit('BLOCKED: unexpected RSA slot reference in NativeUfsMedia.cpp')
           rsa_src = (repo / 'xnu12377/files/bsd/dev/fairlady/verified_root_xnu_crypto.c').read_text(encoding='utf-8')
           for marker in ('FAIRLADY XNU V45 RSA_SELF_CONTAINED', 'VR_RSA_LIMBS', 'modmul',
                          'digest_info_sha256', 'e != 65537u'):
@@ -724,6 +746,9 @@ jobs:
           for marker in (b'FAIRLADY XNU V42 HIBERNATE_DIAG PANIC_AUTO_RESET',
                          b'FAIRLADY XNU V44 HIB_UPMCRS_SEMANTICS',
                          b'FAIRLADY XNU V45 RSA_SELF_CONTAINED',
+                         b'FAIRLADY XNU V46 NATIVEUFS_MEDIA',
+                         b'FAIRLADY XNU V46 NATIVEUFS_MEDIA_BDEVSW',
+                         b'FAIRLADY XNU V46 NATIVEUFS_BDEVSW',
                          b'UCCS_TMO', b'UIC_RC', b'UHXS_TMO', b'UPMCRS',
                          b'hib %s %x>%x i=%x a=%x', b'hostStepDetail',
                          b'AUTO RESET 30S PSCI', b'PSCI RESET RETURNED'):
@@ -768,13 +793,20 @@ jobs:
           built_conf = Path('out/fairlady/xnu12377/src/bsd/conf/files').read_text(encoding='utf-8')
           for marker in ('bsd/dev/fairlady/verified_root.c',
                          'bsd/dev/fairlady/verified_root_xnu_crypto.c',
-                         'bsd/dev/fairlady/verified_root_inputs.s'):
-              assert marker in built_conf, f'v38 VerifiedRoot source missing from built bsd/conf/files: {marker}'
-          for source_name in ('verified_root.c', 'verified_root_xnu_crypto.c', 'verified_root_inputs.s'):
-              assert Path('out/fairlady/xnu12377/src/bsd/dev/fairlady', source_name).is_file(), f'v38 staged source missing: {source_name}'
+                         'bsd/dev/fairlady/verified_root_inputs.s',
+                         'bsd/dev/fairlady/NativeUfsMedia.cpp'):
+              assert marker in built_conf, f'v38/v46 source missing from built bsd/conf/files: {marker}'
+          for source_name in ('verified_root.c', 'verified_root_xnu_crypto.c', 'verified_root_inputs.s', 'NativeUfsMedia.cpp'):
+              assert Path('out/fairlady/xnu12377/src/bsd/dev/fairlady', source_name).is_file(), f'v38/v46 staged source missing: {source_name}'
           built_rsa = Path('out/fairlady/xnu12377/src/bsd/dev/fairlady/verified_root_xnu_crypto.c').read_text(encoding='utf-8')
           assert 'FAIRLADY XNU V45 RSA_SELF_CONTAINED' in built_rsa and 'modmul' in built_rsa, 'v45 staged RSA verifier missing from built tree'
           assert 'rsa_make_pub(&' not in built_rsa and 'rsa_verify_pkcs1v15(&' not in built_rsa, 'v45 staged RSA verifier still calls CoreCrypto slots'
+          built_media = Path('out/fairlady/xnu12377/src/bsd/dev/fairlady/NativeUfsMedia.cpp').read_text(encoding='utf-8')
+          assert 'FAIRLADY XNU V46 NATIVEUFS_MEDIA' in built_media and 'native_ufs_media_publish' in built_media, 'v46 NativeUfsMedia missing from built tree'
+          built_nativeufs = Path('out/fairlady/xnu12377/src/bsd/dev/fairlady/NativeUfs.cpp').read_text(encoding='utf-8')
+          for marker in ('FAIRLADY XNU V46 NATIVEUFS_MEDIA_BDEVSW', 'FAIRLADY XNU V46 NATIVEUFS_BDEVSW',
+                         'gNativeUfsBdevsw', 'native_ufs_media_publish', 'fairladyUfsBlockStrategy'):
+              assert marker in built_nativeufs, f'v46 bdevsw/IOMedia bridge missing from built NativeUfs.cpp: {marker}'
           v38_verification = json.loads(Path('v38/verified-root/verification.json').read_text(encoding='utf-8'))
           assert len(kernel) <= 180 * 1024 * 1024, f'v38 kernel {len(kernel)} bytes exceeds 180 MiB'
           built_init = Path('out/fairlady/xnu12377/src/bsd/kern/bsd_init.c').read_text(encoding='utf-8')

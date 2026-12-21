@@ -67,6 +67,7 @@ if [ ! -d "$SRC/.git" ]; then
   git -C "$SRC" apply --whitespace=nowarn "$REPO/xnu12377/patches/0011-fairlady-v31-post-mount-platform-guard.patch"
   git -C "$SRC" apply --whitespace=nowarn "$REPO/xnu12377/patches/0012-fairlady-v38-nativeufsroot-verifiedroot.patch"
   git -C "$SRC" apply --whitespace=nowarn "$REPO/xnu12377/patches/0013-fairlady-v43-live-observer.patch"
+  git -C "$SRC" apply --whitespace=nowarn "$REPO/xnu12377/patches/0014-fairlady-v46-nativeufs-media.patch"
 fi
 
 # v43: refresh the freestanding early-screen/mailbox overlay every run.  They are
@@ -111,6 +112,18 @@ fi
 if ! grep -q 'fairlady_early_map_live_final' "$SRC/osfmk/arm64/arm_vm_init.c" ||
    ! grep -q 'fairlady_early_set_live_alias(fairlady_live_kva)' "$SRC/osfmk/arm64/arm_vm_init.c"; then
   echo "BLOCKED: v43 live alias mapping missing in arm_vm_init.c" >&2
+  exit 1
+fi
+# v46 patch 0014: register NativeUfsMedia.cpp in bsd/conf/files.
+if ! grep -q 'bsd/dev/fairlady/NativeUfsMedia.cpp' "$SRC/bsd/conf/files"; then
+  if grep -q 'NativeUfsMedia' "$SRC/bsd/conf/files"; then
+    echo "BLOCKED: partial v46 patch 0014 state in $SRC" >&2
+    exit 1
+  fi
+  git -C "$SRC" apply --whitespace=nowarn "$REPO/xnu12377/patches/0014-fairlady-v46-nativeufs-media.patch"
+fi
+if ! grep -q '^bsd/dev/fairlady/NativeUfsMedia.cpp' "$SRC/bsd/conf/files"; then
+  echo "BLOCKED: v46 NativeUfsMedia.cpp missing from bsd/conf/files" >&2
   exit 1
 fi
 if ! grep -q 'FAIRLADY XNU V43 LIVE_OBSERVER MAILBOX' "$SRC/osfmk/console/fairlady_early_screen.c" ||
@@ -179,7 +192,7 @@ echo "+ staged v31 patched annibale_audio.c/annibale_adsp.c/annibale_audio_reach
 # ship bsd/dev/fairlady), generate the policy/anchor assembly from the verified public
 # inputs, and inject the XNU_NATIVE_UFS/NATIVE_VERIFIED_BLOCK compile macros.
 mkdir -p "$SRC/bsd/dev/fairlady"
-for v38_file in NativeUfs.cpp SmmuTakeover.h verified_root.h verified_root.c verified_root_xnu_crypto.c VerifiedBlockPolicy.h; do
+for v38_file in NativeUfs.cpp NativeUfsMedia.cpp SmmuTakeover.h verified_root.h verified_root.c verified_root_xnu_crypto.c VerifiedBlockPolicy.h; do
   cp "$REPO/xnu12377/files/bsd/dev/fairlady/$v38_file" "$SRC/bsd/dev/fairlady/$v38_file"
 done
 python3 "$REPO/tools/gen-verified-root-inputs.py" \
@@ -190,6 +203,13 @@ grep -q '_verified_root_policies' "$SRC/bsd/dev/fairlady/verified_root_inputs.s"
 }
 if ! grep -q 'FAIRLADY XNU V38 NATIVEUFS_ROOT_VERIFIEDROOT' "$SRC/bsd/dev/fairlady/NativeUfs.cpp"; then
   echo "BLOCKED: v38 marker missing from staged NativeUfs.cpp" >&2
+  exit 1
+fi
+if ! grep -q 'FAIRLADY XNU V46 NATIVEUFS_MEDIA_BDEVSW' "$SRC/bsd/dev/fairlady/NativeUfs.cpp" ||
+   ! grep -q 'gNativeUfsBdevsw' "$SRC/bsd/dev/fairlady/NativeUfs.cpp" ||
+   ! grep -q 'FAIRLADY XNU V46 NATIVEUFS_MEDIA' "$SRC/bsd/dev/fairlady/NativeUfsMedia.cpp" ||
+   ! grep -q 'native_ufs_media_publish' "$SRC/bsd/dev/fairlady/NativeUfsMedia.cpp"; then
+  echo "BLOCKED: v46 NativeUfsMedia/bdevsw overlay missing from staged fairlady sources" >&2
   exit 1
 fi
 if ! grep -q 'FAIRLADY XNU V45 RSA_SELF_CONTAINED' "$SRC/bsd/dev/fairlady/verified_root_xnu_crypto.c" ||
