@@ -104,6 +104,7 @@ class AppleMobileFileIntegrityUserClient : public IOUserClient {
 public:
     bool initWithTask(task_t task, void *securityID, UInt32 type) APPLE_KEXT_OVERRIDE;
     IOReturn clientClose(void) APPLE_KEXT_OVERRIDE;
+    IOReturn exportObjectToClient(task_t task, OSObject *obj, io_object_t *clientObj) APPLE_KEXT_OVERRIDE;
     IOReturn externalMethod(uint32_t selector, IOExternalMethodArguments *args,
         IOExternalMethodDispatch *dispatch, OSObject *target, void *reference) APPLE_KEXT_OVERRIDE;
 };
@@ -116,6 +117,16 @@ bool AppleMobileFileIntegrityUserClient::initWithTask(task_t task, void *securit
 IOReturn AppleMobileFileIntegrityUserClient::clientClose(void) {
     terminate();
     return kIOReturnSuccess;
+}
+
+/* This provider never exports kernel objects to its client.  Override here
+ * rather than referencing the unlinked base IOUserClient archive member
+ * (annibale bsd/iokit link order), while retaining the full virtual table.
+ */
+IOReturn AppleMobileFileIntegrityUserClient::exportObjectToClient(task_t task, OSObject *obj, io_object_t *clientObj) {
+    (void)task; (void)clientObj;
+    if (obj) obj->release();
+    return kIOReturnUnsupported;
 }
 
 IOReturn AppleMobileFileIntegrityUserClient::externalMethod(uint32_t selector, IOExternalMethodArguments *args,
