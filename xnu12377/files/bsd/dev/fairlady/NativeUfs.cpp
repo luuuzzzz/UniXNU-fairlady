@@ -993,14 +993,22 @@ static void hostWrite (unsigned offset, uint32_t value)
 // times out. Wake the link the way Linux does (ufshcd_uic_hibern8_exit):
 // DME_HIBERNATE_EXIT over UICCMD, wait for IS.UCCS, then IS.UHXS, and require
 // HCS.UPMCRS == PWR_LOCAL. Link layer only: no UFS command, no data.
-static bool uicHibern8Exit (void)
+static const char *uicHibern8Exit (void)
 {
   const uintptr_t hc = gHost.hc;
   if (!hc) {
-    return false;
+    return "MAP";
   }
-  if (!(read32 (hc, 0x30) & (1U << 3))) {          // HCS.UCRDY
-    return false;
+  uint32_t hcs = read32 (hc, 0x30);
+  uint32_t is = read32 (hc, 0x20);
+  gRootDiagnostic.hcs = hcs;
+  gRootDiagnostic.interrupt = is;
+  gRootDiagnostic.ahit = read32 (hc, 0x18);
+  gRootDiagnostic.uic[0] = hcs;
+  gRootDiagnostic.uic[1] = is;
+  if (!(hcs & (1U << 3))) {          // HCS.UCRDY
+    gRootDiagnostic.uic[4] = read32 (hc, 0x30);
+    return "UCRDY";
   }
   // Clear UIC-command-complete and hibernate-exit status, then issue the DME.
   write32 (hc, 0x20, (1U << 10) | (1U << 5));       // IS.UCCS | IS.UHXS (W1C)
@@ -1014,24 +1022,35 @@ static bool uicHibern8Exit (void)
   while (!(read32 (hc, 0x20) & (1U << 10)) && loops--) {  // wait IS.UCCS
     IODelay (1);
   }
-  if (!(read32 (hc, 0x20) & (1U << 10))) {
-    return false;                                    // UIC command never completed
+  is = read32 (hc, 0x20);
+  const uint32_t arg2 = read32 (hc, 0x98);
+  gRootDiagnostic.interrupt = is;
+  gRootDiagnostic.uic[2] = is;
+  gRootDiagnostic.uic[3] = arg2;
+  if (!(is & (1U << 10))) {
+    return "UCCS_TMO";                            // UIC command never completed
   }
-  const uint32_t rc = read32 (hc, 0x98) & 0xff;      // UICCMDARG2 result code
-  write32 (hc, 0x20, (1U << 10));                    // clear IS.UCCS
+  const uint32_t rc = arg2 & 0xff;                  // UICCMDARG2 result code
+  write32 (hc, 0x20, (1U << 10));                   // clear IS.UCCS
   if (rc) {
-    return false;
+    return "UIC_RC";
   }
   loops = 500000;
   while (!(read32 (hc, 0x20) & (1U << 5)) && loops--) {   // wait IS.UHXS
     IODelay (1);
   }
-  if (!(read32 (hc, 0x20) & (1U << 5))) {
-    return false;
+  is = read32 (hc, 0x20);
+  gRootDiagnostic.interrupt = is;
+  gRootDiagnostic.uic[2] = is;
+  if (!(is & (1U << 5))) {
+    return "UHXS_TMO";
   }
   write32 (hc, 0x20, (1U << 5));                     // clear IS.UHXS
-  const uint32_t upmcrs = (read32 (hc, 0x30) >> 8) & 7;  // HCS.UPMCRS
-  return upmcrs == 1;                                // PWR_LOCAL
+  hcs = read32 (hc, 0x30);
+  gRootDiagnostic.hcs = hcs;
+  gRootDiagnostic.uic[4] = hcs;
+  const uint32_t upmcrs = (hcs >> 8) & 7;  // HCS.UPMCRS
+  return (upmcrs == 1) ? nullptr : "UPMCRS";         // PWR_LOCAL
 }
 
 static bool hostBringUp (const char **why)
@@ -1095,8 +1114,15 @@ static bool hostBringUp (const char **why)
     gRootDiagnostic.cba2r = read32 (gHost.smmu, 0x1800 + 4 * (report[0] >> 16));
   }
   if (!hostStartQueue (why)) return false;
-  if (!uicHibern8Exit ()) {
-    *why = "hibernate exit";
+  gRootDiagnostic.stage = "hibernate exit";
+  const char *hibFailure = uicHibern8Exit ();
+  if (hibFailure) {
+    static char hibDetail[80];
+    snprintf (hibDetail, sizeof (hibDetail), "hib %s hcs=%08x is=%08x a2=%08x", hibFailure,
+              static_cast<unsigned> (read32 (gHost.hc, 0x30)),
+              static_cast<unsigned> (read32 (gHost.hc, 0x20)),
+              static_cast<unsigned> (read32 (gHost.hc, 0x98)));
+    *why = hibDetail;
     return false;
   }
   gRootDiagnostic.stage = "NOP OUT";
@@ -2022,6 +2048,7 @@ bool NativeUfs::startRoot (IOService *provider)
   native_ufs_root_step = 1;
   IOLog ("FAIRLADY XNU V40 SMMU REUSE existing-bank\n");
   IOLog ("FAIRLADY XNU V41 SMMU RETARGET fallback\n");
+  IOLog ("FAIRLADY XNU V42 HIBERNATE_DIAG PANIC_AUTO_RESET\n");
 #if defined(NATIVE_VERIFIED_BLOCK) && NATIVE_VERIFIED_BLOCK
   IOLog ("FAIRLADY XNU V38 NATIVEUFS_ROOT_VERIFIEDROOT policy_count=%llu\n",
          static_cast<unsigned long long> (verified_root_policy_count));

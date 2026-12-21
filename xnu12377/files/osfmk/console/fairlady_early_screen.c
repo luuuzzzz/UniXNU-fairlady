@@ -1176,6 +1176,71 @@ fairlady_early_fault_handled(f_u64 far)
 	flush_fb_rows(y, 44U);
 }
 
+#define FAIRLADY_PANIC_RESET_SECONDS 12ULL
+#define FAIRLADY_PANIC_RESET_TEXT "AUTO RESET 12S PSCI"
+
+/* v42: after a confirmed panic has been painted and flushed to the GOP
+ * framebuffer, keep the evidence on screen for a fixed window, then request
+ * PSCI SYSTEM_RESET over the same SMC conduit ArmDTPlatform uses.  This
+ * removes the manual long-press after every failed real-device attempt; the
+ * host can watch for adb/fastboot re-enumeration and relaunch.  The routine
+ * is freestanding (generic timer + SMC only, no kernel calls). */
+static void
+fairlady_panic_arm_reset(f_u32 y0)
+{
+	f_u64 freq = 0ULL;
+	f_u64 start = 0ULL;
+	f_u64 now = 0ULL;
+	f_u64 target = 0ULL;
+	f_u64 i;
+	register f_u64 x0 __asm__("x0");
+	register f_u64 x1 __asm__("x1");
+	register f_u64 x2 __asm__("x2");
+	register f_u64 x3 __asm__("x3");
+
+	g_draw_base = g_fb_alias;
+	g_vm_phase = 1U;
+	if (g_fb_alias >= 0xFFFF000000000000ULL && y0 + 430U <= g_fb_height) {
+		draw_text(40U, y0 + 388U, FAIRLADY_PANIC_RESET_TEXT, 2U,
+		    0xFFFFFF80U);
+		screen_barrier();
+		flush_fb_rows(y0 + 380U, 50U);
+	}
+	__asm__ volatile("mrs %0, cntfrq_el0" : "=r"(freq));
+	__asm__ volatile("mrs %0, cntpct_el0" : "=r"(start));
+	if (freq != 0ULL) {
+		target = start + freq * FAIRLADY_PANIC_RESET_SECONDS;
+		do {
+			__asm__ volatile("yield");
+			__asm__ volatile("mrs %0, cntpct_el0" : "=r"(now));
+		} while (now < target);
+	} else {
+		for (i = 0ULL; i < 600000000ULL; i++) {
+			__asm__ volatile("nop");
+		}
+	}
+	x0 = 0x84000009ULL; /* PSCI SYSTEM_RESET */
+	x1 = 0ULL;
+	x2 = 0ULL;
+	x3 = 0ULL;
+	__asm__ volatile("smc #0" : "+r"(x0) : "r"(x1), "r"(x2), "r"(x3)
+	    : "x4", "x5", "x6", "x7", "x8", "x9", "x10", "x11", "x12",
+	    "x13", "x14", "x15", "x16", "x17", "memory");
+	/* Reaching here means the monitor rejected or ignored SYSTEM_RESET. */
+	if (g_fb_alias >= 0xFFFF000000000000ULL && y0 + 430U <= g_fb_height) {
+		g_draw_base = g_fb_alias;
+		g_vm_phase = 1U;
+		fill_rect(40U, y0 + 386U, g_fb_width - 80U, 28U, 0xFF300000U);
+		draw_text(40U, y0 + 388U, "PSCI RESET RETURNED", 2U,
+		    0xFFFF4040U);
+		screen_barrier();
+		flush_fb_rows(y0 + 380U, 50U);
+	}
+	for (;;) {
+		__asm__ volatile("wfe");
+	}
+}
+
 /* Called from boot_progress_panic() before loader_panic_log().  This is the
  * only path that labels a banner "PANIC CONFIRMED"; every call gets a new
  * slot (top, 1480, then 1920) instead of being swallowed by the first fault. */
@@ -1192,6 +1257,7 @@ fairlady_early_panic_report(const char *reason)
 	    (const f_u64 *)0, 0ULL, 0ULL, 0ULL, 0ULL,
 	    (const f_u64 *)0, 0U, 0U, 1U);
 	fairlady_redraw_fault_status();
+	fairlady_panic_arm_reset(y0);
 }
 
 static f_u32 stage_color(f_u32 stage)
