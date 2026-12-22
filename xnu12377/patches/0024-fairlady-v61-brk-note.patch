@@ -2,9 +2,10 @@ diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
 index 5eb3318..63f59bc 100644
 --- a/bsd/kern/kern_exec.c
 +++ b/bsd/kern/kern_exec.c
-@@ -9712,3 +9712,82 @@
- 	    (unsigned int)(fairlady_off / 40), fairlady_safe);
- 	fairlady_live_trace_stage(668U, fairlady_label);
+@@ -9711,4 +9711,83 @@
+ 		    (unsigned int)(fairlady_off / 40), fairlady_safe);
+ 		fairlady_live_trace_stage(668U, fairlady_label);
+ 	}
  }
 +
 +/*
