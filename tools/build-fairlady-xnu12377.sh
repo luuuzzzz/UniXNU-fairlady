@@ -338,6 +338,24 @@ if ! grep -q 'fairlady_v61_trace_brk' "$SRC/bsd/kern/kern_exec.c" ||
   echo "BLOCKED: v61 persistent BRK note instrumentation missing" >&2
   exit 1
 fi
+# v63 patch 0025: IOKit /chosen display-scale telemetry appended to V61BRK note.
+if ! grep -q 'fairlady_v63_kernel_probe' "$SRC/iokit/Kernel/IOUserClient.cpp"; then
+  if grep -q 'FairladyV63State' "$SRC/iokit/Kernel/IOUserClient.cpp"; then
+    echo "BLOCKED: partial v63 patch 0025 state in $SRC" >&2
+    exit 1
+  fi
+  git -C "$SRC" apply --whitespace=nowarn "$REPO/xnu12377/patches/0025-fairlady-v63-display-scale-telemetry.patch"
+fi
+if ! grep -q 'fairlady_v63_kernel_probe' "$SRC/iokit/Kernel/IOUserClient.cpp" ||
+   ! grep -q 'fairlady_v63_trace_from_path' "$SRC/iokit/Kernel/IOUserClient.cpp" ||
+   ! grep -q 'fairlady_v63_trace_prop' "$SRC/iokit/Kernel/IOUserClient.cpp" ||
+   ! grep -q 'fairlady_v63_format_extra' "$SRC/iokit/Kernel/IOUserClient.cpp" ||
+   ! grep -q 'fairlady_v63_kernel_probe();' "$SRC/bsd/kern/kern_exec.c" ||
+   ! grep -q 'fairlady_v63_format_extra(fairlady_v63_extra' "$SRC/bsd/kern/kern_exec.c" ||
+   ! grep -q 'V63 pT=%u' "$SRC/iokit/Kernel/IOUserClient.cpp"; then
+  echo "BLOCKED: v63 display-scale IOKit telemetry missing" >&2
+  exit 1
+fi
 if ! grep -q 'FAIRLADY XNU V43 LIVE_OBSERVER MAILBOX' "$SRC/osfmk/console/fairlady_early_screen.c" ||
    ! grep -q 'fairlady_live_write_panic' "$SRC/osfmk/console/fairlady_early_screen.c" ||
    ! grep -q 'FAIRLADY_LIVE_MAGIC' "$SRC/osfmk/console/fairlady_live.h"; then
