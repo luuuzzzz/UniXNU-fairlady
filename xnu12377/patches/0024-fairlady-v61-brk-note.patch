@@ -28,7 +28,7 @@ index 5eb3318..63f59bc 100644
 +	char fairlady_short[24];
 +	char fairlady_label[48];
 +	char fairlady_c;
-+	user_size_t fairlady_len = 0;
++	size_t fairlady_len = 0;
 +	int fairlady_err = -1;
 +	size_t fairlady_i;
 +	size_t fairlady_actual = 0;
