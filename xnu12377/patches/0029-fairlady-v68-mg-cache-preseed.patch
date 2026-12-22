@@ -1,0 +1,442 @@
+diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -94,6 +94,7 @@
+ #include <sys/namei.h>
+ #include <sys/mount_internal.h>
+ #include <sys/vnode_internal.h>
++#include <sys/fcntl.h>
+ #include <sys/file_internal.h>
+ #include <sys/stat.h>
+ #include <sys/uio_internal.h>
+@@ -332,6 +333,8 @@
+ extern void fairlady_early_screen_stage_alias(unsigned int stage, const char *label);
+ extern void fairlady_live_trace_stage(unsigned int stage, const char *label);
+ extern void fairlady_live_set_substage_code(unsigned int code);
++extern void fairlady_live_set_diag_note(const char *label);
++extern void fairlady_early_log_event(unsigned int stage, const char *label);
+ extern void fairlady_v59_trace_write(proc_t p, int fd, user_addr_t buf, user_size_t nbyte);
+ extern void fairlady_v59_trace_brk(proc_t p, unsigned int esr, unsigned long long pc, unsigned long long lr);
+ extern void fairlady_v60_trace_brk(proc_t p, unsigned int esr, unsigned long long pc,
+@@ -8045,6 +8048,392 @@
+ }
+ 
+ /*
++ * Fairlady v68: pre-seed the MobileGestalt on-disk cache in RAM-only Data
++ * before launchd runs.  Static analysis of libMobileGestalt (23G90) shows
++ * MGCopyAnswer("main-screen-scale") loads
++ *   /private/var/containers/Shared/SystemGroup/
++ *     systemgroup.com.apple.mobilegestaltcache/Library/Caches/
++ *     com.apple.MobileGestalt.plist
++ * and accepts CacheData when CacheVersion == ProductBuildVersion (23G90) and
++ * CacheUUID == 89FC2129-F3A9-4A89-A692-030004C25826.  A valid 6309-byte
++ * CacheData slot 458 (main-screen-scale, type float) with valid=1 makes
++ * MGGetFloat32Answer return 3.0 without touching the failing IOKit/XPC getter.
++ * The plist is created in the owned APFS Data volume (RAM block), so nothing
++ * touches UFS/GPT/unixnu/NVRAM and a reboot discards it.
++ */
++struct FairladyV68State {
++	unsigned int called;
++	unsigned int ok;
++	int          err;
++	unsigned int phase;
++	unsigned int bytes;
++	unsigned int file_size;
++	unsigned int readback;
++};
++static struct FairladyV68State fairlady_v68_state;
++
++static const char fairlady_v68_path[] =
++    "/private/var/containers/Shared/SystemGroup/"
++    "systemgroup.com.apple.mobilegestaltcache/Library/Caches/"
++    "com.apple.MobileGestalt.plist";
++
++static const char fairlady_v68_xml_head[] =
++    "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
++    "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" "
++    "\"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n"
++    "<plist version=\"1.0\">\n"
++    "<dict>\n"
++    "\t<key>CacheVersion</key>\n"
++    "\t<string>23G90</string>\n"
++    "\t<key>CacheUUID</key>\n"
++    "\t<string>89FC2129-F3A9-4A89-A692-030004C25826</string>\n"
++    "\t<key>CacheExtra</key>\n"
++    "\t<dict>\n"
++    "\t</dict>\n"
++    "\t<key>CacheData</key>\n"
++    "\t<data>\n";
++
++static const char fairlady_v68_xml_tail[] =
++    "\n\t</data>\n"
++    "</dict>\n"
++    "</plist>\n";
++
++static const char fairlady_v68_b64tab[] =
++    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
++
++static void
++fairlady_v68_mkdir_state(const char *path, vfs_context_t ctx, int *errp,
++    unsigned int *phasep)
++{
++	vnode_t dvp = NULLVP;
++	vnode_t vp = NULLVP;
++	struct nameidata nd;
++	struct vnode_attr va;
++	int error;
++
++	NDINIT(&nd, CREATE, OP_MKDIR, LOCKPARENT | AUDITVNPATH1,
++	    UIO_SYSSPACE, CAST_USER_ADDR_T(path), ctx);
++	nd.ni_cnd.cn_flags |= WILLBEDIR;
++	nd.ni_flag = NAMEI_COMPOUNDMKDIR;
++	error = namei(&nd);
++	if (error != 0) {
++		*errp = error;
++		return;
++	}
++	dvp = nd.ni_dvp;
++	vp = nd.ni_vp;
++	if (vp != NULLVP) {
++		error = EEXIST;
++		goto out;
++	}
++	VATTR_INIT(&va);
++	VATTR_SET(&va, va_type, VDIR);
++	VATTR_SET(&va, va_mode, 0755);
++	VATTR_SET(&va, va_uid, 0);
++	VATTR_SET(&va, va_gid, 0);
++	error = vn_authorize_mkdir(dvp, &nd.ni_cnd, &va, ctx, NULL);
++	if (error == 0) {
++		error = vn_create(dvp, &vp, &nd, &va, 0, 0, NULL, ctx);
++	}
++	if (error == 0 && vp != NULLVP) {
++		int update_flags = 0;
++		if (vp->v_name == NULL) {
++			update_flags |= VNODE_UPDATE_NAME;
++		}
++		if (vp->v_parent == NULLVP) {
++			update_flags |= VNODE_UPDATE_PARENT;
++		}
++		if (update_flags != 0) {
++			vnode_update_identity(vp, dvp, nd.ni_cnd.cn_nameptr,
++			    nd.ni_cnd.cn_namelen, nd.ni_cnd.cn_hash,
++			    update_flags);
++		}
++	}
++out:
++	nameidone(&nd);
++	if (vp != NULLVP) {
++		vnode_put(vp);
++	}
++	if (dvp != NULLVP) {
++		vnode_put(dvp);
++	}
++	if (error == EEXIST) {
++		error = 0;
++	}
++	if (error != 0) {
++		*errp = error;
++	} else {
++		*phasep = 1U;
++	}
++}
++
++static int
++fairlady_v68_mkdir_p(const char *path, vfs_context_t ctx)
++{
++	char work[256];
++	size_t len;
++	size_t i;
++	int error = 0;
++	unsigned int phase = 0;
++
++	len = strlen(path);
++	if (len == 0 || len >= sizeof(work)) {
++		return ENAMETOOLONG;
++	}
++	memcpy(work, path, len + 1U);
++	for (i = 1U; i < len; i++) {
++		if (work[i] != '/') {
++			continue;
++		}
++		work[i] = '\0';
++		fairlady_v68_mkdir_state(work, ctx, &error, &phase);
++		work[i] = '/';
++		if (error != 0) {
++			return error;
++		}
++	}
++	fairlady_v68_mkdir_state(work, ctx, &error, &phase);
++	return error;
++}
++
++static void
++fairlady_v68_b64_48(const unsigned char *in, size_t n, char *out)
++{
++	size_t i = 0;
++	size_t o = 0;
++
++	while (i + 3U <= n) {
++		unsigned int v = ((unsigned int)in[i] << 16) |
++		    ((unsigned int)in[i + 1U] << 8) | (unsigned int)in[i + 2U];
++		out[o++] = fairlady_v68_b64tab[(v >> 18) & 0x3fU];
++		out[o++] = fairlady_v68_b64tab[(v >> 12) & 0x3fU];
++		out[o++] = fairlady_v68_b64tab[(v >> 6) & 0x3fU];
++		out[o++] = fairlady_v68_b64tab[v & 0x3fU];
++		i += 3U;
++	}
++	if (i < n) {
++		unsigned int v = (unsigned int)in[i] << 16;
++		out[o++] = fairlady_v68_b64tab[(v >> 18) & 0x3fU];
++		if (i + 1U < n) {
++			v |= (unsigned int)in[i + 1U] << 8;
++			out[o++] = fairlady_v68_b64tab[(v >> 12) & 0x3fU];
++			out[o++] = fairlady_v68_b64tab[(v >> 6) & 0x3fU];
++			out[o++] = '=';
++		} else {
++			out[o++] = fairlady_v68_b64tab[(v >> 12) & 0x3fU];
++			out[o++] = '=';
++			out[o++] = '=';
++		}
++	}
++	out[o] = '\0';
++}
++
++static int
++fairlady_v68_write(vnode_t vp, off_t *offp, const char *buf, size_t len,
++    vfs_context_t ctx)
++{
++	int resid = 0;
++	int error;
++
++	error = vn_rdwr(UIO_WRITE, vp, (caddr_t)(uintptr_t)buf,
++	    (int)len, *offp, UIO_SYSSPACE, IO_NODELOCKED | IO_UNIT,
++	    vfs_context_ucred(ctx), &resid, current_proc());
++	if (error == 0 && resid != 0) {
++		error = EIO;
++	}
++	if (error == 0) {
++		*offp += (off_t)len;
++	}
++	return error;
++}
++
++static void
++fairlady_v68_prepare_mg_cache(void)
++{
++	struct FairladyV68State *s = &fairlady_v68_state;
++	vfs_context_t ctx = vfs_context_current();
++	vnode_t vp = NULLVP;
++	vnode_t rvp = NULLVP;
++	off_t offset = 0;
++	unsigned char raw[48];
++	char b64buf[513];
++	char tmp65[65];
++	size_t blen = 0;
++	size_t base;
++	int error = 0;
++	char note[128];
++
++	s->called = 1U;
++	s->ok = 0U;
++	s->err = 0;
++	s->phase = 0U;
++	s->bytes = 0U;
++	s->file_size = 0U;
++	s->readback = 0U;
++
++	error = fairlady_v68_mkdir_p(
++	    "/private/var/containers/Shared/SystemGroup/"
++	    "systemgroup.com.apple.mobilegestaltcache/Library/Caches", ctx);
++	if (error != 0) {
++		s->err = error;
++		goto done;
++	}
++	s->phase = 1U;
++
++	error = vnode_open(fairlady_v68_path,
++	    O_CREAT | FWRITE | O_TRUNC | O_NOFOLLOW, 0644,
++	    VNODE_LOOKUP_NOFOLLOW, &vp, ctx);
++	if (error != 0) {
++		s->err = error;
++		goto done;
++	}
++	s->phase = 2U;
++
++	error = fairlady_v68_write(vp, &offset, fairlady_v68_xml_head,
++	    sizeof(fairlady_v68_xml_head) - 1U, ctx);
++	if (error != 0) {
++		s->err = error;
++		goto close_out;
++	}
++
++	for (base = 0U; base < 6309U; base += 48U) {
++		size_t chunk = 6309U - base;
++		size_t j;
++		size_t tlen;
++
++		if (chunk > 48U) {
++			chunk = 48U;
++		}
++		memset(raw, 0, sizeof(raw));
++		for (j = 0U; j < chunk; j++) {
++			unsigned int off = (unsigned int)(base + j);
++			if (off == 0x0e50U + 2U || off == 0x0e50U + 3U) {
++				raw[j] = 0x40U; /* float32 3.0 = 00 00 40 40 */
++			} else if (off == 0x15e8U + 0x01caU) {
++				raw[j] = 1U;
++			}
++		}
++		fairlady_v68_b64_48(raw, chunk, tmp65);
++		tlen = strlen(tmp65);
++		if (blen + tlen > 512U) {
++			error = fairlady_v68_write(vp, &offset, b64buf, blen, ctx);
++			if (error != 0) {
++				s->err = error;
++				goto close_out;
++			}
++			blen = 0U;
++		}
++		memcpy(b64buf + blen, tmp65, tlen);
++		blen += tlen;
++		if (blen == 512U) {
++			error = fairlady_v68_write(vp, &offset, b64buf, blen, ctx);
++			if (error != 0) {
++				s->err = error;
++				goto close_out;
++			}
++			blen = 0U;
++		}
++	}
++	if (blen != 0U) {
++		error = fairlady_v68_write(vp, &offset, b64buf, blen, ctx);
++		if (error != 0) {
++			s->err = error;
++			goto close_out;
++		}
++	}
++	error = fairlady_v68_write(vp, &offset, fairlady_v68_xml_tail,
++	    sizeof(fairlady_v68_xml_tail) - 1U, ctx);
++	if (error != 0) {
++		s->err = error;
++		goto close_out;
++	}
++	s->bytes = (unsigned int)offset;
++	s->phase = 3U;
++
++close_out:
++	error = vnode_close(vp, FWRITE, ctx);
++	vp = NULLVP;
++	if (s->err == 0 && error != 0) {
++		s->err = error;
++	}
++	if (s->err != 0) {
++		goto done;
++	}
++	s->phase = 4U;
++
++	error = vnode_open(fairlady_v68_path, FREAD | O_NOFOLLOW, 0,
++	    VNODE_LOOKUP_NOFOLLOW, &rvp, ctx);
++	if (error != 0) {
++		s->err = error;
++		goto done;
++	}
++	{
++		struct vnode_attr rva;
++		char head[16];
++		int resid = 0;
++		int gerr;
++
++		VATTR_INIT(&rva);
++		VATTR_WANTED(&rva, va_data_size);
++		gerr = vnode_getattr(rvp, &rva, ctx);
++		if (gerr == 0) {
++			s->file_size = (unsigned int)rva.va_data_size;
++		} else {
++			s->err = gerr;
++		}
++		if (vn_rdwr(UIO_READ, rvp, head, (int)sizeof(head), 0,
++		    UIO_SYSSPACE, IO_NODELOCKED | IO_UNIT,
++		    vfs_context_ucred(ctx), &resid, current_proc()) == 0 &&
++		    resid == 0 && memcmp(head, "<?xml version=", 14) == 0) {
++			s->readback = 1U;
++		}
++	}
++	(void)vnode_close(rvp, FREAD, ctx);
++	rvp = NULLVP;
++	s->phase = 5U;
++	if (s->err == 0 &&
++	    (s->file_size == 0U || s->file_size != s->bytes)) {
++		s->err = EIO;
++	}
++	if (s->err != 0 || s->readback != 1U) {
++		if (s->err == 0) {
++			s->err = EIO;
++		}
++		goto done;
++	}
++	s->ok = 1U;
++	goto done;
++
++done:
++	if (vp != NULLVP) {
++		(void)vnode_close(vp, FWRITE, ctx);
++	}
++	if (rvp != NULLVP) {
++		(void)vnode_close(rvp, FREAD, ctx);
++	}
++	snprintf(note, sizeof(note), "V68 W68=%u e=%d p=%u b=%u s=%u r=%u",
++	    s->ok, s->err, s->phase, s->bytes, s->file_size, s->readback);
++	printf("FAIRLADY XNU V68 MG_CACHE: ok=%u errno=%d phase=%u "
++	    "bytes=%u size=%u readback=%u\n",
++	    s->ok, s->err, s->phase, s->bytes, s->file_size, s->readback);
++	fairlady_live_set_diag_note(note);
++	fairlady_early_log_event(6840U, note);
++	return;
++}
++
++static void
++fairlady_v68_format_extra(char *out, unsigned long out_size)
++{
++	struct FairladyV68State *s = &fairlady_v68_state;
++
++	if (out == NULL || out_size == 0) {
++		return;
++	}
++	snprintf(out, (size_t)out_size, " V68=%u,%d,%u,%u,%u",
++	    s->ok, s->err, s->phase, s->file_size, s->readback);
++}
++
++/*
+  * Fairlady v54: launchd's first critical child (tzinit) requires a writable
+  * /private/var.  Bring up NativeRamBlock's owned 44 GiB packed Data seed and
+  * mount the APFS OwnerData volume on /private/var before exec'ing launchd.
+@@ -8298,6 +8687,7 @@
+ 	{
+ 		int data_error = fairlady_v54_prepare_owner_data();
+ 		printf("FAIRLADY XNU V54 OWNER_DATA: mount error=%d\n", data_error);
++		fairlady_v68_prepare_mg_cache();
+ 	}
+ #if CONFIG_MEMORYSTATUS
+ 	(void) memorystatus_init_at_boot_snapshot();
+@@ -9615,6 +10005,20 @@
+ 			    "%s", fairlady_v67_extra);
+ 		}
+ 	}
++	{
++		char fairlady_v68_extra[64];
++		size_t fairlady_v68_len;
++
++		fairlady_v68_extra[0] = '\0';
++		fairlady_v68_format_extra(fairlady_v68_extra,
++		    sizeof(fairlady_v68_extra));
++		fairlady_v68_len = strlen(fairlady_v61_note);
++		if (fairlady_v68_len < sizeof(fairlady_v61_note)) {
++			snprintf(fairlady_v61_note + fairlady_v68_len,
++			    sizeof(fairlady_v61_note) - fairlady_v68_len,
++			    "%s", fairlady_v68_extra);
++		}
++	}
+ 	fairlady_live_set_diag_note(fairlady_v61_note);
+ 	snprintf(fairlady_label, sizeof(fairlady_label), "V61 %x %x %llx d%d",
+ 	    proc_getpid(p), esr, pc, fairlady_v60_detail_done);

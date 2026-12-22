@@ -420,6 +420,31 @@ if ! grep -q 'fairlady_v67_note_props_entry' "$SRC/iokit/Kernel/IOUserClient.cpp
   echo "BLOCKED: v67 get_properties/rotation telemetry missing" >&2
   exit 1
 fi
+# v68 patch 0029: kernel pre-seed of the MobileGestalt on-disk cache plist in
+# the owned RAM-only APFS Data volume before launchd exec.  Runtime data only;
+# no UFS/GPT/unixnu/NVRAM write and no weakening of existing build gates.
+if ! grep -q 'fairlady_v68_prepare_mg_cache' "$SRC/bsd/kern/kern_exec.c"; then
+  if grep -q 'FairladyV68State' "$SRC/bsd/kern/kern_exec.c" ||
+     grep -q 'fairlady_v68_format_extra' "$SRC/bsd/kern/kern_exec.c"; then
+    echo "BLOCKED: partial v68 patch 0029 state in $SRC" >&2
+    exit 1
+  fi
+  git -C "$SRC" apply --whitespace=nowarn "$REPO/xnu12377/patches/0029-fairlady-v68-mg-cache-preseed.patch"
+fi
+if ! grep -q 'FairladyV68State' "$SRC/bsd/kern/kern_exec.c" ||
+   ! grep -q 'fairlady_v68_prepare_mg_cache' "$SRC/bsd/kern/kern_exec.c" ||
+   ! grep -q 'fairlady_v68_mkdir_p' "$SRC/bsd/kern/kern_exec.c" ||
+   ! grep -q 'fairlady_v68_b64_48' "$SRC/bsd/kern/kern_exec.c" ||
+   ! grep -qF 'com.apple.MobileGestalt.plist' "$SRC/bsd/kern/kern_exec.c" ||
+   ! grep -qF '89FC2129-F3A9-4A89-A692-030004C25826' "$SRC/bsd/kern/kern_exec.c" ||
+   ! grep -qF '0x15e8U + 0x01caU' "$SRC/bsd/kern/kern_exec.c" ||
+   ! grep -qF 'V68=%u,%d,%u,%u,%u' "$SRC/bsd/kern/kern_exec.c" ||
+   ! grep -qF 'fairlady_v68_format_extra(fairlady_v68_extra' "$SRC/bsd/kern/kern_exec.c" ||
+   ! grep -qF 'fairlady_v68_extra[64]' "$SRC/bsd/kern/kern_exec.c" ||
+   ! grep -qF 'fairlady_early_log_event(6840U' "$SRC/bsd/kern/kern_exec.c"; then
+  echo "BLOCKED: v68 MG cache pre-seed payload/telemetry missing" >&2
+  exit 1
+fi
 if ! grep -q 'FAIRLADY XNU V43 LIVE_OBSERVER MAILBOX' "$SRC/osfmk/console/fairlady_early_screen.c" ||
    ! grep -q 'fairlady_live_write_panic' "$SRC/osfmk/console/fairlady_early_screen.c" ||
    ! grep -q 'FAIRLADY_LIVE_MAGIC' "$SRC/osfmk/console/fairlady_live.h"; then

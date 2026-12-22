@@ -681,6 +681,24 @@ jobs:
                          'V67 ZT=%u ZC=%u ZS=%u', 'fairlady_v67_extra[512]'):
               if marker not in build_script:
                   raise SystemExit(f'BLOCKED: build script must apply/check v67 get_properties/rotation telemetry artifacts: {marker}')
+          patch29 = repo / 'xnu12377/patches/0029-fairlady-v68-mg-cache-preseed.patch'
+          if not patch29.is_file():
+              raise SystemExit('BLOCKED: v68 MG cache pre-seed patch 0029 missing')
+          p29 = patch29.read_text(encoding='utf-8')
+          for marker in ('FairladyV68State', 'fairlady_v68_prepare_mg_cache',
+                         'fairlady_v68_mkdir_p', 'fairlady_v68_b64_48',
+                         'com.apple.MobileGestalt.plist',
+                         '89FC2129-F3A9-4A89-A692-030004C25826',
+                         '0x15e8U + 0x01caU', '0x0e50U + 2U',
+                         'V68=%u,%d,%u,%u,%u', 'fairlady_v68_format_extra',
+                         'fairlady_v68_extra[64]', 'fairlady_early_log_event(6840U'):
+              if marker not in p29:
+                  raise SystemExit(f'BLOCKED: v68 patch 0029 missing {marker}')
+          for marker in ('0029-fairlady-v68-mg-cache-preseed.patch',
+                         'fairlady_v68_prepare_mg_cache', 'fairlady_v68_mkdir_p',
+                         'fairlady_v68_b64_48', 'V68=%u,%d,%u,%u,%u'):
+              if marker not in build_script:
+                  raise SystemExit(f'BLOCKED: build script must apply/check v68 MG cache pre-seed artifacts: {marker}')
           early_screen_overlay = (repo / 'xnu12377/files/osfmk/console/fairlady_early_screen.c').read_text(encoding='utf-8')
           for marker in ('fairlady_early_log_event', 'fairlady_live_add_log',
                          'fairlady_live_commit'):
@@ -1051,6 +1069,10 @@ jobs:
                          b'FAIRLADY XNU V54 DATA_MOUNT', b'S6.27 DATA_MOUNT_%d',
                          b'FAIRLADY XNU V54 NATIVERAMBLOCK_READY',
                          b'FAIRLADY XNU V54 NATIVERAMBLOCK_MEDIA', b'FAIRLADY XNU V54 DATA_STORE',
+                         b'FAIRLADY XNU V68 MG_CACHE',
+                         b'com.apple.MobileGestalt.plist',
+                         b'89FC2129-F3A9-4A89-A692-030004C25826',
+                         b'V68=%u,%d,%u,%u,%u', b'V68 W68=%u e=%d p=%u b=%u s=%u r=%u',
                          b'UCCS_TMO', b'UIC_RC', b'UHXS_TMO', b'UPMCRS',
                          b'hib %s %x>%x i=%x a=%x', b'hostStepDetail',
                          b'AUTO RESET 30S PSCI', b'PSCI RESET RETURNED'):
@@ -1202,6 +1224,14 @@ jobs:
           for marker in ('fairlady_v67_format_extra(fairlady_v67_extra',
                          'fairlady_v67_extra[512]', 'fairlady_v67_len'):
               assert marker in built_exec, f'v67 get_properties/rotation telemetry did not land in built kern_exec: {marker}'
+          for marker in ('FairladyV68State', 'fairlady_v68_prepare_mg_cache',
+                         'fairlady_v68_mkdir_p', 'fairlady_v68_b64_48',
+                         'com.apple.MobileGestalt.plist',
+                         '89FC2129-F3A9-4A89-A692-030004C25826',
+                         '0x15e8U + 0x01caU', '0x0e50U + 2U',
+                         'V68=%u,%d,%u,%u,%u', 'fairlady_v68_format_extra',
+                         'fairlady_v68_extra[64]', 'fairlady_early_log_event(6840U'):
+              assert marker in built_exec, f'v68 MG cache pre-seed did not land in built kern_exec: {marker}'
           built_exit = Path('out/fairlady/xnu12377/src/bsd/kern/kern_exit.c').read_text(encoding='utf-8')
           for marker in ('fairlady_live_trace_stage', 'S6.30 EX %d %x', 'S6.30 XR %d %d'):
               assert marker in built_exit, f'v58 exit trace did not land in built kern_exit: {marker}'
