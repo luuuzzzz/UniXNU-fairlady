@@ -582,6 +582,22 @@ jobs:
                          'fairlady_v59_trace_brk', 'W%x.%d.%u', 'B1 %x %x %llx'):
               if marker not in build_script:
                   raise SystemExit(f'BLOCKED: build script must apply/check v59 SpringBoard trace artifacts: {marker}')
+          patch23 = repo / 'xnu12377/patches/0023-fairlady-v60-brk-message.patch'
+          if not patch23.is_file():
+              raise SystemExit('BLOCKED: v60 BRK register/message patch 0023 missing')
+          p23 = patch23.read_text(encoding='utf-8')
+          for marker in ('fairlady_v60_trace_brk', 'H0 %x %x %llx',
+                         'S0 %llx e=%d n=%u', 'M%u %s',
+                         'fairlady_v60_trace_brk(fairlady_p',
+                         'get_saved_state_reg(state, 19)',
+                         'get_saved_state_reg(state, 28)',
+                         'get_saved_state_fp(state)'):
+              if marker not in p23:
+                  raise SystemExit(f'BLOCKED: v60 patch 0023 missing {marker}')
+          for marker in ('0023-fairlady-v60-brk-message.patch', 'fairlady_v60_trace_brk',
+                         'H0 %x %x %llx', 'S0 %llx e=%d n=%u', 'M%u %s'):
+              if marker not in build_script:
+                  raise SystemExit(f'BLOCKED: build script must apply/check v60 BRK detail artifacts: {marker}')
           native_ram_block_src = (repo / 'xnu12377/files/bsd/dev/fairlady/NativeRamBlock.cpp').read_text(encoding='utf-8')
           for marker in ('FAIRLADY XNU V54 NATIVERAMBLOCK_READY', 'FAIRLADY XNU V54 NATIVERAMBLOCK_MEDIA',
                          'publishBlockDevice', 'readWriteRaw', 'fairlady_media_publish',
@@ -1060,6 +1076,9 @@ jobs:
           for marker in ('fairlady_v59_trace_write', 'fairlady_v59_trace_brk',
                          'W%x.%d.%u', 'B1 %x %x %llx', 'B2 %x %.4s %llx'):
               assert marker in built_exec, f'v59 SpringBoard trace helpers did not land in built kern_exec: {marker}'
+          for marker in ('fairlady_v60_trace_brk', 'H0 %x %x %llx',
+                         'S0 %llx e=%d n=%u', 'M%u %s'):
+              assert marker in built_exec, f'v60 BRK detail helpers did not land in built kern_exec: {marker}'
           built_exit = Path('out/fairlady/xnu12377/src/bsd/kern/kern_exit.c').read_text(encoding='utf-8')
           for marker in ('fairlady_live_trace_stage', 'S6.30 EX %d %x', 'S6.30 XR %d %d'):
               assert marker in built_exit, f'v58 exit trace did not land in built kern_exit: {marker}'
@@ -1083,6 +1102,11 @@ jobs:
           built_sleh = Path('out/fairlady/xnu12377/src/osfmk/arm64/sleh.c').read_text(encoding='utf-8')
           for marker in ('fairlady_v59_trace_brk(fairlady_p', 'get_saved_state_lr(state)'):
               assert marker in built_sleh, f'v59 user BRK hook did not land in built sleh: {marker}'
+          for marker in ('fairlady_v60_trace_brk(fairlady_p',
+                         'get_saved_state_reg(state, 19)',
+                         'get_saved_state_reg(state, 28)',
+                         'get_saved_state_fp(state)'):
+              assert marker in built_sleh, f'v60 user BRK register dump did not land in built sleh: {marker}'
           built_panic = Path('out/fairlady/xnu12377/src/bsd/dev/fairlady/fairlady_panic.c').read_text(encoding='utf-8')
           for marker in ('FAIRLADY_PANIC_REASON_MAX 1024U', 'char buf[FAIRLADY_PANIC_REASON_MAX]'):
               assert marker in built_panic, f'v50 panic buffer did not land in built fairlady_panic.c: {marker}'

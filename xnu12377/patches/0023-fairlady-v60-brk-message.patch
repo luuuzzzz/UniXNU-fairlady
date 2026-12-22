@@ -1,0 +1,161 @@
+diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -334,6 +334,8 @@
+ extern void fairlady_live_set_substage_code(unsigned int code);
+ extern void fairlady_v59_trace_write(proc_t p, int fd, user_addr_t buf, user_size_t nbyte);
+ extern void fairlady_v59_trace_brk(proc_t p, unsigned int esr, unsigned long long pc, unsigned long long lr);
++extern void fairlady_v60_trace_brk(proc_t p, unsigned int esr, unsigned long long pc,
++    const unsigned long long *regs);
+ 
+ 
+ /*
+@@ -9603,3 +9605,110 @@
+ 	    proc_getpid(p), fairlady_name, lr);
+ 	fairlady_live_trace_stage(666U, fairlady_label);
+ }
++
++/*
++ * v60: one-shot diagnostic dump at the first SpringBoard/contextstore EL0
++ * BRK.  The FrontBoardServices FBSDisplayMode assertion calls
++ * -[NSString UTF8String] on the formatted message and leaves the C string
++ * in x0 across the final store/ret before brk #0, so copyinstr(x0) recovers
++ * the full FBSDisplayMode description without changing the mailbox ABI.
++ */
++static int fairlady_v60_detail_done = 0;
++
++void
++fairlady_v60_trace_brk(proc_t p, unsigned int esr, unsigned long long pc,
++    const unsigned long long *regs)
++{
++	char fairlady_label[64];
++	char fairlady_kbuf[256];
++	char fairlady_safe[41];
++	const char *fairlady_name;
++	size_t fairlady_len = 0;
++	size_t fairlady_actual = 0;
++	size_t fairlady_off;
++	int fairlady_err;
++	int fairlady_pid;
++
++	if (p == NULL || regs == NULL) {
++		return;
++	}
++	fairlady_name = proc_best_name(p);
++	if (fairlady_name == NULL) {
++		return;
++	}
++	if (strncmp(fairlady_name, "SpringBoard", 11) != 0 &&
++	    strncmp(fairlady_name, "contextstore", 12) != 0) {
++		return;
++	}
++	if (__atomic_exchange_n(&fairlady_v60_detail_done, 1,
++	    __ATOMIC_SEQ_CST) != 0) {
++		return;
++	}
++	fairlady_pid = proc_getpid(p);
++	snprintf(fairlady_label, sizeof(fairlady_label), "H0 %x %x %llx",
++	    fairlady_pid, esr, pc);
++	fairlady_live_trace_stage(667U, fairlady_label);
++	snprintf(fairlady_label, sizeof(fairlady_label), "X0 %llx %llx",
++	    regs[0], regs[1]);
++	fairlady_live_trace_stage(667U, fairlady_label);
++	snprintf(fairlady_label, sizeof(fairlady_label), "X1 %llx %llx",
++	    regs[2], regs[3]);
++	fairlady_live_trace_stage(667U, fairlady_label);
++	snprintf(fairlady_label, sizeof(fairlady_label), "X2 %llx %llx",
++	    regs[4], regs[5]);
++	fairlady_live_trace_stage(667U, fairlady_label);
++	snprintf(fairlady_label, sizeof(fairlady_label), "X3 %llx %llx",
++	    regs[6], regs[7]);
++	fairlady_live_trace_stage(667U, fairlady_label);
++	snprintf(fairlady_label, sizeof(fairlady_label), "X4 %llx %llx",
++	    regs[8], regs[9]);
++	fairlady_live_trace_stage(667U, fairlady_label);
++	snprintf(fairlady_label, sizeof(fairlady_label), "X5 %llx %llx",
++	    regs[10], regs[11]);
++	fairlady_live_trace_stage(667U, fairlady_label);
++	snprintf(fairlady_label, sizeof(fairlady_label), "X6 %llx %llx",
++	    regs[12], regs[13]);
++	fairlady_live_trace_stage(667U, fairlady_label);
++	snprintf(fairlady_label, sizeof(fairlady_label), "X7 %llx %llx",
++	    regs[14], regs[15]);
++	fairlady_live_trace_stage(667U, fairlady_label);
++	fairlady_err = copyinstr((user_addr_t)regs[0], fairlady_kbuf,
++	    sizeof(fairlady_kbuf) - 1, &fairlady_len);
++	if (fairlady_len >= sizeof(fairlady_kbuf)) {
++		fairlady_len = sizeof(fairlady_kbuf) - 1;
++	}
++	fairlady_kbuf[fairlady_len] = '\0';
++	snprintf(fairlady_label, sizeof(fairlady_label), "S0 %llx e=%d n=%u",
++	    regs[0], fairlady_err, (unsigned int)fairlady_len);
++	fairlady_live_trace_stage(667U, fairlady_label);
++	if (fairlady_err != 0) {
++		return;
++	}
++	while (fairlady_actual < fairlady_len &&
++	    fairlady_kbuf[fairlady_actual] != '\0') {
++		fairlady_actual++;
++	}
++	for (fairlady_off = 0; fairlady_off < fairlady_actual; fairlady_off += 40) {
++		size_t fairlady_chunk = fairlady_actual - fairlady_off;
++		size_t fairlady_i;
++		if (fairlady_chunk > 40) {
++			fairlady_chunk = 40;
++		}
++		for (fairlady_i = 0; fairlady_i < fairlady_chunk; fairlady_i++) {
++			unsigned char fairlady_c =
++			    (unsigned char)fairlady_kbuf[fairlady_off + fairlady_i];
++			if (fairlady_c == '\n' || fairlady_c == '\r' ||
++			    fairlady_c == '\t') {
++				fairlady_c = ' ';
++			}
++			if (fairlady_c < 0x20 || fairlady_c > 0x7e) {
++				fairlady_c = '.';
++			}
++			fairlady_safe[fairlady_i] = (char)fairlady_c;
++		}
++		fairlady_safe[fairlady_chunk] = '\0';
++		snprintf(fairlady_label, sizeof(fairlady_label), "M%u %s",
++		    (unsigned int)(fairlady_off / 40), fairlady_safe);
++		fairlady_live_trace_stage(668U, fairlady_label);
++	}
++}
+diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
+--- a/osfmk/arm64/sleh.c
++++ b/osfmk/arm64/sleh.c
+@@ -1544,6 +1544,8 @@
+ }
+ 
+ extern void fairlady_v59_trace_brk(proc_t p, unsigned int esr, unsigned long long pc, unsigned long long lr);
++extern void fairlady_v60_trace_brk(proc_t p, unsigned int esr, unsigned long long pc,
++    const unsigned long long *regs);
+ 
+ static void
+ handle_user_breakpoint(arm_saved_state_t *state, uint64_t esr __unused)
+@@ -1552,9 +1554,25 @@
+ 	proc_t                     fairlady_p = current_proc();
+ 
+ 	if (fairlady_p != NULL) {
++		unsigned long long fairlady_regs[16];
++		int fairlady_i;
++		for (fairlady_i = 0; fairlady_i < 8; fairlady_i++) {
++			fairlady_regs[fairlady_i] =
++			    (unsigned long long)get_saved_state_reg(state, fairlady_i);
++		}
++		fairlady_regs[8] = (unsigned long long)get_saved_state_reg(state, 19);
++		fairlady_regs[9] = (unsigned long long)get_saved_state_reg(state, 20);
++		fairlady_regs[10] = (unsigned long long)get_saved_state_reg(state, 21);
++		fairlady_regs[11] = (unsigned long long)get_saved_state_reg(state, 22);
++		fairlady_regs[12] = (unsigned long long)get_saved_state_reg(state, 28);
++		fairlady_regs[13] = (unsigned long long)get_saved_state_fp(state);
++		fairlady_regs[14] = (unsigned long long)get_saved_state_sp(state);
++		fairlady_regs[15] = 0;
+ 		fairlady_v59_trace_brk(fairlady_p, (unsigned int)esr,
+ 		    (unsigned long long)get_saved_state_pc(state),
+ 		    (unsigned long long)get_saved_state_lr(state));
++		fairlady_v60_trace_brk(fairlady_p, (unsigned int)esr,
++		    (unsigned long long)get_saved_state_pc(state), fairlady_regs);
+ 	}
+ 	mach_exception_data_type_t codes[2]  = {EXC_ARM_BREAKPOINT};
+ 	mach_msg_type_number_t     numcodes  = 2;

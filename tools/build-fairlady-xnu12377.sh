@@ -302,6 +302,25 @@ if ! grep -q 'fairlady_v59_trace_write' "$SRC/bsd/kern/kern_exec.c" ||
   echo "BLOCKED: v59 SpringBoard stderr/BRK trace missing" >&2
   exit 1
 fi
+# v60 patch 0023: one-shot SpringBoard/contextstore BRK register + x0 C-string dump.
+if ! grep -q 'fairlady_v60_trace_brk' "$SRC/bsd/kern/kern_exec.c"; then
+  if grep -q 'H0 %x %x %llx' "$SRC/bsd/kern/kern_exec.c"; then
+    echo "BLOCKED: partial v60 patch 0023 state in $SRC" >&2
+    exit 1
+  fi
+  git -C "$SRC" apply --whitespace=nowarn "$REPO/xnu12377/patches/0023-fairlady-v60-brk-message.patch"
+fi
+if ! grep -q 'fairlady_v60_trace_brk' "$SRC/bsd/kern/kern_exec.c" ||
+   ! grep -q 'H0 %x %x %llx' "$SRC/bsd/kern/kern_exec.c" ||
+   ! grep -q 'S0 %llx e=%d n=%u' "$SRC/bsd/kern/kern_exec.c" ||
+   ! grep -q 'M%u %s' "$SRC/bsd/kern/kern_exec.c" ||
+   ! grep -q 'fairlady_v60_trace_brk(fairlady_p' "$SRC/osfmk/arm64/sleh.c" ||
+   ! grep -q 'get_saved_state_reg(state, 19)' "$SRC/osfmk/arm64/sleh.c" ||
+   ! grep -q 'get_saved_state_reg(state, 28)' "$SRC/osfmk/arm64/sleh.c" ||
+   ! grep -q 'get_saved_state_fp(state)' "$SRC/osfmk/arm64/sleh.c"; then
+  echo "BLOCKED: v60 BRK register/message detail dump missing" >&2
+  exit 1
+fi
 if ! grep -q 'FAIRLADY XNU V43 LIVE_OBSERVER MAILBOX' "$SRC/osfmk/console/fairlady_early_screen.c" ||
    ! grep -q 'fairlady_live_write_panic' "$SRC/osfmk/console/fairlady_early_screen.c" ||
    ! grep -q 'FAIRLADY_LIVE_MAGIC' "$SRC/osfmk/console/fairlady_live.h"; then
