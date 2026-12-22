@@ -665,6 +665,22 @@ jobs:
                          'fairlady_early_log_event'):
               if marker not in build_script:
                   raise SystemExit(f'BLOCKED: build script must apply/check v65 MIG getter telemetry artifacts: {marker}')
+          patch28 = repo / 'xnu12377/patches/0028-fairlady-v67-getproperties-and-rotation-telemetry.patch'
+          if not patch28.is_file():
+              raise SystemExit('BLOCKED: v67 get_properties/rotation telemetry patch 0028 missing')
+          p28 = patch28.read_text(encoding='utf-8')
+          for marker in ('fairlady_v67_note_props_entry', 'fairlady_v67_note_props_result',
+                         'fairlady_v67_note_lookup', 'fairlady_v67_format_extra',
+                         'V67 ZT=%u ZC=%u ZS=%u', 'fairlady_v67_extra[512]',
+                         'display-scale', 'display-rotation'):
+              if marker not in p28:
+                  raise SystemExit(f'BLOCKED: v67 patch 0028 missing {marker}')
+          for marker in ('0028-fairlady-v67-getproperties-and-rotation-telemetry.patch',
+                         'fairlady_v67_note_props_entry', 'fairlady_v67_note_props_result',
+                         'fairlady_v67_note_lookup', 'fairlady_v67_format_extra',
+                         'V67 ZT=%u ZC=%u ZS=%u', 'fairlady_v67_extra[512]'):
+              if marker not in build_script:
+                  raise SystemExit(f'BLOCKED: build script must apply/check v67 get_properties/rotation telemetry artifacts: {marker}')
           early_screen_overlay = (repo / 'xnu12377/files/osfmk/console/fairlady_early_screen.c').read_text(encoding='utf-8')
           for marker in ('fairlady_early_log_event', 'fairlady_live_add_log',
                          'fairlady_live_commit'):
@@ -1178,6 +1194,14 @@ jobs:
           for marker in ('fairlady_v65_format_extra(fairlady_v65_extra',
                          'fairlady_v65_extra[512]', 'fairlady_v65_len'):
               assert marker in built_exec, f'v65 MIG getter key telemetry did not land in built kern_exec: {marker}'
+          for marker in ('FairladyV67State', 'fairlady_v67_note_props_entry',
+                         'fairlady_v67_note_props_result', 'fairlady_v67_note_lookup',
+                         'fairlady_v67_format_extra', 'V67 ZT=%u ZC=%u ZS=%u',
+                         'fairlady_v67_bytes_has'):
+              assert marker in built_iouser, f'v67 get_properties/rotation telemetry did not land in built IOUserClient: {marker}'
+          for marker in ('fairlady_v67_format_extra(fairlady_v67_extra',
+                         'fairlady_v67_extra[512]', 'fairlady_v67_len'):
+              assert marker in built_exec, f'v67 get_properties/rotation telemetry did not land in built kern_exec: {marker}'
           built_exit = Path('out/fairlady/xnu12377/src/bsd/kern/kern_exit.c').read_text(encoding='utf-8')
           for marker in ('fairlady_live_trace_stage', 'S6.30 EX %d %x', 'S6.30 XR %d %d'):
               assert marker in built_exit, f'v58 exit trace did not land in built kern_exit: {marker}'

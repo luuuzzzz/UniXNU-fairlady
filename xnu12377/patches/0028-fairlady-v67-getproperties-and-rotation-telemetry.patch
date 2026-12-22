@@ -1,0 +1,330 @@
+diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
+index 71f8c73..c8fdadb 100644
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -9830,6 +9830,20 @@ fairlady_v61_trace_brk(proc_t p, unsigned int esr, unsigned long long pc,
+ 			    "%s", fairlady_v65_extra);
+ 		}
+ 	}
++	{
++		char fairlady_v67_extra[512];
++		size_t fairlady_v67_len;
++		extern void fairlady_v67_format_extra(char *, unsigned long);
++
++		fairlady_v67_extra[0] = '\0';
++		fairlady_v67_format_extra(fairlady_v67_extra, sizeof(fairlady_v67_extra));
++		fairlady_v67_len = strlen(fairlady_v61_note);
++		if (fairlady_v67_len < sizeof(fairlady_v61_note)) {
++			snprintf(fairlady_v61_note + fairlady_v67_len,
++			    sizeof(fairlady_v61_note) - fairlady_v67_len,
++			    "%s", fairlady_v67_extra);
++		}
++	}
+ 	fairlady_live_set_diag_note(fairlady_v61_note);
+ 	snprintf(fairlady_label, sizeof(fairlady_label), "V61 %x %x %llx d%d",
+ 	    proc_getpid(p), esr, pc, fairlady_v60_detail_done);
+diff --git a/iokit/Kernel/IOUserClient.cpp b/iokit/Kernel/IOUserClient.cpp
+index 677fc22..06bda84 100644
+--- a/iokit/Kernel/IOUserClient.cpp
++++ b/iokit/Kernel/IOUserClient.cpp
+@@ -623,6 +623,9 @@ fairlady_v65_log(unsigned int stage, char kind, char flag,
+ 	fairlady_v65_state.log_events++;
+ }
+ 
++static void fairlady_v67_note_lookup(unsigned int routine,
++	const char *property_name, IORegistryEntry *entry);
++
+ static void
+ fairlady_v65_trace_entry(unsigned int routine, const char *property_name,
+ 	io_object_t registry_entry)
+@@ -640,6 +643,7 @@ fairlady_v65_trace_entry(unsigned int routine, const char *property_name,
+ 	if (routine > 3U) {
+ 	    routine = 3U;
+ 	}
++	fairlady_v67_note_lookup(routine, property_name, entry);
+ 	s->rt_total[routine]++;
+ 	if (is_scale) {
+ 	    s->rt_scale[routine]++;
+@@ -787,6 +791,223 @@ fairlady_v65_format_extra(char *out, unsigned long out_size)
+ 	    s->last_pid);
+ }
+ 
++/*
++ * v67: the whole-dictionary IOKit MIG getter (io_registry_entry_get_properties_bin_buf)
++ * was not instrumented by v65.  MobileGestalt builds its property dictionary through
++ * this routine, so display-scale can be fetched without ever hitting the single-key
++ * getter counters.  Record count/caller/entry/serialized length/error plus whether
++ * the serialized dictionary actually contains display-scale/display-rotation, and
++ * keep a dedicated slot for the single display-rotation read (caller, error, type,
++ * length and value) so later events cannot evict it from the 48-entry stage ring.
++ * Telemetry only: return values, buffers and serialization are unchanged.
++ */
++struct FairladyV67State {
++	unsigned int props_total;
++	unsigned int props_chosen;
++	unsigned int props_chosen_scale;
++	unsigned int props_chosen_rot;
++	unsigned int props_chosen_fail;
++	unsigned int props_last_len;
++	unsigned int props_last_err;
++	unsigned int props_sb;
++	unsigned int props_sb_scale;
++	unsigned int props_sb_len;
++	unsigned int props_sb_err;
++	char         props_last_proc[12];
++	char         props_last_entry[12];
++	unsigned int rot_total;
++	unsigned int rot_routine;
++	int          rot_kind;
++	unsigned int rot_len;
++	unsigned int rot_val;
++	unsigned int rot_err;
++	unsigned int rot_serok;
++	char         rot_proc[12];
++	char         rot_entry[12];
++};
++static struct FairladyV67State fairlady_v67_state;
++
++static int
++fairlady_v67_bytes_has(const char *data, unsigned int len,
++	const char *needle, unsigned int nlen)
++{
++	unsigned int i;
++	unsigned int j;
++
++	if (data == NULL || nlen == 0 || len < nlen) {
++	    return 0;
++	}
++	for (i = 0; i + nlen <= len; i++) {
++	    for (j = 0; j < nlen; j++) {
++	        if (data[i + j] != needle[j]) {
++	            break;
++	        }
++	    }
++	    if (j == nlen) {
++	        return 1;
++	    }
++	}
++	if (len >= nlen * 2U) {
++	    for (i = 0; i + nlen * 2U <= len; i++) {
++	        for (j = 0; j < nlen; j++) {
++	            if (data[i + j * 2U] != needle[j] ||
++	                data[i + j * 2U + 1U] != '\0') {
++	                break;
++	            }
++	        }
++	        if (j == nlen) {
++	            return 1;
++	        }
++	    }
++	}
++	return 0;
++}
++
++static void
++fairlady_v67_note_lookup(unsigned int routine, const char *property_name,
++	IORegistryEntry *entry)
++{
++	struct FairladyV67State *s = &fairlady_v67_state;
++	const char *entry_name = (entry != NULL) ? entry->getName() : NULL;
++	int is_rot = (property_name != NULL) &&
++	    fairlady_v64_name_eq(property_name, "display-rotation");
++	char proc[12];
++
++	if (!is_rot) {
++	    return;
++	}
++	fairlady_v65_proc_name(proc, sizeof(proc));
++	s->rot_total++;
++	s->rot_routine = routine;
++	fairlady_v64_copy_name(s->rot_proc, sizeof(s->rot_proc), proc);
++	fairlady_v64_copy_name(s->rot_entry, sizeof(s->rot_entry), entry_name);
++}
++
++static void
++fairlady_v67_note_bin_result(const char *property_name, IORegistryEntry *entry,
++	OSObject *obj, kern_return_t err, int ser_ok)
++{
++	struct FairladyV67State *s = &fairlady_v67_state;
++
++	if (property_name == NULL ||
++	    !fairlady_v64_name_eq(property_name, "display-rotation")) {
++	    return;
++	}
++	if (obj != NULL) {
++	    if (OSData *data = OSDynamicCast(OSData, obj)) {
++	        s->rot_kind = 1;
++	        s->rot_len = data->getLength();
++	        if (s->rot_len >= sizeof(unsigned int)) {
++	            memcpy(&s->rot_val, data->getBytesNoCopy(),
++	                sizeof(unsigned int));
++	        }
++	    } else if (OSNumber *num = OSDynamicCast(OSNumber, obj)) {
++	        s->rot_kind = 2;
++	        s->rot_val = (unsigned int)num->unsigned64BitValue();
++	    }
++	}
++	s->rot_err = (unsigned int)err;
++	s->rot_serok = (unsigned int)ser_ok;
++}
++
++static void
++fairlady_v67_note_props_entry(io_object_t registry_entry)
++{
++	struct FairladyV67State *s = &fairlady_v67_state;
++	IORegistryEntry *entry = OSDynamicCast(IORegistryEntry, registry_entry);
++	const char *entry_name = (entry != NULL) ? entry->getName() : NULL;
++	char proc[12];
++
++	s->props_total++;
++	if (!fairlady_v65_is_chosen(entry_name)) {
++	    return;
++	}
++	fairlady_v65_proc_name(proc, sizeof(proc));
++	s->props_chosen++;
++	fairlady_v64_copy_name(s->props_last_proc, sizeof(s->props_last_proc), proc);
++	fairlady_v64_copy_name(s->props_last_entry, sizeof(s->props_last_entry),
++	    entry_name);
++}
++
++static void
++fairlady_v67_note_props_result(io_object_t registry_entry, OSSerialize *ser,
++	int ser_ok, kern_return_t err, unsigned int len)
++{
++	struct FairladyV67State *s = &fairlady_v67_state;
++	IORegistryEntry *entry = OSDynamicCast(IORegistryEntry, registry_entry);
++	const char *entry_name = (entry != NULL) ? entry->getName() : NULL;
++	const char *procname;
++	char proc[12];
++	char detail[20];
++	int has_scale = 0;
++	int has_rot = 0;
++	int is_sb;
++
++	if (!fairlady_v65_is_chosen(entry_name)) {
++	    return;
++	}
++	procname = (s->props_last_proc[0] != '\0') ? s->props_last_proc : "-";
++	fairlady_v65_proc_name(proc, sizeof(proc));
++	if (proc[0] != '\0' && !fairlady_v64_name_eq(proc, "-")) {
++	    procname = proc;
++	    fairlady_v64_copy_name(s->props_last_proc, sizeof(s->props_last_proc),
++	        proc);
++	}
++	s->props_last_err = (unsigned int)err;
++	s->props_last_len = len;
++	if (ser_ok && ser != NULL && ser->text() != NULL) {
++	    const char *text = (const char *)ser->text();
++	    has_scale = fairlady_v67_bytes_has(text, len, "display-scale", 13U);
++	    has_rot = fairlady_v67_bytes_has(text, len, "display-rotation", 16U);
++	}
++	if (has_scale) {
++	    s->props_chosen_scale++;
++	}
++	if (has_rot) {
++	    s->props_chosen_rot++;
++	}
++	if (!ser_ok || err != kIOReturnSuccess) {
++	    s->props_chosen_fail++;
++	}
++	is_sb = fairlady_v64_name_eq(procname, "SpringBoard");
++	if (is_sb) {
++	    s->props_sb++;
++	    if (has_scale) {
++	        s->props_sb_scale++;
++	    }
++	    s->props_sb_len = len;
++	    s->props_sb_err = (unsigned int)err;
++	}
++	snprintf(detail, sizeof(detail), "l%u s%d r%d e%x", len, has_scale,
++	    has_rot, (unsigned int)err);
++	fairlady_v65_log(6530U, 'G', 'c', detail, procname);
++}
++
++extern "C" void
++fairlady_v67_format_extra(char *out, unsigned long out_size)
++{
++	struct FairladyV67State *s = &fairlady_v67_state;
++
++	if (out == NULL || out_size == 0) {
++	    return;
++	}
++	snprintf(out, (size_t)out_size,
++	    " V67 ZT=%u ZC=%u ZS=%u ZR=%u ZF=%u ZL=%u ZE=%x ZP=%s ZN=%s "
++	    "ZB=%u ZQ=%u ZX=%u ZG=%x D=%u dP=%s dN=%s dR=%u dK=%d dL=%u "
++	    "dV=%u dE=%x dS=%u",
++	    s->props_total, s->props_chosen, s->props_chosen_scale,
++	    s->props_chosen_rot, s->props_chosen_fail,
++	    s->props_last_len, s->props_last_err,
++	    s->props_last_proc[0] != '\0' ? s->props_last_proc : "-",
++	    s->props_last_entry[0] != '\0' ? s->props_last_entry : "-",
++	    s->props_sb, s->props_sb_scale, s->props_sb_len, s->props_sb_err,
++	    s->rot_total,
++	    s->rot_proc[0] != '\0' ? s->rot_proc : "-",
++	    s->rot_entry[0] != '\0' ? s->rot_entry : "-",
++	    s->rot_routine, s->rot_kind, s->rot_len, s->rot_val,
++	    s->rot_err, s->rot_serok);
++}
++
+ #define SCALAR64(x) ((io_user_scalar_t)((unsigned int)x))
+ #define SCALAR32(x) ((uint32_t )x)
+ #define ARG32(x)    ((void *)(uintptr_t)SCALAR32(x))
+@@ -4690,7 +4911,10 @@ is_io_registry_entry_get_properties_bin_buf(
+ 	OSSerialize          * s;
+ 	OSSerialize::Editor    editor = NULL;
+ 	void                 * editRef = NULL;
++	int                    fairlady67_ser_ok = 0;
++	unsigned int           fairlady67_len = 0;
+ 
++	fairlady_v67_note_props_entry(registry_entry);
+ 	CHECK(IORegistryEntry, registry_entry, entry);
+ 
+ #if CONFIG_MACF
+@@ -4728,16 +4952,21 @@ is_io_registry_entry_get_properties_bin_buf(
+ 			dict->merge(OSDynamicCast(OSDictionary, compatProperties));
+ 			if (!dict->serialize(s)) {
+ 				err = kIOReturnUnsupported;
++			} else {
++				fairlady67_ser_ok = 1;
+ 			}
+ 			dict->release();
+ 		}
+ 		compatProperties->release();
+ 	} else if (!entry->serializeProperties(s)) {
+ 		err = kIOReturnUnsupported;
++	} else {
++		fairlady67_ser_ok = 1;
+ 	}
+ 
+ 	if (kIOReturnSuccess == err) {
+ 		len = s->getLength();
++		fairlady67_len = len;
+ 		if (buf && bufsize && len <= *bufsize) {
+ 			*bufsize = len;
+ 			*propertiesCnt = 0;
+@@ -4755,6 +4984,8 @@ is_io_registry_entry_get_properties_bin_buf(
+ 			err = copyoutkdata( s->text(), len, properties );
+ 		}
+ 	}
++	fairlady_v67_note_props_result(registry_entry, s, fairlady67_ser_ok, err,
++	    fairlady67_len);
+ 	s->release();
+ 
+ 	return err;
+@@ -4852,6 +5083,7 @@ is_io_registry_entry_get_property_bin_buf(
+ 	if (!obj) {
+ 		fairlady_v63_trace_prop(property_name, entry, fairlady_macf,
+ 		    NULL, 0, 0, 0, err, 0);
++		fairlady_v67_note_bin_result(property_name, asked, NULL, err, 0);
+ 		return err;
+ 	}
+ 
+@@ -4901,6 +5133,8 @@ is_io_registry_entry_get_property_bin_buf(
+ 	fairlady_v63_trace_prop(property_name, entry, fairlady_macf,
+ 	    obj, fairlady_kind, fairlady_olen, fairlady_oval, err,
+ 	    fairlady_ser_ok);
++	fairlady_v67_note_bin_result(property_name, asked, obj, err,
++	    fairlady_ser_ok);
+ 	s->release();
+ 	obj->release();
+ 

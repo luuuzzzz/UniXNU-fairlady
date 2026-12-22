@@ -399,6 +399,27 @@ if ! grep -q 'fairlady_v65_trace_entry' "$SRC/iokit/Kernel/IOUserClient.cpp" ||
   echo "BLOCKED: v65 MIG getter key telemetry missing" >&2
   exit 1
 fi
+# v67 patch 0028: get_properties_bin_buf whole-dictionary telemetry and
+# dedicated display-rotation single-key caller/value slot. Log-only; keeps all
+# existing fail-closed build gates intact.
+if ! grep -q 'fairlady_v67_note_props_entry' "$SRC/iokit/Kernel/IOUserClient.cpp"; then
+  if grep -q 'FairladyV67State' "$SRC/iokit/Kernel/IOUserClient.cpp" ||
+     grep -q 'fairlady_v67_format_extra' "$SRC/bsd/kern/kern_exec.c"; then
+    echo "BLOCKED: partial v67 patch 0028 state in $SRC" >&2
+    exit 1
+  fi
+  git -C "$SRC" apply --whitespace=nowarn "$REPO/xnu12377/patches/0028-fairlady-v67-getproperties-and-rotation-telemetry.patch"
+fi
+if ! grep -q 'fairlady_v67_note_props_entry' "$SRC/iokit/Kernel/IOUserClient.cpp" ||
+   ! grep -q 'fairlady_v67_note_props_result' "$SRC/iokit/Kernel/IOUserClient.cpp" ||
+   ! grep -q 'fairlady_v67_note_lookup' "$SRC/iokit/Kernel/IOUserClient.cpp" ||
+   ! grep -qF 'V67 ZT=%u ZC=%u ZS=%u' "$SRC/iokit/Kernel/IOUserClient.cpp" ||
+   ! grep -q 'fairlady_v67_format_extra' "$SRC/iokit/Kernel/IOUserClient.cpp" ||
+   ! grep -qF 'fairlady_v67_format_extra(fairlady_v67_extra' "$SRC/bsd/kern/kern_exec.c" ||
+   ! grep -qF 'fairlady_v67_extra[512]' "$SRC/bsd/kern/kern_exec.c"; then
+  echo "BLOCKED: v67 get_properties/rotation telemetry missing" >&2
+  exit 1
+fi
 if ! grep -q 'FAIRLADY XNU V43 LIVE_OBSERVER MAILBOX' "$SRC/osfmk/console/fairlady_early_screen.c" ||
    ! grep -q 'fairlady_live_write_panic' "$SRC/osfmk/console/fairlady_early_screen.c" ||
    ! grep -q 'FAIRLADY_LIVE_MAGIC' "$SRC/osfmk/console/fairlady_live.h"; then
