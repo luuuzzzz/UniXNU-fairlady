@@ -349,10 +349,12 @@ fi
 if ! grep -q 'fairlady_v63_kernel_probe' "$SRC/iokit/Kernel/IOUserClient.cpp" ||
    ! grep -q 'fairlady_v63_trace_from_path' "$SRC/iokit/Kernel/IOUserClient.cpp" ||
    ! grep -q 'fairlady_v63_trace_prop' "$SRC/iokit/Kernel/IOUserClient.cpp" ||
+   ! grep -q 'fairlady_v63_trace_plain' "$SRC/iokit/Kernel/IOUserClient.cpp" ||
    ! grep -q 'fairlady_v63_format_extra' "$SRC/iokit/Kernel/IOUserClient.cpp" ||
    ! grep -q 'fairlady_v63_kernel_probe();' "$SRC/bsd/kern/kern_exec.c" ||
    ! grep -q 'fairlady_v63_format_extra(fairlady_v63_extra' "$SRC/bsd/kern/kern_exec.c" ||
-   ! grep -q 'V63 pT=%u' "$SRC/iokit/Kernel/IOUserClient.cpp"; then
+   ! grep -q 'V63 pT=%u' "$SRC/iokit/Kernel/IOUserClient.cpp" ||
+   ! grep -q 'uT=%u uM=%u' "$SRC/iokit/Kernel/IOUserClient.cpp"; then
   echo "BLOCKED: v63 display-scale IOKit telemetry missing" >&2
   exit 1
 fi

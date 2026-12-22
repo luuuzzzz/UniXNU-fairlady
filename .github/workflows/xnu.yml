@@ -626,8 +626,9 @@ jobs:
               if marker not in p25:
                   raise SystemExit(f'BLOCKED: v63 patch 0025 missing {marker}')
           for marker in ('0025-fairlady-v63-display-scale-telemetry.patch',
-                         'fairlady_v63_trace_from_path', 'fairlady_v63_kernel_probe',
-                         'fairlady_v63_format_extra', 'V63 pT=%u'):
+                         'fairlady_v63_trace_from_path', 'fairlady_v63_trace_plain',
+                         'fairlady_v63_kernel_probe', 'fairlady_v63_format_extra',
+                         'V63 pT=%u', 'uT=%u uM=%u'):
               if marker not in build_script:
                   raise SystemExit(f'BLOCKED: build script must apply/check v63 IOKit telemetry artifacts: {marker}')
           native_ram_block_src = (repo / 'xnu12377/files/bsd/dev/fairlady/NativeRamBlock.cpp').read_text(encoding='utf-8')
@@ -1116,12 +1117,13 @@ jobs:
                          'esr != 0xf2000000U'):
               assert marker in built_exec, f'v61 persistent BRK note did not land in built kern_exec: {marker}'
           for marker in ('fairlady_v63_kernel_probe();', 'fairlady_v63_format_extra(fairlady_v63_extra',
-                         'fairlady_v63_extra[384]'):
+                         'fairlady_v63_extra[640]'):
               assert marker in built_exec, f'v63 display-scale telemetry did not land in built kern_exec: {marker}'
           built_iouser = Path('out/fairlady/xnu12377/src/iokit/Kernel/IOUserClient.cpp').read_text(encoding='utf-8')
           for marker in ('FairladyV63State', 'fairlady_v63_trace_from_path',
-                         'fairlady_v63_trace_prop', 'fairlady_v63_kernel_probe',
-                         'fairlady_v63_format_extra', 'V63 pT=%u',
+                         'fairlady_v63_trace_prop', 'fairlady_v63_trace_plain',
+                         'fairlady_v63_kernel_probe', 'fairlady_v63_format_extra',
+                         'V63 pT=%u', 'uT=%u uM=%u',
                          'IODeviceTree:/chosen', 'mac_iokit_check_get_property'):
               assert marker in built_iouser, f'v63 display-scale telemetry did not land in built IOUserClient: {marker}'
           built_exit = Path('out/fairlady/xnu12377/src/bsd/kern/kern_exit.c').read_text(encoding='utf-8')

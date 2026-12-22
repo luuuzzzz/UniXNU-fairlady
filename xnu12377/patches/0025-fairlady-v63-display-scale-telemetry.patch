@@ -6,7 +6,7 @@ diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
  	    regs[0], regs[1], regs[2], regs[3], regs[4], regs[5], regs[6], regs[7],
  	    fairlady_err, (unsigned int)fairlady_actual, fairlady_v61_msg);
 +	{
-+		char fairlady_v63_extra[384];
++		char fairlady_v63_extra[640];
 +		size_t fairlady_v63_len;
 +		extern void fairlady_v63_kernel_probe(void);
 +		extern void fairlady_v63_format_extra(char *, unsigned long);
@@ -27,7 +27,7 @@ diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
 diff --git a/iokit/Kernel/IOUserClient.cpp b/iokit/Kernel/IOUserClient.cpp
 --- a/iokit/Kernel/IOUserClient.cpp
 +++ b/iokit/Kernel/IOUserClient.cpp
-@@ -72,6 +72,235 @@
+@@ -72,6 +72,300 @@
  #include "IOServicePrivate.h"
  #include "IOKitKernelInternal.h"
  
@@ -62,6 +62,17 @@ diff --git a/iokit/Kernel/IOUserClient.cpp b/iokit/Kernel/IOUserClient.cpp
 +	unsigned int prop_last_val;
 +	int          prop_last_err;
 +	char         prop_last_name[24];
++	unsigned int plain_total;
++	unsigned int plain_match;
++	unsigned int plain_macf;
++	unsigned int plain_null;
++	unsigned int plain_data;
++	unsigned int plain_num;
++	unsigned int plain_ser_fail;
++	unsigned int plain_last_len;
++	unsigned int plain_last_val;
++	int          plain_last_err;
++	char         plain_last_name[24];
 +	unsigned int kprobe_entry;
 +	unsigned int kprobe_prop;
 +	unsigned int kprobe_data;
@@ -141,8 +152,8 @@ diff --git a/iokit/Kernel/IOUserClient.cpp b/iokit/Kernel/IOUserClient.cpp
 +	if (entry != NULL) {
 +		s->path_entry++;
 +	}
-+	s->path_last_main = (unsigned int)main_port;
-+	s->path_last_dev = (unsigned int)main_device_port;
++	s->path_last_main = (unsigned int)(unsigned long)main_port;
++	s->path_last_dev = (unsigned int)(unsigned long)main_device_port;
 +	s->path_last_entry = (unsigned long long)(unsigned long)entry;
 +}
 +
@@ -193,6 +204,55 @@ diff --git a/iokit/Kernel/IOUserClient.cpp b/iokit/Kernel/IOUserClient.cpp
 +	s->prop_last_val = val;
 +	s->prop_last_err = err;
 +	fairlady_v63_set_prop_name(name);
++}
++
++static void
++fairlady_v63_set_plain_name(const char *name)
++{
++	unsigned int i = 0;
++
++	if (name == NULL) {
++		name = "-";
++	}
++	while ((i + 1) < sizeof(fairlady_v63_state.plain_last_name) &&
++	    name[i] != '\0') {
++		fairlady_v63_state.plain_last_name[i] = name[i];
++		i++;
++	}
++	fairlady_v63_state.plain_last_name[i] = '\0';
++}
++
++static void
++fairlady_v63_trace_plain(const char *name, void *entry, int macf,
++    void *obj, int kind, unsigned int len, unsigned int val,
++    int err, int ser_ok)
++{
++	struct FairladyV63State *s = &fairlady_v63_state;
++
++	(void)entry;
++	s->plain_total++;
++	if (!fairlady_v63_is_display_prop(name)) {
++		return;
++	}
++	s->plain_match++;
++	if (macf != 0) {
++		s->plain_macf++;
++	}
++	if (obj == NULL) {
++		s->plain_null++;
++	}
++	if (kind == 1) {
++		s->plain_data++;
++	} else if (kind == 2) {
++		s->plain_num++;
++	}
++	if (obj != NULL && !ser_ok) {
++		s->plain_ser_fail++;
++	}
++	s->plain_last_len = len;
++	s->plain_last_val = val;
++	s->plain_last_err = err;
++	fairlady_v63_set_plain_name(name);
 +}
 +
 +extern "C" void
@@ -248,6 +308,7 @@ diff --git a/iokit/Kernel/IOUserClient.cpp b/iokit/Kernel/IOUserClient.cpp
 +	snprintf(out, (size_t)out_size,
 +	    " V63 pT=%u pM=%u pB=%u p0=%u pF=%u pE=%u pO=%u mp=%x md=%x pe=%llx "
 +	    "qT=%u qM=%u qX=%u q0=%u qD=%u qN=%u qS=%u qL=%u qV=%x qE=%d qP=%s "
++	    "uT=%u uM=%u uX=%u u0=%u uD=%u uN=%u uS=%u uL=%u uV=%x uE=%d uP=%s "
 +	    "kO=%u kP=%u kD=%u kL=%u kV=%x",
 +	    s->path_total, s->path_match, s->path_port_bad, s->path_null,
 +	    s->path_fallback, s->path_entry, s->path_ool,
@@ -256,6 +317,10 @@ diff --git a/iokit/Kernel/IOUserClient.cpp b/iokit/Kernel/IOUserClient.cpp
 +	    s->prop_data, s->prop_num, s->prop_ser_fail,
 +	    s->prop_last_len, s->prop_last_val, s->prop_last_err,
 +	    s->prop_last_name[0] ? s->prop_last_name : "-",
++	    s->plain_total, s->plain_match, s->plain_macf, s->plain_null,
++	    s->plain_data, s->plain_num, s->plain_ser_fail,
++	    s->plain_last_len, s->plain_last_val, s->plain_last_err,
++	    s->plain_last_name[0] ? s->plain_last_name : "-",
 +	    s->kprobe_entry, s->kprobe_prop, s->kprobe_data,
 +	    s->kprobe_len, s->kprobe_val);
 +}
@@ -263,7 +328,7 @@ diff --git a/iokit/Kernel/IOUserClient.cpp b/iokit/Kernel/IOUserClient.cpp
  #define SCALAR64(x) ((io_user_scalar_t)((unsigned int)x))
  #define SCALAR32(x) ((uint32_t )x)
  #define ARG32(x)    ((void *)(uintptr_t)SCALAR32(x))
-@@ -3411,18 +3640,25 @@
+@@ -3411,18 +3705,25 @@
  	io_object_t *registry_entry )
  {
  	IORegistryEntry *   entry;
@@ -289,7 +354,7 @@ diff --git a/iokit/Kernel/IOUserClient.cpp b/iokit/Kernel/IOUserClient.cpp
  		objects[1] = OSString::withCStringNoCopy(path);
  		matching = OSDictionary::withObjects(objects, keys, 2, 2);
  		if (matching) {
-@@ -3432,6 +3668,8 @@
+@@ -3432,6 +3733,8 @@
  		OSSafeReleaseNULL(objects[1]);
  	}
  
@@ -298,7 +363,7 @@ diff --git a/iokit/Kernel/IOUserClient.cpp b/iokit/Kernel/IOUserClient.cpp
  	*registry_entry = entry;
  
  	return kIOReturnSuccess;
-@@ -3450,11 +3688,13 @@
+@@ -3450,11 +3753,13 @@
  {
  	IORegistryEntry *   entry;
  	vm_map_offset_t     map_data;
@@ -313,7 +378,7 @@ diff --git a/iokit/Kernel/IOUserClient.cpp b/iokit/Kernel/IOUserClient.cpp
  		return kIOReturnNotPrivileged;
  	}
  
-@@ -3485,6 +3725,10 @@
+@@ -3485,6 +3790,10 @@
  		entry = IORegistryEntry::fromPath(cpath);
  		res = entry ? kIOReturnSuccess : kIOReturnNotFound;
  	}
@@ -324,7 +389,72 @@ diff --git a/iokit/Kernel/IOUserClient.cpp b/iokit/Kernel/IOUserClient.cpp
  
  	if (map_data) {
  		vm_deallocate(kernel_map, map_data, path_oolCnt);
-@@ -4001,17 +4245,27 @@
+@@ -3784,11 +4093,19 @@
+ 	kern_return_t       err;
+ 	unsigned int        len;
+ 	OSObject *          obj;
++	int                 fairlady_macf = 0;
++	int                 fairlady_kind = 0;
++	unsigned int        fairlady_olen = 0;
++	unsigned int        fairlady_oval = 0;
++	int                 fairlady_ser_ok = 0;
+ 
+ 	CHECK( IORegistryEntry, registry_entry, entry );
+ 
+ #if CONFIG_MACF
+-	if (0 != mac_iokit_check_get_property(kauth_cred_get(), entry, property_name)) {
++	fairlady_macf = mac_iokit_check_get_property(kauth_cred_get(), entry, property_name);
++	if (0 != fairlady_macf) {
++		fairlady_v63_trace_plain(property_name, entry, fairlady_macf,
++		    NULL, 0, 0, 0, kIOReturnNotPermitted, 0);
+ 		return kIOReturnNotPermitted;
+ 	}
+ #endif
+@@ -3796,16 +4113,33 @@
+ 	obj = IOCopyPropertyCompatible(entry, property_name);
+ 	regtrace_report(entry, property_name, obj != NULL);
+ 	if (!obj) {
++		fairlady_v63_trace_plain(property_name, entry, fairlady_macf,
++		    NULL, 0, 0, 0, kIOReturnNotFound, 0);
+ 		return kIOReturnNotFound;
+ 	}
+ 
++	if (OSData * fairlady_data = OSDynamicCast(OSData, obj)) {
++		fairlady_kind = 1;
++		fairlady_olen = fairlady_data->getLength();
++		if (fairlady_olen >= sizeof(unsigned int)) {
++			memcpy(&fairlady_oval, fairlady_data->getBytesNoCopy(),
++			    sizeof(unsigned int));
++		}
++	} else if (OSDynamicCast(OSNumber, obj)) {
++		fairlady_kind = 2;
++	}
++
+ 	OSSerialize * s = OSSerialize::withCapacity(4096);
+ 	if (!s) {
++		fairlady_v63_trace_plain(property_name, entry, fairlady_macf,
++		    obj, fairlady_kind, fairlady_olen, fairlady_oval,
++		    kIOReturnNoMemory, 0);
+ 		obj->release();
+ 		return kIOReturnNoMemory;
+ 	}
+ 
+ 	if (obj->serialize( s )) {
++		fairlady_ser_ok = 1;
+ 		len = s->getLength();
+ 		*propertiesCnt = len;
+ 		err = copyoutkdata( s->text(), len, properties );
+@@ -3813,6 +4147,9 @@
+ 		err = kIOReturnUnsupported;
+ 	}
+ 
++	fairlady_v63_trace_plain(property_name, entry, fairlady_macf,
++	    obj, fairlady_kind, fairlady_olen, fairlady_oval, err,
++	    fairlady_ser_ok);
+ 	s->release();
+ 	obj->release();
+ 
+@@ -4023,17 +4360,27 @@
  	unsigned int        len;
  	OSObject *          obj;
  	const OSSymbol *    sym;
@@ -353,8 +483,7 @@ diff --git a/iokit/Kernel/IOUserClient.cpp b/iokit/Kernel/IOUserClient.cpp
  		return kIOReturnNoMemory;
  	}
  
-@@ -4049,17 +4303,34 @@
- 
+@@ -4073,16 +4420,33 @@
  	sym->release();
  	regtrace_report(asked, property_name, obj != NULL);
  	if (!obj) {
@@ -388,7 +517,7 @@ diff --git a/iokit/Kernel/IOUserClient.cpp b/iokit/Kernel/IOUserClient.cpp
  		len = s->getLength();
  		if (buf && bufsize && len <= *bufsize) {
  			*bufsize = len;
-@@ -4080,6 +4352,9 @@
+@@ -4104,6 +4468,9 @@
  		err = kIOReturnUnsupported;
  	}
  
