@@ -556,7 +556,8 @@ jobs:
           for marker in ('FAIRLADY XNU V54 NATIVERAMBLOCK_READY', 'FAIRLADY XNU V54 NATIVERAMBLOCK_MEDIA',
                          'publishBlockDevice', 'readWriteRaw', 'fairlady_media_publish',
                          'FAIRLADY XNU V54 DATA_STORE', 'fairladyRamBlockStrategy',
-                         'S6.27 RWB %c b%llx n%u r%x c%llx p%u'):
+                         'buf_map(bp, &map)', 'buf_unmap(bp)', 'S6.27 RBM %c b%llx n%u e%d u%u',
+                         'S6.27 RWB %c b%llx n%u r%x p%u m%u'):
               if marker not in native_ram_block_src:
                   raise SystemExit(f'BLOCKED: v54/v56 NativeRamBlock source missing {marker}')
           native_amfi_src = (repo / 'xnu12377/files/bsd/dev/fairlady/FairladyAMFI.cpp').read_text(encoding='utf-8')
@@ -1040,7 +1041,8 @@ jobs:
           built_ramblock = Path('out/fairlady/xnu12377/src/bsd/dev/fairlady/NativeRamBlock.cpp').read_text(encoding='utf-8')
           for marker in ('FAIRLADY XNU V54 NATIVERAMBLOCK_READY', 'FAIRLADY XNU V54 NATIVERAMBLOCK_MEDIA',
                          'publishBlockDevice', 'readWriteRaw', 'fairlady_media_publish',
-                         'S6.27 RWB %c b%llx n%u r%x c%llx p%u'):
+                         'buf_map(bp, &map)', 'buf_unmap(bp)',
+                         'S6.27 RWB %c b%llx n%u r%x p%u m%u'):
               assert marker in built_ramblock, f'v54/v56 NativeRamBlock did not land in built tree: {marker}'
           built_amfi = Path('out/fairlady/xnu12377/src/bsd/dev/fairlady/FairladyAMFI.cpp').read_text(encoding='utf-8')
           for marker in ('S6.28 AMFI READY', 'AppleMobileFileIntegrity', 'AppleMobileFileIntegrityUserClient',

@@ -377,8 +377,10 @@ if ! grep -q 'S6.28 AMFI READY' "$SRC/bsd/dev/fairlady/FairladyAMFI.cpp" ||
    ! grep -q 'externalMethod' "$SRC/bsd/dev/fairlady/FairladyAMFI.cpp" ||
    ! grep -q 'selector != 6' "$SRC/bsd/dev/fairlady/FairladyAMFI.cpp" ||
    ! grep -q 'fltc_validate' "$SRC/bsd/dev/fairlady/FairladyAMFI.cpp" ||
-   ! grep -q 'S6.27 RWB %c b%llx n%u r%x c%llx p%u' "$SRC/bsd/dev/fairlady/NativeRamBlock.cpp"; then
-  echo "BLOCKED: v56 AMFI service or RWB telemetry overlay missing" >&2
+   ! grep -q 'buf_map(bp, &map)' "$SRC/bsd/dev/fairlady/NativeRamBlock.cpp" ||
+   ! grep -q 'buf_unmap(bp)' "$SRC/bsd/dev/fairlady/NativeRamBlock.cpp" ||
+   ! grep -q 'S6.27 RWB %c b%llx n%u r%x p%u m%u' "$SRC/bsd/dev/fairlady/NativeRamBlock.cpp"; then
+  echo "BLOCKED: v56/v57 AMFI service, UPL buf_map, or RWB telemetry overlay missing" >&2
   exit 1
 fi
 # v54: register NativeRamBlock.cpp in bsd/conf/files and add its IOResources

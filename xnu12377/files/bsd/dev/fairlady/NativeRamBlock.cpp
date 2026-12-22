@@ -357,19 +357,42 @@ static void fairladyRamBlockStrategy(buf_t bp)
   }
   uint64_t block = static_cast<uint64_t>(buf_blkno(bp));
   uintptr_t raw = buf_dataptr(bp);
+  bool mapped = false;
+  if (!raw) {
+    caddr_t map = nullptr;
+    errno_t mapErr = buf_map(bp, &map);
+    if (mapErr != 0 || map == nullptr) {
+      IOLog("NativeRamBlock: %s block=%llu bytes=%u buf_map err=%d flags=0x%x upl=%d\n",
+            write ? "write" : "read", static_cast<unsigned long long>(block), length,
+            mapErr, static_cast<unsigned>(buf_flags(bp)), buf_upl(bp) != nullptr);
+      if (!native_ufs_store_fail_op) {
+        char label[48];
+        snprintf(label, sizeof(label), "S6.27 RBM %c b%llx n%u e%d u%u",
+            write ? 'W' : 'R', static_cast<unsigned long long>(block), length,
+            mapErr, buf_upl(bp) != nullptr ? 1u : 0u);
+        fairlady_live_set_substage_label(label);
+      }
+      buf_seterror(bp, ENOMEM);
+      buf_setresid(bp, length);
+      buf_biodone(bp);
+      return;
+    }
+    raw = reinterpret_cast<uintptr_t>(map);
+    mapped = true;
+  }
   IOReturn result = device->readWriteRaw(block, length / 512,
       reinterpret_cast<void *>(raw), write);
+  if (mapped) buf_unmap(bp);
   if (result != kIOReturnSuccess) {
-    IOLog("NativeRamBlock: %s block=%llu bytes=%u result=0x%x raw=%d cap=%llu\n",
+    IOLog("NativeRamBlock: %s block=%llu bytes=%u result=0x%x raw=%d mapped=%d cap=%llu\n",
           write ? "write" : "read", static_cast<unsigned long long>(block), length,
-          static_cast<unsigned>(result), raw != 0,
+          static_cast<unsigned>(result), raw != 0, mapped,
           static_cast<unsigned long long>(device->getCapacitySectors()));
     if (!native_ufs_store_fail_op) {
       char label[48];
-      snprintf(label, sizeof(label), "S6.27 RWB %c b%llx n%u r%x c%llx p%u",
+      snprintf(label, sizeof(label), "S6.27 RWB %c b%llx n%u r%x p%u m%u",
           write ? 'W' : 'R', static_cast<unsigned long long>(block), length,
-          static_cast<unsigned>(result), static_cast<unsigned long long>(device->getCapacitySectors()),
-          raw != 0 ? 1u : 0u);
+          static_cast<unsigned>(result), raw != 0 ? 1u : 0u, mapped ? 1u : 0u);
       fairlady_live_set_substage_label(label);
     }
     buf_seterror(bp, fairladyRamBlockErrno(result));
