@@ -1,0 +1,153 @@
+diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
+index 829efa8..af16c59 100644
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -332,6 +332,8 @@ __attribute__((noinline)) int __EXEC_WAITING_ON_TASKGATED_CODE_SIGNATURE_UPCALL_
+ extern void fairlady_early_screen_stage_alias(unsigned int stage, const char *label);
+ extern void fairlady_live_trace_stage(unsigned int stage, const char *label);
+ extern void fairlady_live_set_substage_code(unsigned int code);
++extern void fairlady_v59_trace_write(proc_t p, int fd, user_addr_t buf, user_size_t nbyte);
++extern void fairlady_v59_trace_brk(proc_t p, unsigned int esr, unsigned long long pc, unsigned long long lr);
+ 
+ 
+ /*
+@@ -9254,3 +9256,85 @@ SYSCTL_PROC(_kern, OID_AUTO, is_mte_enabled,
+     CTLTYPE_INT | CTLFLAG_RD | CTLFLAG_LOCKED,
+     0, 0, sysctl_is_mte_enabled, "I", "Return whether MTE is enabled");
+ #endif /* HAS_MTE && (DEBUG || DEVELOPMENT) */
++
++
++/*
++ * v59: SpringBoard diagnostic capture.  When SpringBoard exits with SIGTRAP
++ * (namespace 2 code 5), capture its stderr bytes and BRK exception PC/LR into
++ * the existing live mailbox stage ring without changing the mailbox ABI.
++ */
++void
++fairlady_v59_trace_write(proc_t p, int fd, user_addr_t buf, user_size_t nbyte)
++{
++	char fairlady_kbuf[216];
++	char fairlady_label[32];
++	char fairlady_safe[19];
++	const char *fairlady_name;
++	int fairlady_pid;
++	size_t fairlady_want;
++	size_t fairlady_off;
++	unsigned int fairlady_seq;
++
++	if (p == NULL || buf == 0 || nbyte == 0 || fd < 0 || fd > 2) {
++		return;
++	}
++	fairlady_name = proc_best_name(p);
++	if (fairlady_name == NULL || strncmp(fairlady_name, "SpringBoard", 11) != 0) {
++		return;
++	}
++	fairlady_want = (nbyte > sizeof(fairlady_kbuf)) ? sizeof(fairlady_kbuf) : (size_t)nbyte;
++	if (copyin(buf, fairlady_kbuf, fairlady_want) != 0) {
++		return;
++	}
++	fairlady_pid = proc_getpid(p);
++	fairlady_seq = 0;
++	for (fairlady_off = 0; fairlady_off < fairlady_want; fairlady_off += 18) {
++		size_t fairlady_chunk = fairlady_want - fairlady_off;
++		size_t fairlady_i;
++		if (fairlady_chunk > 18) {
++			fairlady_chunk = 18;
++		}
++		for (fairlady_i = 0; fairlady_i < fairlady_chunk; fairlady_i++) {
++			unsigned char fairlady_c = (unsigned char)fairlady_kbuf[fairlady_off + fairlady_i];
++			if (fairlady_c == '\n' || fairlady_c == '\r' || fairlady_c == '\t') {
++				fairlady_c = ' ';
++			}
++			if (fairlady_c < 0x20 || fairlady_c > 0x7e) {
++				fairlady_c = '.';
++			}
++			fairlady_safe[fairlady_i] = (char)fairlady_c;
++		}
++		fairlady_safe[fairlady_chunk] = '\0';
++		snprintf(fairlady_label, sizeof(fairlady_label), "W%x.%d.%u %s",
++		    fairlady_pid, fd, fairlady_seq, fairlady_safe);
++		fairlady_live_trace_stage(664U, fairlady_label);
++		fairlady_seq++;
++	}
++	if (nbyte > sizeof(fairlady_kbuf)) {
++		snprintf(fairlady_label, sizeof(fairlady_label), "W%x.%d.MORE %llu",
++		    fairlady_pid, fd, (unsigned long long)nbyte);
++		fairlady_live_trace_stage(664U, fairlady_label);
++	}
++}
++
++void
++fairlady_v59_trace_brk(proc_t p, unsigned int esr, unsigned long long pc,
++    unsigned long long lr)
++{
++	char fairlady_label[32];
++	const char *fairlady_name;
++
++	if (p == NULL) {
++		return;
++	}
++	fairlady_name = proc_best_name(p);
++	if (fairlady_name == NULL) {
++		fairlady_name = "?";
++	}
++	snprintf(fairlady_label, sizeof(fairlady_label), "B1 %x %x %llx",
++	    proc_getpid(p), esr, pc);
++	fairlady_live_trace_stage(665U, fairlady_label);
++	snprintf(fairlady_label, sizeof(fairlady_label), "B2 %x %.4s %llx",
++	    proc_getpid(p), fairlady_name, lr);
++	fairlady_live_trace_stage(666U, fairlady_label);
++}
+diff --git a/bsd/kern/sys_generic.c b/bsd/kern/sys_generic.c
+index a8824cd..47313f8 100644
+--- a/bsd/kern/sys_generic.c
++++ b/bsd/kern/sys_generic.c
+@@ -97,6 +97,7 @@
+ #include <sys/proc.h>
+ 
+ extern void fairlady_early_screen_stage_alias(unsigned int stage, const char *label);
++extern void fairlady_v59_trace_write(struct proc *p, int fd, user_addr_t buf, user_size_t nbyte);
+ #include <sys/kauth.h>
+ 
+ #include <machine/smp.h>
+@@ -692,6 +693,7 @@ write_internal(struct proc *p, int fd, user_addr_t buf, user_size_t nbyte,
+     off_t offset, int flags, guardid_t *puguard, user_ssize_t *retval)
+ {
+ 	UIO_STACKBUF(uio_buf, 1);
++	fairlady_v59_trace_write(p, fd, buf, nbyte);
+ 	uio_t uio;
+ 	int spacetype = IS_64BIT_PROCESS(p) ? UIO_USERSPACE64 : UIO_USERSPACE32;
+ 
+@@ -797,6 +799,9 @@ writev_uio(struct proc *p, int fd,
+ 	if (error) {
+ 		goto out;
+ 	}
++	if (iovcnt > 0) {
++		fairlady_v59_trace_write(p, fd, iovp[0].iov_base, iovp[0].iov_len);
++	}
+ 
+ 	error = writev_internal(p, fd, uio, flags, puguard, retval);
+ 
+diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
+index 0554aa8..b4c29bb 100644
+--- a/osfmk/arm64/sleh.c
++++ b/osfmk/arm64/sleh.c
+@@ -1505,10 +1505,19 @@ find_user_brk_descriptor_by_comment(uint16_t comment)
+ 	return NULL;
+ }
+ 
++extern void fairlady_v59_trace_brk(proc_t p, unsigned int esr, unsigned long long pc, unsigned long long lr);
++
+ static void
+ handle_user_breakpoint(arm_saved_state_t *state, uint64_t esr __unused)
+ {
+ 	exception_type_t           exception = EXC_BREAKPOINT;
++	proc_t                     fairlady_p = current_proc();
++
++	if (fairlady_p != NULL) {
++		fairlady_v59_trace_brk(fairlady_p, (unsigned int)esr,
++		    (unsigned long long)get_saved_state_pc(state),
++		    (unsigned long long)get_saved_state_lr(state));
++	}
+ 	mach_exception_data_type_t codes[2]  = {EXC_ARM_BREAKPOINT};
+ 	mach_msg_type_number_t     numcodes  = 2;
+ 

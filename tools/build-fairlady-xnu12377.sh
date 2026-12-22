@@ -282,6 +282,24 @@ if ! grep -q 'fairlady_live_trace_stage' "$SRC/osfmk/console/fairlady_early_scre
   echo "BLOCKED: v58 live trace/stage code helpers missing" >&2
   exit 1
 fi
+# v59 patch 0022: capture SpringBoard stderr bytes and EL0 BRK PC/LR into the
+# existing 48-entry live mailbox stage ring (no mailbox ABI change).
+if ! grep -q 'fairlady_v59_trace_write' "$SRC/bsd/kern/kern_exec.c"; then
+  if grep -q 'W%x.%d.%u' "$SRC/bsd/kern/kern_exec.c"; then
+    echo "BLOCKED: partial v59 patch 0022 state in $SRC" >&2
+    exit 1
+  fi
+  git -C "$SRC" apply --whitespace=nowarn "$REPO/xnu12377/patches/0022-fairlady-v59-springboard-trace.patch"
+fi
+if ! grep -q 'fairlady_v59_trace_write' "$SRC/bsd/kern/kern_exec.c" ||
+   ! grep -q 'W%x.%d.%u' "$SRC/bsd/kern/kern_exec.c" ||
+   ! grep -q 'fairlady_v59_trace_brk' "$SRC/bsd/kern/kern_exec.c" ||
+   ! grep -q 'fairlady_v59_trace_write(p, fd, buf, nbyte);' "$SRC/bsd/kern/sys_generic.c" ||
+   ! grep -q 'fairlady_v59_trace_write(p, fd, iovp\[0\].iov_base' "$SRC/bsd/kern/sys_generic.c" ||
+   ! grep -q 'fairlady_v59_trace_brk(fairlady_p' "$SRC/osfmk/arm64/sleh.c"; then
+  echo "BLOCKED: v59 SpringBoard stderr/BRK trace missing" >&2
+  exit 1
+fi
 if ! grep -q 'FAIRLADY XNU V43 LIVE_OBSERVER MAILBOX' "$SRC/osfmk/console/fairlady_early_screen.c" ||
    ! grep -q 'fairlady_live_write_panic' "$SRC/osfmk/console/fairlady_early_screen.c" ||
    ! grep -q 'FAIRLADY_LIVE_MAGIC' "$SRC/osfmk/console/fairlady_live.h"; then
