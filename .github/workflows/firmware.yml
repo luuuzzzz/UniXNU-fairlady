@@ -75,6 +75,13 @@ jobs:
 
       - name: Install the EDK2 toolchain
         run: |
+          # v66: the runner image's apt package lists are stale, and Mu-Silicium's
+          # setup_env.sh only refreshes them itself when CI_BUILD=true (it runs
+          # `sudo apt update && sudo apt full-upgrade` only in that case).  A bare
+          # `-p apt` therefore asked for package versions the archive no longer
+          # serves (18x 404 in run 51032211780).  Refresh the index first; the
+          # toolchain packages and setup_env.sh are unchanged.
+          sudo apt-get update
           cd uefi
           bash ./setup_env.sh -p apt
 

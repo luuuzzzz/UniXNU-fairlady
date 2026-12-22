@@ -12,6 +12,7 @@ an iBoot CTRR setup SM8850 never did. board.toml is located through $UNIXNU_DEVI
 overrides the search.
 """
 import argparse
+import importlib.util
 import os
 import struct
 import sys
@@ -27,9 +28,46 @@ GICR_BASE = 0x17080000
 GICR_SIZE = 0x200000
 GICR_STRIDE = 0x40000
 TIMEBASE = 19200000
-# v62: HackiOS-Ace5-lab identity.h supplies artwork-scale-factor=3 (D22 identity);
-# MobileGestalt/FrontBoard read the matching /chosen display-scale=3 as well.
+# v62: MobileGestalt/FrontBoard read the matching /chosen display-scale=3 too.
+# v66: /product artwork-scale-factor now comes from the iPhone18,3 identity table
+# (kept as a module constant because the ADT contract test pins it to 3).
 ARTWORK_SCALE_FACTOR = 3
+# v66: annibale's MiniIOMobileFramebuffer reports gFBWidth/gFBHeight/gFBPitch to
+# MobileGestalt (MGIOMFBSupport.c: IOMobileFramebufferGetDisplaySize/GetDotPitch)
+# and the screen class is chosen from that geometry plus the device identity.
+# annibale's working iOS 26 run passes fbwidth=1206 fbheight=2622 fbpitch=460
+# (iPhone 17 / iPhone18,3: 402x874 points @3x, 460 dpi) as boot-args; its default
+# 1125x2436@458 is the old D22 (iPhone X) profile iOS 26 no longer carries.
+FB_BOOT_ARGS = 'fbwidth=1206 fbheight=2622 fbpitch=460'
+
+
+def _identity_module():
+    spec = importlib.util.spec_from_file_location(
+        'fairlady_identity_v57', Path(__file__).with_name('fairlady_identity_v57.py'))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+IDENTITY = _identity_module()
+
+
+def identity_properties(kind):
+    """v66: one device-tree identity table of the iPhone18,3 (v57) identity.
+
+    Two values are normalised exactly as annibale's loader does by default:
+    artwork-display-gamut -> "sRGB" (claiming P3 makes WebKit allocate 10-bit
+    surfaces this port would render black) and front-cam-rotation-isp -> 0
+    (a mounting angle, not an identity fact).
+    """
+    props = []
+    for name, value in IDENTITY.table(kind):
+        if name == 'artwork-display-gamut':
+            value = b'sRGB\0'
+        elif name == 'front-cam-rotation-isp':
+            value = struct.pack('<I', 0)
+        props.append((name, value))
+    return props
 
 
 def node(name, properties=(), children=()):
@@ -160,7 +198,8 @@ def make_tree(memory_size, random_seed, ramdisk=False, packed_ramdisk=False, tru
         ('dram-size', struct.pack('<Q', dram_size)),
         ('darwinboot-memory-size', struct.pack('<Q', memory_size)),
         ('crypto-hash-method', b'sha2-384\0'),
-        ('boot-args', b'amfi_get_out_of_my_way=1 amfi_allow_any_signature=1 cs_enforcement_disable=1 cs_integrity_skip=1 -v\0'),
+        ('boot-args', ('amfi_get_out_of_my_way=1 amfi_allow_any_signature=1 cs_enforcement_disable=1 cs_integrity_skip=1 -v '
+                       + FB_BOOT_ARGS + '\0').encode()),
         ('amfi-only-platform-code', struct.pack('<I', 1)),
         ('amfi-allows-trust-cache-load', struct.pack('<I', 1)),
     ]
@@ -186,8 +225,13 @@ def make_tree(memory_size, random_seed, ramdisk=False, packed_ramdisk=False, tru
             defaults_props.append((name, value))
 
     return node('device-tree', [
-        ('model', b'OnePlus 15T\0'),
-        ('compatible', b'oneplus,fairlady\0qcom,sm8850\0'),
+        # v66: the root identity is the iPhone18,3 (v57) one, as annibale's loader
+        # writes for its working iOS 26 run: iOS user space looks its device up by
+        # these and MobileGestalt picks the screen class (1206x2622 @3x, 460 dpi)
+        # from this identity plus the framebuffer geometry in FB_BOOT_ARGS.  XNU
+        # itself does not read them (the GIC/CPU description stays below).
+        *identity_properties('root'),
+        ('platform-name', b't8150\0'),
     ], [
         node('chosen', chosen_props, [
             node('memory-map', memory_map_props),
@@ -235,14 +279,15 @@ def make_tree(memory_size, random_seed, ramdisk=False, packed_ramdisk=False, tru
         ]),
         node('defaults', defaults_props),
         node('options'),
-        node('product', [
-            ('product-name', b'OnePlus 15T\0'),
-            ('model', b'PLZ110\0'),
-            ('board-id', struct.pack('<I', 25821)),
-            # v62: MobileGestalt reads artwork-scale-factor alongside
-            # /chosen/display-scale; without it main-screen scale resolves to 0.
-            ('artwork-scale-factor', struct.pack('<I', ARTWORK_SCALE_FACTOR)),
+        # v66: iPhone18,3 /product identity (102 properties: product-id, product-name
+        # "iPhone 17", artwork-scale-factor=3, artwork-device-idiom/subtype, display
+        # corner radius, island notch location, ...), plus the haptics and audio
+        # children and the root /buttons node annibale's loader also writes.
+        node('product', identity_properties('product'), [
+            node('haptics', identity_properties('haptics')),
+            node('audio', identity_properties('audio')),
         ]),
+        node('buttons', identity_properties('buttons')),
     ])
 
 

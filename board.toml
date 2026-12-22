@@ -291,6 +291,14 @@
 
 ["payload"."adt"]
 "tool" = "scripts/make-fairlady-adt.py"
+# v66: the generator emits annibale's iPhone18,3 (v57) device identity (root,
+# /product 102 props, /product/haptics, /product/audio, /buttons; from
+# scripts/fairlady_identity_v57.py) and appends the framebuffer geometry
+# boot-args `fbwidth=1206 fbheight=2622 fbpitch=460` to /chosen boot-args.  The
+# v65 run showed SpringBoard still asking for (1125x2436/0): that is annibale's
+# D22 MiniIOMobileFramebuffer default and a non-iPhone18,3 identity, so
+# MobileGestalt never resolved the screen class.  Identity, geometry and
+# artwork-scale-factor=3 now all describe the same iPhone18,3 screen.
 # TODO(fairlady): 0x10000000 (256 MiB) is too small for the same reason as dram_size;
 # 0x130000000 is sheng's window for a 4.75 GiB owned region.
 # v22: owned_memory_size stays 0x130000000 (not blindly changed). /memory/reg and the real

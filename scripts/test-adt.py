@@ -70,6 +70,37 @@ class AdtTest(unittest.TestCase):
         self.assertEqual(struct.unpack('<I', nodes[root + '/product']['artwork-scale-factor']),
                          (adt.ARTWORK_SCALE_FACTOR,))
         self.assertEqual(adt.ARTWORK_SCALE_FACTOR, 3)
+        # v66: the ADT carries annibale's iPhone18,3 (v57) device identity and its
+        # fbwidth/fbheight/fbpitch boot-args.  MobileGestalt resolves the device by
+        # these root/product properties and selects the screen class (1206x2622 @3x,
+        # 460 dpi) from them together with the framebuffer geometry; without them it
+        # falls back / refuses the screen parameters and SpringBoard gets scale 0.
+        self.assertEqual(nodes[root]['model'], b'iPhone18,3\0')
+        self.assertEqual(nodes[root]['compatible'], b'V57AP\0iPhone18,3\0AppleARM\0')
+        self.assertEqual(nodes[root]['target-type'], b'V57\0')
+        self.assertEqual(nodes[root]['platform-name'], b't8150\0')
+        product = nodes[root + '/product']
+        self.assertEqual(product['product-name'], b'iPhone 17\0')
+        self.assertEqual(product['product-id'], bytes.fromhex('17af4e7fd5db10aeff272d7e6f43e9e8cb96c1ad'))
+        self.assertEqual(product['artwork-device-idiom'], b'phone\0')
+        self.assertEqual(product['unique-model'], b'V57AP\0')
+        self.assertEqual(product['sub-product-type'], b'iPhone18,3\0')
+        # two donor values annibale normalises: sRGB (P3 would ask for 10-bit
+        # surfaces the port renders black) and an upright front camera (0).
+        self.assertEqual(product['artwork-display-gamut'], b'sRGB\0')
+        self.assertEqual(product['front-cam-rotation-isp'], bytes(4))
+        self.assertEqual(struct.unpack('<I', product['artwork-scale-factor']), (3,))
+        self.assertEqual(len(product), 103)  # 102 identity properties + name
+        haptics = nodes[root + '/product/haptics']
+        self.assertEqual(struct.unpack('<I', haptics['closed-loop']), (1,))
+        self.assertEqual(nodes[root + '/product/audio']['acoustic-id'], b'W\x1f\x00\x00')
+        self.assertEqual(struct.unpack('<I', nodes[root + '/buttons']['home-button-type']), (2,))
+        boot_args = nodes[root + '/chosen']['boot-args']
+        self.assertEqual(adt.FB_BOOT_ARGS, 'fbwidth=1206 fbheight=2622 fbpitch=460')
+        self.assertEqual(boot_args, b'amfi_get_out_of_my_way=1 amfi_allow_any_signature=1 '
+                                   b'cs_enforcement_disable=1 cs_integrity_skip=1 -v '
+                                   + adt.FB_BOOT_ARGS.encode() + b'\0')
+        self.assertEqual(dict(adt.identity_properties('product'))['artwork-display-gamut'], b'sRGB\0')
         board = adt.find_board()
         self.assertIsNotNone(board)
         defaults, chosen = adt.board_adt_tables(board)
