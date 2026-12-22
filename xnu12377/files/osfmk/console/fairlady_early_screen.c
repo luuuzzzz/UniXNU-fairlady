@@ -533,6 +533,21 @@ fairlady_live_trace_stage(f_u32 stage, const char *label)
 	fairlady_live_write_stage(stage, label);
 }
 
+/* v65: append one entry to the 48-entry mailbox stage ring without touching
+ * stage / stage_count / stage_label / last_label / heartbeat, so high-frequency
+ * IOKit MIG getter telemetry cannot overwrite the boot stage diagnostics. */
+void
+fairlady_early_log_event(f_u32 stage, const char *label)
+{
+	volatile FAIRLADY_LIVE_MAILBOX *m = fairlady_live_ptr();
+
+	if (m == (volatile FAIRLADY_LIVE_MAILBOX *)0) {
+		return;
+	}
+	fairlady_live_add_log(m, stage, label, fairlady_live_now());
+	fairlady_live_commit();
+}
+
 static void
 fairlady_live_update_fault(void)
 {

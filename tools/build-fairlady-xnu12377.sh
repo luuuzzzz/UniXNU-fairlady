@@ -376,6 +376,29 @@ if ! grep -q 'fairlady_v64_trace_entry' "$SRC/iokit/Kernel/IOUserClient.cpp" ||
   echo "BLOCKED: v64 pre-CHECK IOKit entry telemetry missing" >&2
   exit 1
 fi
+
+# v65 patch 0027: MIG getter key telemetry (bytes / plain / recursively / bin_buf
+# entry hooks, /chosen from_path hooks and IORegistryEntryPropertyKeys array
+# introspection) plus the log-only mailbox event writer.
+if ! grep -q 'fairlady_v65_trace_entry' "$SRC/iokit/Kernel/IOUserClient.cpp"; then
+  if grep -q 'FairladyV65State' "$SRC/iokit/Kernel/IOUserClient.cpp" ||
+     grep -q 'fairlady_v65_format_extra' "$SRC/bsd/kern/kern_exec.c"; then
+    echo "BLOCKED: partial v65 patch 0027 state in $SRC" >&2
+    exit 1
+  fi
+  git -C "$SRC" apply --whitespace=nowarn "$REPO/xnu12377/patches/0027-fairlady-v65-mig-getter-key-telemetry.patch"
+fi
+if ! grep -q 'fairlady_v65_trace_entry' "$SRC/iokit/Kernel/IOUserClient.cpp" ||
+   ! grep -q 'fairlady_v65_trace_keys' "$SRC/iokit/Kernel/IOUserClient.cpp" ||
+   ! grep -q 'fairlady_v65_trace_from_path' "$SRC/iokit/Kernel/IOUserClient.cpp" ||
+   ! grep -q 'fairlady_v65_format_extra' "$SRC/iokit/Kernel/IOUserClient.cpp" ||
+   ! grep -q 'V65 yT=%u yS=%u' "$SRC/iokit/Kernel/IOUserClient.cpp" ||
+   ! grep -q 'fairlady_v65_format_extra(fairlady_v65_extra' "$SRC/bsd/kern/kern_exec.c" ||
+   ! grep -q 'fairlady_v65_extra[512]' "$SRC/bsd/kern/kern_exec.c" ||
+   ! grep -q 'fairlady_early_log_event' "$SRC/osfmk/console/fairlady_early_screen.c"; then
+  echo "BLOCKED: v65 MIG getter key telemetry missing" >&2
+  exit 1
+fi
 if ! grep -q 'FAIRLADY XNU V43 LIVE_OBSERVER MAILBOX' "$SRC/osfmk/console/fairlady_early_screen.c" ||
    ! grep -q 'fairlady_live_write_panic' "$SRC/osfmk/console/fairlady_early_screen.c" ||
    ! grep -q 'FAIRLADY_LIVE_MAGIC' "$SRC/osfmk/console/fairlady_live.h"; then

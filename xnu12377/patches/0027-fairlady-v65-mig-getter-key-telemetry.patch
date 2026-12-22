@@ -1,0 +1,344 @@
+diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -17,5 +17,19 @@
+ 			    "%s", fairlady_v64_extra);
+ 		}
+ 	}
++	{
++		char fairlady_v65_extra[512];
++		size_t fairlady_v65_len;
++		extern void fairlady_v65_format_extra(char *, unsigned long);
++
++		fairlady_v65_extra[0] = '\0';
++		fairlady_v65_format_extra(fairlady_v65_extra, sizeof(fairlady_v65_extra));
++		fairlady_v65_len = strlen(fairlady_v61_note);
++		if (fairlady_v65_len < sizeof(fairlady_v61_note)) {
++			snprintf(fairlady_v61_note + fairlady_v65_len,
++			    sizeof(fairlady_v61_note) - fairlady_v65_len,
++			    "%s", fairlady_v65_extra);
++		}
++	}
+ 	fairlady_live_set_diag_note(fairlady_v61_note);
+ 	snprintf(fairlady_label, sizeof(fairlady_label), "V61 %x %x %llx d%d",
+diff --git a/iokit/Kernel/IOUserClient.cpp b/iokit/Kernel/IOUserClient.cpp
+--- a/iokit/Kernel/IOUserClient.cpp
++++ b/iokit/Kernel/IOUserClient.cpp
+@@ -532,6 +532,261 @@
+ 	    s->kprobe_len, s->kprobe_val);
+ }
+ 
++/*
++ * v65: instrument every IOKit MIG property getter (bytes / plain / recursively /
++ * bin_buf), the /chosen from_path lookups and the IORegistryEntryPropertyKeys
++ * array, so the exact key names userland (MobileGestalt) asks for, the calling
++ * process and the keys array contents become observable.  v63/v64 only covered
++ * bin_buf + plain and could not explain why display-scale never reached any
++ * handler entry.  Telemetry only: no IOKit / MACF / LAUNCHD return semantics are
++ * changed and no gate is weakened.
++ */
++struct FairladyV65State {
++	unsigned int rt_total[4];      /* 0=bytes 1=plain 2=recursive 3=bin_buf */
++	unsigned int rt_scale[4];
++	unsigned int rt_rot[4];
++	unsigned int chosen_total;
++	unsigned int chosen_scale;
++	unsigned int chosen_rot;
++	unsigned int path_chosen;
++	unsigned int path_chosen_null;
++	unsigned int keys_total;
++	unsigned int keys_chosen;
++	unsigned int keys_count;
++	unsigned int keys_has_scale;
++	unsigned int keys_has_rot;
++	int          keys_scale_idx;
++	int          keys_rot_idx;
++	unsigned int log_events;
++	unsigned int log_skipped;
++	unsigned int last_pid;
++	char         keys_entry[12];
++	char         keys_first_d[20];
++	char         last_key[20];
++	char         last_entry[12];
++	char         last_proc[12];
++	unsigned int last_routine;
++};
++static struct FairladyV65State fairlady_v65_state;
++static volatile int fairlady_v65_log_busy;
++
++extern "C" void fairlady_early_log_event(unsigned int stage, const char *label);
++
++static int
++fairlady_v65_is_chosen(const char *name)
++{
++	return fairlady_v64_name_eq(name, "chosen");
++}
++
++static void
++fairlady_v65_proc_name(char *dst, unsigned long dst_size)
++{
++	char procname[32];
++
++	procname[0] = '\0';
++	proc_selfname(procname, (int)sizeof(procname));
++	fairlady_v64_copy_name(dst, dst_size,
++	    (procname[0] != '\0') ? procname : "-");
++	fairlady_v65_state.last_pid = (unsigned int)proc_selfpid();
++}
++
++static void
++fairlady_v65_log(unsigned int stage, char kind, char flag,
++	const char *key, const char *proc)
++{
++	char label[32];
++	unsigned int i = 0;
++	unsigned int j;
++
++	if (__atomic_exchange_n(&fairlady_v65_log_busy, 1, __ATOMIC_ACQUIRE) != 0) {
++	    fairlady_v65_state.log_skipped++;
++	    return;
++	}
++	label[i++] = kind;
++	label[i++] = flag;
++	if (key != NULL) {
++	    for (j = 0; key[j] != '\0' && i < 20U; j++) {
++	        label[i++] = key[j];
++	    }
++	}
++	if (i < 30U) {
++	    label[i++] = ' ';
++	}
++	if (proc != NULL) {
++	    for (j = 0; proc[j] != '\0' && i < 31U; j++) {
++	        label[i++] = proc[j];
++	    }
++	}
++	label[i] = '\0';
++	fairlady_early_log_event(stage, label);
++	__atomic_store_n(&fairlady_v65_log_busy, 0, __ATOMIC_RELEASE);
++	fairlady_v65_state.log_events++;
++}
++
++static void
++fairlady_v65_trace_entry(unsigned int routine, const char *property_name,
++	io_object_t registry_entry)
++{
++	struct FairladyV65State *s = &fairlady_v65_state;
++	IORegistryEntry *entry = OSDynamicCast(IORegistryEntry, registry_entry);
++	const char *entry_name = (entry != NULL) ? entry->getName() : NULL;
++	int is_scale = fairlady_v64_name_eq(property_name, "display-scale");
++	int is_rot = fairlady_v64_name_eq(property_name, "display-rotation");
++	int is_keys = fairlady_v64_name_eq(property_name,
++	    "IORegistryEntryPropertyKeys");
++	int is_chosen = fairlady_v65_is_chosen(entry_name);
++	char proc[12];
++
++	if (routine > 3U) {
++	    routine = 3U;
++	}
++	s->rt_total[routine]++;
++	if (is_scale) {
++	    s->rt_scale[routine]++;
++	}
++	if (is_rot) {
++	    s->rt_rot[routine]++;
++	}
++	if (is_chosen) {
++	    s->chosen_total++;
++	    if (is_scale) {
++	        s->chosen_scale++;
++	    }
++	    if (is_rot) {
++	        s->chosen_rot++;
++	    }
++	}
++	if (!(is_chosen || is_scale || is_rot || is_keys ||
++	    fairlady_v63_contains(property_name, "scale") ||
++	    fairlady_v63_contains(property_name, "display"))) {
++	    return;
++	}
++	fairlady_v65_proc_name(proc, sizeof(proc));
++	fairlady_v64_copy_name(s->last_key, sizeof(s->last_key), property_name);
++	fairlady_v64_copy_name(s->last_entry, sizeof(s->last_entry), entry_name);
++	fairlady_v64_copy_name(s->last_proc, sizeof(s->last_proc), proc);
++	s->last_routine = routine;
++	fairlady_v65_log(6500U + routine, "YPRB"[routine],
++	    is_chosen ? 'c' : '.', property_name, proc);
++}
++
++static void
++fairlady_v65_trace_keys(IORegistryEntry *entry, OSObject *obj)
++{
++	struct FairladyV65State *s = &fairlady_v65_state;
++	OSArray *array = OSDynamicCast(OSArray, obj);
++	const char *entry_name = (entry != NULL) ? entry->getName() : NULL;
++	unsigned int count = 0;
++	unsigned int i;
++	int has_scale = 0;
++	int has_rot = 0;
++	int scale_idx = -1;
++	int rot_idx = -1;
++	char proc[12];
++	char detail[20];
++
++	s->keys_total++;
++	if (fairlady_v65_is_chosen(entry_name)) {
++	    s->keys_chosen++;
++	}
++	fairlady_v64_copy_name(s->keys_entry, sizeof(s->keys_entry), entry_name);
++	s->keys_first_d[0] = '\0';
++	if (array != NULL) {
++	    count = array->getCount();
++	    for (i = 0; i < count; i++) {
++	        OSString *item = OSDynamicCast(OSString, array->getObject(i));
++	        const char *cstr = (item != NULL) ? item->getCStringNoCopy() : NULL;
++
++	        if (cstr == NULL) {
++	            continue;
++	        }
++	        if (fairlady_v64_name_eq(cstr, "display-scale")) {
++	            has_scale = 1;
++	            scale_idx = (int)i;
++	        }
++	        if (fairlady_v64_name_eq(cstr, "display-rotation")) {
++	            has_rot = 1;
++	            rot_idx = (int)i;
++	        }
++	        if (s->keys_first_d[0] == '\0' && cstr[0] == 'd') {
++	            fairlady_v64_copy_name(s->keys_first_d,
++	                sizeof(s->keys_first_d), cstr);
++	        }
++	    }
++	}
++	s->keys_count = count;
++	s->keys_has_scale = (unsigned int)has_scale;
++	s->keys_has_rot = (unsigned int)has_rot;
++	s->keys_scale_idx = scale_idx;
++	s->keys_rot_idx = rot_idx;
++	fairlady_v65_proc_name(proc, sizeof(proc));
++	snprintf(detail, sizeof(detail), "n%u s%d r%d", count, has_scale, has_rot);
++	fairlady_v65_log(6520U, 'K', fairlady_v65_is_chosen(entry_name) ? 'c' : '.',
++	    detail, proc);
++}
++
++static void
++fairlady_v65_trace_from_path(const char *path, int is_ool, int was_null,
++	IORegistryEntry *entry)
++{
++	struct FairladyV65State *s = &fairlady_v65_state;
++	char proc[12];
++	char tail[20];
++	unsigned int len = 0;
++	unsigned int start;
++	unsigned int i;
++
++	(void)is_ool;
++	if (path == NULL) {
++	    return;
++	}
++	while (path[len] != '\0') {
++	    len++;
++	}
++	/* only /chosen lookups matter for the display-scale investigation */
++	if (!(len >= 6U && path[len - 6U] == 'c' && path[len - 5U] == 'h' &&
++	    path[len - 4U] == 'o' && path[len - 3U] == 's' &&
++	    path[len - 2U] == 'e' && path[len - 1U] == 'n')) {
++	    return;
++	}
++	s->path_chosen++;
++	if (was_null || entry == NULL) {
++	    s->path_chosen_null++;
++	}
++	fairlady_v65_proc_name(proc, sizeof(proc));
++	start = (len > 18U) ? (len - 18U) : 0U;
++	for (i = 0; i < 18U && (start + i) < len; i++) {
++	    tail[i] = path[start + i];
++	}
++	tail[i] = '\0';
++	fairlady_v65_log(6510U, 'F', (entry != NULL) ? 'e' : 'n', tail, proc);
++}
++
++extern "C" void
++fairlady_v65_format_extra(char *out, unsigned long out_size)
++{
++	struct FairladyV65State *s = &fairlady_v65_state;
++
++	if (out == NULL || out_size == 0) {
++	    return;
++	}
++	snprintf(out, (size_t)out_size,
++	    " V65 yT=%u yS=%u rT=%u rS=%u cT=%u cS=%u cR=%u pC=%u pN=%u nL=%u "
++	    "kT=%u kE=%s kC=%u kS=%u kR=%u kI=%d kJ=%d kD=%s lK=%s lP=%s lD=%u",
++	    s->rt_total[0], s->rt_scale[0],
++	    s->rt_total[2], s->rt_scale[2],
++	    s->chosen_total, s->chosen_scale, s->chosen_rot,
++	    s->path_chosen, s->path_chosen_null,
++	    s->log_events, s->keys_total,
++	    s->keys_entry[0] != '\0' ? s->keys_entry : "-",
++	    s->keys_count, s->keys_has_scale, s->keys_has_rot,
++	    s->keys_scale_idx, s->keys_rot_idx,
++	    s->keys_first_d[0] != '\0' ? s->keys_first_d : "-",
++	    s->last_key[0] != '\0' ? s->last_key : "-",
++	    s->last_proc[0] != '\0' ? s->last_proc : "-",
++	    s->last_pid);
++}
++
+ #define SCALAR64(x) ((io_user_scalar_t)((unsigned int)x))
+ #define SCALAR32(x) ((uint32_t )x)
+ #define ARG32(x)    ((void *)(uintptr_t)SCALAR32(x))
+@@ -3901,6 +4156,7 @@
+ 
+ 	fairlady_v63_trace_from_path(main_port, path, entry, 0, 0,
+ 	    fairlady_was_null, fairlady_fallback);
++	fairlady_v65_trace_from_path(path, 0, fairlady_was_null, entry);
+ 	*registry_entry = entry;
+ 
+ 	return kIOReturnSuccess;
+@@ -3968,6 +4224,7 @@
+ 	if (KERN_SUCCESS != err) {
+ 		res = err;
+ 	}
++	fairlady_v65_trace_from_path(cpath, 1, (entry == NULL), entry);
+ 	*registry_entry = entry;
+ 	*result = res;
+ 
+@@ -4191,6 +4448,7 @@
+ 	const void *        bytes = NULL;
+ 	IOReturn            ret = kIOReturnSuccess;
+ 
++	fairlady_v65_trace_entry(0U, property_name, registry_entry);
+ 	CHECK( IORegistryEntry, registry_entry, entry );
+ 
+ #if CONFIG_MACF
+@@ -4266,6 +4524,7 @@
+ 	int                 fairlady_ser_ok = 0;
+ 
+ 	fairlady_v64_trace_entry("", property_name, registry_entry, 1);
++	fairlady_v65_trace_entry(1U, property_name, registry_entry);
+ 	CHECK( IORegistryEntry, registry_entry, entry );
+ 
+ #if CONFIG_MACF
+@@ -4337,6 +4596,7 @@
+ 	unsigned int        len;
+ 	OSObject *          obj;
+ 
++	fairlady_v65_trace_entry(2U, property_name, registry_entry);
+ 	CHECK( IORegistryEntry, registry_entry, entry );
+ 
+ #if CONFIG_MACF
+@@ -4534,6 +4794,7 @@
+ 	int                 fairlady_ser_ok = 0;
+ 
+ 	fairlady_v64_trace_entry(plane, property_name, registry_entry, 0);
++	fairlady_v65_trace_entry(3U, property_name, registry_entry);
+ 	CHECK( IORegistryEntry, registry_entry, entry );
+ 
+ #if CONFIG_MACF
+@@ -4556,6 +4817,7 @@
+ 	IORegistryEntry * asked = entry;
+ 	if (gIORegistryEntryPropertyKeysKey == sym) {
+ 		obj = entry->copyPropertyKeys();
++		fairlady_v65_trace_keys(entry, obj);
+ 	} else {
+ 		if ((kIORegistryIterateRecursively & options) && plane[0]) {
+ 			obj = IOCopyPropertyCompatible(entry, property_name);

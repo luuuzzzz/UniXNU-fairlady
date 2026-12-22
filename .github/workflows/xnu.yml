@@ -647,6 +647,29 @@ jobs:
                          'bin_entry_scale_cast_fail'):
               if marker not in build_script:
                   raise SystemExit(f'BLOCKED: build script must apply/check v64 IOKit entry telemetry artifacts: {marker}')
+          patch27 = repo / 'xnu12377/patches/0027-fairlady-v65-mig-getter-key-telemetry.patch'
+          if not patch27.is_file():
+              raise SystemExit('BLOCKED: v65 MIG getter key telemetry patch 0027 missing')
+          p27 = patch27.read_text(encoding='utf-8')
+          for marker in ('fairlady_v65_trace_entry', 'fairlady_v65_trace_keys',
+                         'fairlady_v65_trace_from_path', 'fairlady_v65_format_extra',
+                         'V65 yT=%u yS=%u', 'IORegistryEntryPropertyKeys',
+                         'fairlady_v65_extra[512]', 'display-scale',
+                         'display-rotation'):
+              if marker not in p27:
+                  raise SystemExit(f'BLOCKED: v65 patch 0027 missing {marker}')
+          for marker in ('0027-fairlady-v65-mig-getter-key-telemetry.patch',
+                         'fairlady_v65_trace_entry', 'fairlady_v65_trace_keys',
+                         'fairlady_v65_trace_from_path', 'fairlady_v65_format_extra',
+                         'V65 yT=%u yS=%u', 'fairlady_v65_extra[512]',
+                         'fairlady_early_log_event'):
+              if marker not in build_script:
+                  raise SystemExit(f'BLOCKED: build script must apply/check v65 MIG getter telemetry artifacts: {marker}')
+          early_screen_overlay = (repo / 'xnu12377/files/osfmk/console/fairlady_early_screen.c').read_text(encoding='utf-8')
+          for marker in ('fairlady_early_log_event', 'fairlady_live_add_log',
+                         'fairlady_live_commit'):
+              if marker not in early_screen_overlay:
+                  raise SystemExit(f'BLOCKED: v65 early-screen log-only event writer missing: {marker}')
           native_ram_block_src = (repo / 'xnu12377/files/bsd/dev/fairlady/NativeRamBlock.cpp').read_text(encoding='utf-8')
           for marker in ('FAIRLADY XNU V54 NATIVERAMBLOCK_READY', 'FAIRLADY XNU V54 NATIVERAMBLOCK_MEDIA',
                          'publishBlockDevice', 'readWriteRaw', 'fairlady_media_publish',
@@ -1147,6 +1170,14 @@ jobs:
           for marker in ('fairlady_v64_format_extra(fairlady_v64_extra',
                          'fairlady_v64_extra[448]', 'fairlady_v64_len'):
               assert marker in built_exec, f'v64 IOKit entry telemetry did not land in built kern_exec: {marker}'
+          for marker in ('FairladyV65State', 'fairlady_v65_trace_entry',
+                         'fairlady_v65_trace_keys', 'fairlady_v65_trace_from_path',
+                         'fairlady_v65_format_extra', 'V65 yT=%u yS=%u',
+                         'IORegistryEntryPropertyKeys'):
+              assert marker in built_iouser, f'v65 MIG getter key telemetry did not land in built IOUserClient: {marker}'
+          for marker in ('fairlady_v65_format_extra(fairlady_v65_extra',
+                         'fairlady_v65_extra[512]', 'fairlady_v65_len'):
+              assert marker in built_exec, f'v65 MIG getter key telemetry did not land in built kern_exec: {marker}'
           built_exit = Path('out/fairlady/xnu12377/src/bsd/kern/kern_exit.c').read_text(encoding='utf-8')
           for marker in ('fairlady_live_trace_stage', 'S6.30 EX %d %x', 'S6.30 XR %d %d'):
               assert marker in built_exit, f'v58 exit trace did not land in built kern_exit: {marker}'
@@ -1156,6 +1187,8 @@ jobs:
           for marker in ('fairlady_live_set_diag_note',
                          'fairlady_live_copy_reason(m->panic_reason'):
               assert marker in built_early_screen, f'v61 diag note helper did not land in built early_screen: {marker}'
+          for marker in ('fairlady_early_log_event', 'fairlady_live_add_log'):
+              assert marker in built_early_screen, f'v65 log-only mailbox event writer did not land in built early_screen: {marker}'
           built_vfs = Path('out/fairlady/xnu12377/src/bsd/vfs/vfs_syscalls.c').read_text(encoding='utf-8')
           for marker in ('fairlady_v52_open_tag', 'fairlady_v52_log_open',
                          'S6.27 ODIR_ERR_%d', 'S6.27 OCACHE_ERR_%d',
