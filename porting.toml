@@ -9,7 +9,7 @@ schema_version = 1
 name = "fairlady"
 soc = "SM8850"
 os_profile = "ios-26.6.2-23G90-iphone18,3"
-summary = "LATEST 2026-12-22 v61 runtime + v62 ADT display metadata plan: v61 CI run 50966134811 success (head df7e8eb, artifact fairlady-xnu-87, kernel 5def4b2c...7ed6, payload 4ce262a1...a3d2), one RAM-only real-device run 12:08:36-12:11:36 Asia/Shanghai with 92 live-logs/8 BMP+JPG, panic=0, substage=1, 120s observed, 19 unique V61BRK notes (14 SpringBoard, 5 contextstored) all ESR f2000000 PC=LR=1c431ad60 static VA 0x1a473ed60, full FBSDisplayMode assertion msg len=120: FBSDisplayMode cannot be configured as requested : <FBSDisplayMode: 0x...; infxinf@0x (1125x2436/0) 60Hz sRGB SDR>; static disassembly proves preferredScale=0 and MobileGestalt reads /chosen display-scale/display-rotation; current fairlady ADT lacks display-scale/display-rotation and /product artwork-scale-factor -> v62 will add display-scale=3/display-rotation=0/artwork-scale-factor=3, rebuild payload with v61 kernel and do one RAM-only run. Display remains V31 LOGO MODE, not lock screen/desktop, touch unverified; no GPT/UFS rewrite, no flash/erase, no vendor PE32 change, no gate bypass."
+summary = "LATEST 2026-12-22 v63 runtime: CI run 51000779869 success (artifact fairlady-xnu-90, kernel 5cb6c975...7193, payload 4e2b0f3e...3dd, verify PASS), one RAM-only real-device run with 94 live-logs/8 BMP+JPG, panic=0, substage=1, 120s observed; all SpringBoard/contextstored crashes still FBSDisplayMode cannot be configured as requested (1125x2436/0) 60Hz sRGB SDR. v63 telemetry proves /chosen/display-scale exists and is readable in-kernel (kO=1 kP=1 kD=1 kL=4 kV=3), every from_path succeeds (pE grows), display-rotation bin_buf lookup matched once (qM=1 qP=display-rotation), but display-scale never reached trace_prop and plain path never ran (uT=0) across 18+ crashing processes while qT/pT/pM kept growing; only uncovered kernel exit is pre-trace CHECK in bin_buf/plain handler. Display remains V31 LOGO MODE, not lock screen/desktop, touch unverified; no GPT/UFS rewrite, no flash/erase, no vendor PE32 change, no gate bypass."
 
 [[area]]
 id = "configuration"
@@ -318,6 +318,7 @@ findings = [
   "v60 BRK 现场抓取构建与实机（2026-12-22）：commit bcdcd1c，CI run 50958736635 success，artifact fairlady-xnu-85；patch 0023 增加 SpringBoard/contextstore 一次性 BRK 寄存器与 x0 字符串 ring dump（stage 667/668）。RAM-only 实机 11:20:52–11:23:53 共 94 live-log/8 BMP，首跑因 run 脚本沿用 v59 payload pin 立即 ABORT（未重启设备，abort 日志另存）；实跑 panic=0，22 对唯一 B1/B2 全为 ESR f2000000 PC=LR=1b12a6d60（13 SpringBoard、9 contextstore，首次 8.615s pid 75），但全部日志 stage 667/668 0 命中，helper 未写任何 ring 条目；静态反汇编确认 binary 内 helper 调用链与字符串齐全、payload kernel SHA 一致，BSS 清零覆盖该标志；截屏仍 V31 LOGO MODE。",
   "v61 持久 V61BRK note 构建与实机（2026-12-22）：commit 27b90ff 实现，首次 CI run 50964647690 因 0024 kern_exec.c hunk 上下文错位 git apply 失败并归档 v61/ci-run-50964647690-failed.log；85b89cc 修 copyinstr 长度类型，df7e8eb 修正 EOF 4 行上下文后 CI run 50966134811 success（artifact fairlady-xnu-87，kernel SHA 5def4b2c...7ed6，payload SHA 4ce262a1...a3d2，verify PASS）。一次 RAM-only 实机 12:08:36-12:11:36 共 92 live-log/8 BMP，panic=0、substage=1、120s 存活；88 份日志含 V61BRK，19 个唯一现场（14 SpringBoard、5 contextstored），全部 ESR f2000000 PC=LR=1c431ad60（静态 VA 0x1a473ed60），完整断言文本 len=120：FBSDisplayMode cannot be configured as requested : <FBSDisplayMode: 0x...; infxinf@0x (1125x2436/0) 60Hz sRGB SDR>；首个 5.465s pid 1c SpringBoard，stage667 H0/X0..X7/S0、stage668 M0..M2 与 V61 marker 均在位，随后 exit status 5；ring 观测 23 对 B1/B2（18 f2000000 1c431ad60 + 5 f2000001 19ffc0878 MessagesBlast）。截屏转 JPG 目视确认仍为 V31 LOGO MODE 苹果标+进度条，非锁屏/桌面，触控未验证。",
   "v62 ADT display metadata 构建与实机（2026-12-22）：commit 73e52ef 复用 v61 kernel 重建 payload，ADT 11,724 B SHA bf95749c...8255 实证 /chosen/display-scale=03000000、display-rotation=00000000、/product/artwork-scale-factor=03000000；payload SHA 6a4174fc...3605、verify PASS。一次 RAM-only 实机 12:46:23-12:49:24 共 93 live-log/8 BMP/JPG，panic=0、substage=1、120s 存活；SpringBoard 仍在 FBSDisplayMode 断言退出，V61BRK note 仍为 (1125x2436/0) 60Hz sRGB SDR，证明仅添加 ADT 属性未使 preferredScale 从 0 变 3；截屏目视仍 V31 LOGO MODE，非锁屏/桌面、触控未验证。证据 v62/evidence-v62/runtime_result.json SHA cd9ddb7f...2c05、manifest 2197c81c...50a7、runtime zip 1a302db7...1856。",
+  "v63 IOKit /chosen display-scale 遥测构建与实机（2026-12-22）：CI 首次 run 50996906045 因 0025 与 annibale regtrace_report 上下文不匹配失败归档，50999707071 主动取消，最终 run 51000779869 success，artifact fairlady-xnu-90（235,913,773 B），kernel SHA 5cb6c975...7193，payload 167,772,160 B SHA 4e2b0f3e...3dd，verify PASS。实机（run-v63.ps1 一轮 RAM-only）94 live-log + 8 BMP/JPG，panic=0、substage=1、stage_count=1598、elapsed=117.726s；SpringBoard 多轮重启及 contextstored 等 18+ 进程均在同一 PC 0x1bcdd2d60 以 FBSDisplayMode (1125x2436/0) 断言崩溃；跨全部进程 qM=1、qP=display-rotation，qT/pT/pM 增长，uT=0，kO=1 kP=1 kD=1 kL=4 kV=3。静态确认 fairlady_v63_is_display_prop 同时精确匹配 display-scale/display-rotation（display-rotation 字面量被优化为立即数比较），screen-parameters getter 顺序先 scale 后 rotation；唯一未埋点返回路径为 bin_buf/plain handler 开头 CHECK 直接返回 kIOReturnBadArgument。结论：属性值本身正确，display-scale 请求从未到达 trace_prop，需 v64 在 CHECK 前埋点并核对 MobileGestalt 缓存固化；仍为 V31 LOGO MODE，未进入锁屏/桌面，触控未验证。",
 ]
 completion = [
   "Mu-Silicium checkout contains Resources/Configs/fairlady.toml and both build_uefi.py -d fairlady and UniXNU firmware.uefi_config load it without a missing-file error.",
@@ -380,6 +381,7 @@ completion = [
   "v59 完成 CI 构建（run 50948747155）、payload 组装与一次 RAM-only 实机：panic=0、Data 保持挂载，B1/B2 将 SpringBoard/contextstore SIGTRAP 定位到 FBSDisplayMode brk#0 静态 VA 0x1a473ed60；stage 664 W 捕获 0 条，断言正文尚未读出；证据与文档已归档。",
   "v60 完成 CI 构建（run 50958736635）、payload 组装与一次 RAM-only 实机：panic=0、同一 FBSDisplayMode BRK 点重试，但 stage 667/668 全日志 0 命中，一次性 helper 未输出；证据与文档已归档；仍未读出断言参数/正文，未进入正式显示/锁屏/桌面。",
   "v61 完成 CI 构建（run 50966134811，含首次 50964647690 失败修复）、payload 组装/verify 与一次 RAM-only 实机：panic=0、substage=1，19 个唯一 V61BRK note 全部给出完整 FBSDisplayMode 断言文本 (1125x2436/0) 60Hz sRGB SDR；证据（8 JPG/runtime_result/manifest/zip）与文档 docs/2026-12-22-v61-persistent-v61brk-note.zh.md 已归档；静态定位 preferredScale=0 与 ADT 缺 display-scale/display-rotation/artwork-scale-factor，进入 v62 最小 ADT 修复。",
+  "v63 完成 CI 构建（run 51000779869）、payload 组装/verify 与一次 RAM-only 实机：panic=0、substage=1、120s 存活；遥测证明 /chosen/display-scale 可读、from_path 成功，但 display-scale 请求从未进入 bin_buf/plain handler 已知 trace（qM=1 仅 display-rotation、uT=0），仅剩 CHECK 前出口与 MG 缓存固化待验证；证据与文档 docs/2026-12-22-v63-iokit-chosen-display-telemetry.zh.md 已归档，进入 v64 入口埋点。",
 ]
 limits = [
   "This record was derived from UniXNU-sheng/AGENTS.md and UniXNU-sheng/porting.toml; the fairlady repository had neither file before this task.",
@@ -537,6 +539,7 @@ limits = [
   "v59 实机边界：已确认 SpringBoard/contextstore 死在 FBSDisplayMode brk#0 断言点（静态 VA 0x1a473ed60），但 stderr hook 0 输出，断言参数/正文仍未读出；未修复 SpringBoard、未完成正式显示交接、未进入锁屏/桌面、触控未验证。",
   "v60 实机边界：确认 BRK 点与 v59 相同、120s 无 panic，但 v60 一次性 helper 未写入任何 stage 667/668 ring 条目，v60done/name/断言正文仍未知；helper 零输出原因未确认；显示仍 V31 LOGO MODE 占位，未进入锁屏/桌面，触控未验证。",
   "v61 实机边界：已拿到完整 FBSDisplayMode 断言文本 (1125x2436/0) 60Hz sRGB SDR 并证明 preferredScale=0，但只做持久 V61BRK 取证、未修复 SpringBoard，未完成正式显示交接、未进入锁屏/桌面、触控未验证；ADT 显示元数据缺失为静态根因假设，待 v62 实机确认。",
+  "v63 实机边界：已证明 /chosen/display-scale 内核属性存在且可读、from_path 成功，但 display-scale 的 bin_buf/plain trace 仍未命中（qM=1 仅 display-rotation、uT=0）；仅把范围收窄到 bin_buf/plain handler 开头 CHECK 失败或用户态/MG 缓存，未证明修复、未改变 SpringBoard 崩溃文本，仍 V31 LOGO MODE，未进入锁屏/桌面、触控未验证。",
 ]
 next_action = [
   "首次 fastboot boot 已执行且主机返回 OKAY，但设备随后从 USB 消失、fastboot/adb 均无设备，屏幕/串口不可自动观测；请目视确认屏幕最后一行及是否到达 UEFI 菜单，并按预写分流表处理：BDS→查 BootShim 加载地址与 FD_BASE；白屏→查 Display 初始化与 framebuffer 几何（1216×2640，pitch 4864）；MMU: enabled 后 panic→查 MemoryMapLib 与 XBL 内存图；直接重启→查 XBL 是否拒绝镜像；Load Error→退出 fastboot 再进重试一次。拿到实际观察前继续不做推断。",
@@ -657,7 +660,8 @@ next_action = [
   "v56：新增最小只读 IOKit AppleMobileFileIntegrity 服务 + AppleMobileFileIntegrityUserClient selector 6（复用现有 v33 trustcache bundle，不弱化/跳过信任门禁）；为 NativeRamBlock readWriteRaw BadArgument 补 raw/capacity/online/count telemetry 并保留 STF 优先；静态核对后只做一轮 RAM-only 实机，观察 launchd_cache_loader 是否越过 AMFI 与下一阻塞。",
   "v62：board.toml [payload.adt.chosen.u32] 增加 display-scale=3、display-rotation=0；make-fairlady-adt.py /product 增加 artwork-scale-factor=3；test-adt.py 增加断言；复用 v61 kernel 重建 payload，跑 TOML/YAML、validate、test-adt、test-upstream、verify 后做唯一一轮 RAM-only 实机，重点观察 SpringBoard/contextstored 是否越过 FBSDisplayMode brk#0 断言及下一阻塞。",
   "v62 之后：若 preferredScale 修复后仍有 FBSDisplayMode/显示模式断言，继续核对 MobileGestalt 读取值、IOMobileFramebuffer/TimingElements 与 BackBoard 模式选择；越过断言后推进 IOMobileFramebuffer/BackBoard/GPU 正式显示交接、触控与 PMIC/电池；不重复改 GPT/写 UFS、不绕过门禁、不改厂商 PE32。",
-  "v63：patch 0025 在 IOUserClient 的 from_path/get_property_bin_buf 增加 FairladyV63State 计数与最后现场，并在 V61BRK note 追加 V63 pT/pB/p0/pE/qT/qM/qX/qD/qN/qS/qL/qV/qE/kO/kP/kD 字段；首次 CI run 50996906045 因 annibale regtrace_report 上下文 patch 失败归档，ab0b937 修正后重跑 run 50999707071；单轮 RAM-only 实机区分 MG cache、IOKit port/path、MACF/property/serialize、getter 路径问题。",
+  "v63 已完成：patch 0025 在 IOUserClient 的 from_path/get_property_bin_buf/plain handler 增加 FairladyV63State 计数与最后现场，V61BRK note 追加 V63 字段；CI run 51000779869 success（artifact fairlady-xnu-90），payload SHA 4e2b0f3e...3dd，verify PASS；一次 RAM-only 实机 panic=0、substage=1，从全部崩溃进程取得 pT/pM/pE、qT/qM/qP、uT、kO/kP/kD/kL/kV 遥测，证明 display-scale 内核属性正确但请求未到达已知 trace。",
+  "v64：在 bin_buf/plain MIG handler 的 CHECK(IORegistryEntry, registry_entry, entry) 之前增加无侵入入口计数与最后 property_name/registry_entry/io_object 原始值记录（以及 MIG 调用计数），并用不改变语义的方式区分「display-scale 请求未到达内核」「到达但 CHECK 失败」「到达成功但名不匹配」；同时核对 RAM Data 下 MobileGestalt 缓存 plist 是否首轮固化 scale=0（不预置/伪造缓存）。静态核对与门禁后单轮 RAM-only 实机。不重复改 GPT/UFS、不绕过门禁、不改厂商 PE32。",
 
 ]
 
@@ -2465,6 +2469,18 @@ kind = "host"
 reference = "v61 CI 构建与 RAM-only 实机证据归档 + FBSDisplayMode/ADT 静态根因分析（2026-12-22，VM）。"
 command = "gh run 50966134811 下载 fairlady-xnu-87；组装 v61 payload；Windows 实机采集 92 live-log/8 BMP 后回传 VM；BMP 转 JPG 并目视；解析 V61BRK/stage667/668/ring；反汇编 FBSDisplayMode init/description 与 MiniIOMobileFramebuffer/MobileGestalt/HackiOS-Ace5-lab loader 对照；生成 runtime_result.json、manifest、evidence zip"
 result = "CI success；kernel SHA 5def4b2c0f2ac5ede2987236334de32bcb6775ef86e112c708822385a2dc7ed6，payload SHA 4ce262a17adf3070592260e946b72e184d934394d6634cc295563d4395f9a3d2，verify PASS；实机 12:08:36-12:11:36 panic=0、stage_count=1554、substage=1，19 唯一 V61BRK note（14 SpringBoard/5 contextstored）全为 ESR f2000000 PC=LR=1c431ad60，msg len=120 FBSDisplayMode cannot be configured as requested : <FBSDisplayMode: 0x...; infxinf@0x (1125x2436/0) 60Hz sRGB SDR>；ring 23 对 B1/B2（18 f2000000 + 5 MessagesBlast f2000001）；截屏转 JPG 目视仍 V31 LOGO MODE；证据 runtime_result SHA ff7408cb...2ca7、manifest 28bfd559...5a79、zip 1de79eff...9e1；静态定位 preferredScale=0，ADT 缺 display-scale/display-rotation/artwork-scale-factor，v62 待实施。"
+
+[[area.evidence]]
+kind = "source"
+reference = "v63 IOKit /chosen display-scale 遥测补丁 0025（2026-12-22，VM）。"
+command = "xnu12377/patches/0025-fairlady-v63-display-scale-telemetry.patch；commit ab0b937/750e416/750e416 扩展 plain trace；触发 xnu.yml"
+result = "FairladyV63State 含 path_*/prop_*/plain_*/kprobe_*；IOUserClient from_path/get_property_bin_buf/plain 全 return 路径埋点（除 handler 开头 CHECK）；kern_exec.c fairlady_v63_extra[640] 与 kernel_probe /chosen/display-scale；第一次 run 50996906045 patch 上下文失败归档，final run 51000779869 success，artifact fairlady-xnu-90，kernel SHA 5cb6c975...7193，静态反汇编确认 is_display_prop 精确匹配 display-scale/display-rotation。"
+
+[[area.evidence]]
+kind = "host"
+reference = "v63 CI 构建与 RAM-only 实机证据归档（2026-12-22，VM）。"
+command = "gh run 51000779869 下载 fairlady-xnu-90；组装 v63 payload 160 MiB；Windows run-v63.ps1 单轮 RAM-only 采集 94 live-log/8 BMP 后回传 VM；BMP 转 JPG 目视；解析 V61BRK/V63 遥测；生成 runtime_result.json、manifest、evidence zip"
+result = "CI success；kernel SHA 5cb6c975692561f7aa6684774bd89cfba0c3eb4523b26733cc8c55f933397193，payload SHA 4e2b0f3e2b419827aaa97b04520c4e331bca3d48b123c4e3a6d666a8c17b13dd，verify PASS；实机 elapsed=117.726s、panic=0、stage_count=1598、substage=1，SpringBoard/contextstored 18+ 进程同 PC 0x1bcdd2d60 FBSDisplayMode (1125x2436/0) 崩溃；遥测跨进程 qM=1 qP=display-rotation、qT/pT/pM 增长、uT=0、kO=1 kP=1 kD=1 kL=4 kV=3；截屏仍 V31 LOGO MODE；runtime_result SHA 570c7203...5062，manifest SHA f0d9eec0...73fd，runtime zip SHA 3eddba4d...afb3b4，raw zip SHA ce8cc89b...ba9d0。"
 
 [[area]]
 id = "cpu"
