@@ -353,9 +353,10 @@ diff --git a/iokit/Kernel/IOUserClient.cpp b/iokit/Kernel/IOUserClient.cpp
  		return kIOReturnNoMemory;
  	}
  
-@@ -4049,16 +4303,33 @@
+@@ -4049,17 +4303,34 @@
  
  	sym->release();
+ 	regtrace_report(asked, property_name, obj != NULL);
  	if (!obj) {
 +		fairlady_v63_trace_prop(property_name, entry, fairlady_macf,
 +		    NULL, 0, 0, 0, err, 0);
@@ -387,7 +388,7 @@ diff --git a/iokit/Kernel/IOUserClient.cpp b/iokit/Kernel/IOUserClient.cpp
  		len = s->getLength();
  		if (buf && bufsize && len <= *bufsize) {
  			*bufsize = len;
-@@ -4080,6 +4351,9 @@
+@@ -4080,6 +4352,9 @@
  		err = kIOReturnUnsupported;
  	}
  
