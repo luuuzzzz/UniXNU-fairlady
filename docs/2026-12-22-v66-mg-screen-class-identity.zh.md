@@ -19,7 +19,7 @@
 | --- | --- | --- | --- |
 | `51032211780` | `firmware.yml` / `v65` | **failure**（1h27m54s，18 条 404） | EDK2 工具链安装步骤 `sudo apt-get install` 时 runner apt 索引过期：`Err:21/22/24/25/26/28/29 … noble-updates/main … 404 Not Found`；Mu-Silicium `setup_env.sh -p apt` 仅在 `CI_BUILD=true` 时自己 `apt update`，工作流未更新索引。**修复**：`.github/workflows/firmware.yml` 在 EDK2 工具链步骤前加 `sudo apt-get update`。失败日志原始 zip 归档 `/tmp/fw51032211780.zip`、`/tmp/fw51032211780_rerun.zip` 及解压 `v66/ci-failures/fw51032211780/`（未入 git）。 |
 | `51055166810` | `firmware.yml` / `9315c4f`（v66） | **success**（3m44s） | 上述 apt 修复生效。 |
-| `51055180869` | `xnu.yml`（`workflow_dispatch`，`9315c4f`） | 运行中（触发于 20:16:45 CST，预计 ~21 min） | `xnu.yml` 仅 `workflow_dispatch`，`b576294`（board.toml kernel_args）不触发新 run；内核源码/二进制未改，v66 内核直接复用 v65 `kernel-v66.macho`（SHA 与 `51032240189`/artifact `fairlady-xnu-93` 相同）。 |
+| `51055180869` | `xnu.yml`（`workflow_dispatch`，`9315c4f`） | **success**（20:16:45 → 20:36:52 CST，~20 min，artifact `fairlady-xnu-94`） | `xnu.yml` 仅 `workflow_dispatch`，`b576294`（board.toml kernel_args）不触发新 run；内核源码/二进制未改，v66 内核直接复用 v65 `kernel-v66.macho`（SHA 与 `51032240189`/artifact `fairlady-xnu-93` 相同）。 |
 | `51032240189` | `xnu.yml` / `eaf93bb`（v65） | success（21m41s） | 上一轮已通过；v65 首次 `51029082160` 门禁 BRE 字符类失败已在 v65 文档归档（`grep -qF` 修复）。 |
 
 ## 2. 构建与产物

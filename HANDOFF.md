@@ -31,7 +31,7 @@
 | run | workflow | 结果 |
 | --- | --- | --- |
 | `51055166810` | firmware.yml / push `9315c4f` | **success** 3m44s（`sudo apt-get update` 修复 51032211780 的 18 条 apt 404） |
-| `51055180869` | xnu.yml / workflow_dispatch `9315c4f` | 20:16:45 CST 触发，约 21 min；写本文时 in_progress（内核未改，复用 v65 二进制） |
+| `51055180869` | xnu.yml / workflow_dispatch `9315c4f` | **success** 20:36:52 CST（~20 min，artifact `fairlady-xnu-94`；内核未改，复用 v65 二进制） |
 | `51032211780` | firmware.yml / v65 | failure 1h27m54s（apt 404），日志归档 `v66/ci-failures/`（zip 未入 git） |
 | `51032240189` | xnu.yml / v65 | success 21m41s（artifact fairlady-xnu-93） |
 
