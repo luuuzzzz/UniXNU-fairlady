@@ -7,18 +7,18 @@
   "artifacts": [
     {
       "path": "docs/2026-12-22-v68-mg-cache-preseed.zh.md",
-      "bytes": 20565,
-      "sha256": "e12eba60b8ec4467c3b524736759f738738221db32d405fd7b291a8763d74f1e"
+      "bytes": 20834,
+      "sha256": "ba7f8fd8a727a3575637b5d475ce3fb008be7a14c3c0f71fad41972c19aa8a94"
     },
     {
       "path": "porting.toml",
-      "bytes": 1156304,
-      "sha256": "798f7e32f8f0e6c82b824377ea133d8fb1d7e3fc965a6c896c4ee38c5b111149"
+      "bytes": 1156424,
+      "sha256": "35d5e0b5c8cc6d9f6d30a7bbef478cb2695190a7d68a892698f150bfbf274aac"
     },
     {
       "path": "HANDOFF.md",
-      "bytes": 16183,
-      "sha256": "a5b515faa9c6ecfff03b6d6e25aa7e0d8699026f561899d6d566cc9c14196dd8"
+      "bytes": 16683,
+      "sha256": "f4c6c5fc38dfa131cb8f902382e4672087e9ddb68752cde1db061b8550daed05"
     },
     {
       "path": "xnu12377/patches/0029-fairlady-v68-mg-cache-preseed.patch",
@@ -179,6 +179,6 @@
   "runtime_manifest_csv": {
     "path": "v68/evidence-v68/runtime/v68-runtime-manifest.csv",
     "bytes": 3652,
-    "sha256": "73bf974ef1409317d1f20c93797beea97d008a6094eec1dbb642ed899b5a24bb"
+    "sha256": "ecb9df9b235ff520aecd5d1cc98de5af6775da342b7f853f5983802278a55250"
   }
 }

@@ -132,7 +132,7 @@ fault kind=0x00000000 result=0x0000000000000000 esr=0x0000000000000000 elr=0x000
 
 ## 7. Git / 同步状态
 
-- 代码 commit `bcc1e95c36fdf9d172d809288b995cbb5980166` 已推送 fork；此前 blocked 文档提交 `d351935`。本轮实际运行结果、runtime_result/manifest/SHA256SUMS/docs/porting/HANDOFF 更新后在 VM 提交并 push fork；大文件（macho/payload/img/zip/bmp/jpg）不入 Git，留在 VM/Windows 证据目录并用 SHA-256 清单同步。
+- 代码 commit `bcc1e95c36fdf9d172d809288b995cbb5980166` 已推送 fork；此前 blocked 文档提交 `d351935`；本轮实机归档提交 `3a0c8ea`，随后 `7ccedfc` 纠正归档清单为实机实际 payload `c454eb8a…` 与 `payload-v68.json` `5f5dd74c…`（还原原始 payload/ADT，`verify-v68.log` 再次 `verified: true`），均已 push fork。大文件（macho/payload/img/zip/bmp/jpg）不入 Git，留在 VM/Windows 证据目录并用 SHA-256 清单同步；Windows `sync\` 18 个同步文件与 VM 逐项 SHA-256 MATCH，Windows 实机根目录 payload/firmware/run/log/末帧 JPG 也与 VM/归档一致。
 - VM 证据：`v68/evidence-v68/windows/v68/` 106 个解压文件 + `v68-windows-evidence.zip`；`v68/evidence-v68/runtime/{runtime_result.json,v68-runtime-manifest.csv,v68_screens_contact.jpg,v68_screen_085_107p9s.jpg}`。
 - 双端同步文件（VM↔Windows）以最终 `v68/evidence-v68/runtime/v68-runtime-manifest.csv` 与 `SHA256SUMS-v68.txt` 逐文件 SHA-256 核对；Windows 无 git 的环境限制仍记录为已知限制，不阻塞主线。
 
