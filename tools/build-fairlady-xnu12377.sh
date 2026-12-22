@@ -392,9 +392,9 @@ if ! grep -q 'fairlady_v65_trace_entry' "$SRC/iokit/Kernel/IOUserClient.cpp" ||
    ! grep -q 'fairlady_v65_trace_keys' "$SRC/iokit/Kernel/IOUserClient.cpp" ||
    ! grep -q 'fairlady_v65_trace_from_path' "$SRC/iokit/Kernel/IOUserClient.cpp" ||
    ! grep -q 'fairlady_v65_format_extra' "$SRC/iokit/Kernel/IOUserClient.cpp" ||
-   ! grep -q 'V65 yT=%u yS=%u' "$SRC/iokit/Kernel/IOUserClient.cpp" ||
-   ! grep -q 'fairlady_v65_format_extra(fairlady_v65_extra' "$SRC/bsd/kern/kern_exec.c" ||
-   ! grep -q 'fairlady_v65_extra[512]' "$SRC/bsd/kern/kern_exec.c" ||
+   ! grep -qF 'V65 yT=%u yS=%u' "$SRC/iokit/Kernel/IOUserClient.cpp" ||
+   ! grep -qF 'fairlady_v65_format_extra(fairlady_v65_extra' "$SRC/bsd/kern/kern_exec.c" ||
+   ! grep -qF 'fairlady_v65_extra[512]' "$SRC/bsd/kern/kern_exec.c" ||
    ! grep -q 'fairlady_early_log_event' "$SRC/osfmk/console/fairlady_early_screen.c"; then
   echo "BLOCKED: v65 MIG getter key telemetry missing" >&2
   exit 1
