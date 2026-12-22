@@ -1,0 +1,119 @@
+{
+  "version": "v68",
+  "date": "2026-12-22",
+  "status": "blocked_before_kernel_build_ci_runner_unavailable",
+  "device": "OnePlus 15T fairlady (PLZ110 / SM8850, 16GB, AA616_P_7_A0020 1216x2640, synaptics-s3910, Flyme 12.7 baseline)",
+  "mode": "RAM-only planned; not executed because kernel CI artifact is absent",
+  "device_runtime_tested": false,
+  "firmware": {
+    "path": "Mu-fairlady-v68.img",
+    "bytes": 3313664,
+    "sha256": "2de26c5dc4718cd7d1984b54c5b9244dde1f989ec7a087b533b67e10f80f13d0",
+    "note": "copy of verified v66/v67 boot image; firmware source unchanged; firmware.yml run 51118044397 success produced raw FD 7c5cfbe2...9cba, wrapper reused"
+  },
+  "kernel": null,
+  "payload": null,
+  "changes": [
+    "xnu12377/patches/0029-fairlady-v68-mg-cache-preseed.patch (442 lines, 12127 B, SHA-256 1e47f21b6018a8a7f6f55068c83e59a156193b9b8ceb86d60141812bb49a316e): load_init_program calls fairlady_v68_prepare_mg_cache() after fairlady_v54_prepare_owner_data(); pre-seeds RAM-only APFS Data com.apple.MobileGestalt.plist with CacheVersion=23G90, CacheUUID=89FC2129-F3A9-4A89-A692-030004C25826, CacheExtra={} and CacheData slot 458 main-screen-scale float 3.0 valid=1; readback verification and V68 telemetry",
+    "tools/build-fairlady-xnu12377.sh: 0029 partial-state guard/apply/V68 marker gates",
+    ".github/workflows/xnu.yml: 0029 patch/marker and built-binary V68 gates"
+  ],
+  "static_checks": {
+    "log": "static-checks.log",
+    "bytes": 747,
+    "sha256": "485821a17907597e50f63247a767c7bb763ae75cee63071cdc8f4bd1d68804c4",
+    "result": "bash -n OK; PyYAML OK; 17 markers/gates OK; git diff --check OK"
+  },
+  "ci": {
+    "firmware": {
+      "run_id": 51118044397,
+      "workflow": "firmware.yml",
+      "result": "success",
+      "window": "2026-12-22T17:05:16Z-17:10:27Z",
+      "artifact": "fairlady-uefi-67",
+      "raw_fd_sha256": "7c5cfbe2106dd9f318faf17d71fa7e81c5dbf2754e2cc558707f6a48a7e49cba"
+    },
+    "xnu": {
+      "result": "blocked_runner_unavailable",
+      "root_cause": "GitHub-hosted macOS runner not acquired; all failed jobs conclusion=cancelled with steps=[] (infrastructure, not code/config/gate)",
+      "runs": [
+        {
+          "run_id": 51118088020,
+          "branch": "bringup/m0-build-chain",
+          "result": "cancelled manually after queued"
+        },
+        {
+          "run_id": 51121063703,
+          "branch": "bringup/m0-build-chain",
+          "status_as_of_2032Z": "queued",
+          "attempt": 11
+        },
+        {
+          "run_id": 51136668159,
+          "branch": "ci/v68-macos15-arm64",
+          "status_as_of_2032Z": "queued",
+          "attempt": 8
+        },
+        {
+          "run_id": 51138885676,
+          "branch": "ci/v68-intel-b",
+          "status_as_of_2032Z": "failure_cancelled_0steps",
+          "attempt": 7
+        },
+        {
+          "run_id": 51142383185,
+          "branch": "ci/v68-intel-d",
+          "status_as_of_2032Z": "queued",
+          "attempt": 6
+        },
+        {
+          "run_id": 51145814337,
+          "branch": "ci/v68-intel-f",
+          "status_as_of_2032Z": "queued",
+          "attempt": 5
+        },
+        {
+          "run_id": 51160338956,
+          "branch": "ci/v68-macos26",
+          "status_as_of_2032Z": "queued",
+          "attempt": 1
+        },
+        {
+          "run_id": 51136949088,
+          "branch": "ci/v68-macos14-arm64",
+          "result": "cancelled_immediately"
+        },
+        {
+          "run_id": 51137507817,
+          "branch": "ci/v68-macos13",
+          "result": "cancelled_after_20min_queued"
+        }
+      ]
+    }
+  },
+  "run_script": {
+    "path": "run-v68.ps1",
+    "bytes": 11841,
+    "sha256": "59487fe210e1137988710df41ab37e4610073ea8f033f155ad6986a85aa6bace",
+    "payload_sha256": "__PAYLOAD_SHA256__",
+    "note": "placeholder not replaced; DO NOT RUN until v68 kernel/payload built and verified"
+  },
+  "run": {
+    "performed": false,
+    "reason": "v68 kernel and payload not built; CI hosted macOS runner unavailable",
+    "panic": null,
+    "observed_s": null,
+    "live_logs": 0,
+    "screenshots": 0,
+    "ram_only": true,
+    "ufs_gpt_writes": 0
+  },
+  "last_confirmed_runtime": {
+    "version": "v67",
+    "panic": false,
+    "screen": "V31 LOGO MODE placeholder",
+    "assertions": "4x FBSDisplayMode (1206x2622/0) preferredScale=0 (SpringBoard x3, chronod x1)",
+    "touch_verified": false
+  },
+  "next_min_action": "wait for/retry GitHub hosted macOS runner, download v68 kernel artifact, assemble+verify payload, update run-v68.ps1 SHA, then at most one RAM-only device run and archive evidence"
+}
