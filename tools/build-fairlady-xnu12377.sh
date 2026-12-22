@@ -358,6 +358,24 @@ if ! grep -q 'fairlady_v63_kernel_probe' "$SRC/iokit/Kernel/IOUserClient.cpp" ||
   echo "BLOCKED: v63 display-scale IOKit telemetry missing" >&2
   exit 1
 fi
+# v64 patch 0026: pre-CHECK IOKit property handler entry telemetry.
+if ! grep -q 'fairlady_v64_trace_entry' "$SRC/iokit/Kernel/IOUserClient.cpp"; then
+  if grep -q 'FairladyV63State' "$SRC/iokit/Kernel/IOUserClient.cpp" && \
+     grep -q 'fairlady_v64_format_extra' "$SRC/iokit/Kernel/IOUserClient.cpp"; then
+    echo "BLOCKED: partial v64 patch 0026 state in $SRC" >&2
+    exit 1
+  fi
+  git -C "$SRC" apply --whitespace=nowarn "$REPO/xnu12377/patches/0026-fairlady-v64-io-entry-telemetry.patch"
+fi
+if ! grep -q 'fairlady_v64_trace_entry' "$SRC/iokit/Kernel/IOUserClient.cpp" ||
+   ! grep -q 'fairlady_v64_format_extra' "$SRC/iokit/Kernel/IOUserClient.cpp" ||
+   ! grep -q 'V64 bT=%u bS=%u' "$SRC/iokit/Kernel/IOUserClient.cpp" ||
+   ! grep -q 'fairlady_v64_format_extra(fairlady_v64_extra' "$SRC/bsd/kern/kern_exec.c" ||
+   ! grep -q 'fairlady_v64_extra' "$SRC/bsd/kern/kern_exec.c" ||
+   ! grep -q 'bin_entry_scale_cast_fail' "$SRC/iokit/Kernel/IOUserClient.cpp"; then
+  echo "BLOCKED: v64 pre-CHECK IOKit entry telemetry missing" >&2
+  exit 1
+fi
 if ! grep -q 'FAIRLADY XNU V43 LIVE_OBSERVER MAILBOX' "$SRC/osfmk/console/fairlady_early_screen.c" ||
    ! grep -q 'fairlady_live_write_panic' "$SRC/osfmk/console/fairlady_early_screen.c" ||
    ! grep -q 'FAIRLADY_LIVE_MAGIC' "$SRC/osfmk/console/fairlady_live.h"; then
