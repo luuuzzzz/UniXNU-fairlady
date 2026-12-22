@@ -287,7 +287,15 @@
 # S6.04 root mount. v38 adds native-ufs-root=1 and native-ufs-diagnostics=1
 # together with the owner-signed VerifiedRoot policies (OS/SystemOS/AppOS) and
 # NativeUfsRoot personality; all v37 args are retained.
-"kernel_args" = ["-v", "serial=0", "debug=0x14e", "cpus=1", "kt_fixed_zones=240", "sheng-data-persist=2", "-no_slto_panic", "native-ufs-root=1", "native-ufs-diagnostics=1"]
+"kernel_args" = ["-v", "serial=0", "debug=0x14e", "cpus=1", "kt_fixed_zones=240", "sheng-data-persist=2", "-no_slto_panic", "native-ufs-root=1", "native-ufs-diagnostics=1", "fbwidth=1206", "fbheight=2622", "fbpitch=460"]
+# v66: fbwidth/fbheight/fbpitch are the TUNABLEs of annibale's
+# MiniIOMobileFramebuffer (xnu/files/iokit/Kernel/MiniIOMobileFramebuffer.cpp).
+# DarwinBoot's boot_args.commandLine comes from this UniXNU entry args list (not
+# from the ADT /chosen boot-args), so the framebuffer geometry has to be here:
+# without them the driver reports its D22 default 1125x2436@458 to
+# IOMobileFramebufferGetDisplaySize/GetDotPitch and MobileGestalt cannot pick a
+# screen class.  1206x2622@460 is annibale's iPhone 17 (iPhone18,3) profile,
+# matching the v66 ADT identity and artwork-scale-factor=3.
 
 ["payload"."adt"]
 "tool" = "scripts/make-fairlady-adt.py"

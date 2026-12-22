@@ -1,0 +1,15 @@
+version = 1
+[boot]
+timeout = 10
+default = "xnu"
+[kits]
+autoload = false
+[[driver]]
+path = "Payloads/DarwinBoot.efi"
+[[entry]]
+id = "xnu"
+title = "OnePlus 15T (fairlady) UniXNU"
+type = "xnu"
+path = "Payloads/kernel.macho"
+initrd = "Payloads/owner-data-44gib.dbr"
+args = "-v serial=0 debug=0x14e cpus=1 kt_fixed_zones=240 sheng-data-persist=2 -no_slto_panic native-ufs-root=1 native-ufs-diagnostics=1 fbwidth=1206 fbheight=2622 fbpitch=460"
