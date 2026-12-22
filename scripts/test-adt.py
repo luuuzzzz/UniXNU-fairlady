@@ -39,7 +39,9 @@ class AdtTest(unittest.TestCase):
     def test_tree_contract(self):
         nodes = decode(adt.make_tree(0x10000000, bytes(range(64)),
                                      defaults_u32={'vmm-present': 1},
-                                     chosen_u32={'kernel-ctrr-to-be-enabled': 0}))
+                                     chosen_u32={'kernel-ctrr-to-be-enabled': 0,
+                                                 'display-scale': 3,
+                                                 'display-rotation': 0}))
         root = '/device-tree'
         self.assertTrue({root + '/' + n for n in ('chosen', 'cpus', 'arm-io', 'defaults', 'options')} <= nodes.keys())
         self.assertEqual(nodes[root + '/chosen']['random-seed'], bytes(range(64)))
@@ -61,10 +63,18 @@ class AdtTest(unittest.TestCase):
         self.assertEqual(struct.unpack('<I', nodes[root + '/defaults']['sleep-disabled']), (1,))
         self.assertEqual(struct.unpack('<I', nodes[root + '/defaults']['vmm-present']), (1,))
         self.assertEqual(struct.unpack('<I', nodes[root + '/chosen']['kernel-ctrr-to-be-enabled']), (0,))
+        # v62: MobileGestalt reads /chosen display-scale/rotation; FBSDisplayMode
+        # requires a nonzero preferred scale and /product artwork-scale-factor.
+        self.assertEqual(struct.unpack('<I', nodes[root + '/chosen']['display-scale']), (3,))
+        self.assertEqual(struct.unpack('<I', nodes[root + '/chosen']['display-rotation']), (0,))
+        self.assertEqual(struct.unpack('<I', nodes[root + '/product']['artwork-scale-factor']),
+                         (adt.ARTWORK_SCALE_FACTOR,))
+        self.assertEqual(adt.ARTWORK_SCALE_FACTOR, 3)
         board = adt.find_board()
         self.assertIsNotNone(board)
         defaults, chosen = adt.board_adt_tables(board)
         self.assertEqual((defaults.get('vmm-present'), chosen.get('kernel-ctrr-to-be-enabled')), (1, 0))
+        self.assertEqual((chosen.get('display-scale'), chosen.get('display-rotation')), (3, 0))
         board_data = tomllib.loads(Path(board).read_text(encoding='utf-8'))
         self.assertEqual(int(str(board_data['payload']['dram_size']), 0), 0)
         self.assertEqual(int(str(board_data['payload']['adt']['dram_base']), 0), 0)

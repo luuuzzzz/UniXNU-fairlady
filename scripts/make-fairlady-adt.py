@@ -27,6 +27,9 @@ GICR_BASE = 0x17080000
 GICR_SIZE = 0x200000
 GICR_STRIDE = 0x40000
 TIMEBASE = 19200000
+# v62: HackiOS-Ace5-lab identity.h supplies artwork-scale-factor=3 (D22 identity);
+# MobileGestalt/FrontBoard read the matching /chosen display-scale=3 as well.
+ARTWORK_SCALE_FACTOR = 3
 
 
 def node(name, properties=(), children=()):
@@ -236,6 +239,9 @@ def make_tree(memory_size, random_seed, ramdisk=False, packed_ramdisk=False, tru
             ('product-name', b'OnePlus 15T\0'),
             ('model', b'PLZ110\0'),
             ('board-id', struct.pack('<I', 25821)),
+            # v62: MobileGestalt reads artwork-scale-factor alongside
+            # /chosen/display-scale; without it main-screen scale resolves to 0.
+            ('artwork-scale-factor', struct.pack('<I', ARTWORK_SCALE_FACTOR)),
         ]),
     ])
 

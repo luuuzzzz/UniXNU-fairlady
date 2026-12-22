@@ -331,6 +331,12 @@
 # v37: writable Data seed supplied (upstream make-dt.py sets this whenever a
 # Data ramdisk is present).
 "ephemeral-storage" = 1
+# v62: MobileGestalt reads main-screen scale/rotation from IODeviceTree:/chosen
+# (MGIOMFBSupport.c); without these FBSDisplayMode gets preferredScale=0 and
+# SpringBoard/contextstored trip the validityCheck==1 assertion. Match the
+# HackiOS-Ace5-lab loader: 3 device pixels per point, rotation 0.
+"display-scale" = 3
+"display-rotation" = 0
 
 ["bootimg"]
 # Produced by fetch-fairlady-firmware.py from vendor_boot/dtbo. Must be this board's own
