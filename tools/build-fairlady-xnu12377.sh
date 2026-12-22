@@ -259,6 +259,29 @@ if ! grep -q 'fairlady_v54_prepare_owner_data' "$SRC/bsd/kern/kern_exec.c" ||
   echo "BLOCKED: v54 Data mount preparation missing" >&2
   exit 1
 fi
+# v58 patch 0021: process lifecycle + Data mount persistent telemetry.
+if ! grep -q 'fairlady_live_trace_stage' "$SRC/bsd/kern/kern_exec.c"; then
+  if grep -q 'S6.29 SPF' "$SRC/bsd/kern/kern_exec.c"; then
+    echo "BLOCKED: partial v58 patch 0021 state in $SRC" >&2
+    exit 1
+  fi
+  git -C "$SRC" apply --whitespace=nowarn "$REPO/xnu12377/patches/0021-fairlady-v58-proc-lifecycle-trace.patch"
+fi
+if ! grep -q 'fairlady_live_trace_stage' "$SRC/bsd/kern/kern_exec.c" ||
+   ! grep -q 'S6.29 SP %d' "$SRC/bsd/kern/kern_exec.c" ||
+   ! grep -q 'S6.29 SPF %d %d' "$SRC/bsd/kern/kern_exec.c" ||
+   ! grep -q 'fairlady_live_set_substage_code' "$SRC/bsd/kern/kern_exec.c" ||
+   ! grep -q 'fairlady_live_trace_stage' "$SRC/bsd/kern/kern_exit.c" ||
+   ! grep -q 'S6.30 EX %d %x' "$SRC/bsd/kern/kern_exit.c" ||
+   ! grep -q 'S6.30 XR %d %d' "$SRC/bsd/kern/kern_exit.c"; then
+  echo "BLOCKED: v58 process lifecycle trace missing" >&2
+  exit 1
+fi
+if ! grep -q 'fairlady_live_trace_stage' "$SRC/osfmk/console/fairlady_early_screen.c" ||
+   ! grep -q 'fairlady_live_set_substage_code' "$SRC/osfmk/console/fairlady_early_screen.c"; then
+  echo "BLOCKED: v58 live trace/stage code helpers missing" >&2
+  exit 1
+fi
 if ! grep -q 'FAIRLADY XNU V43 LIVE_OBSERVER MAILBOX' "$SRC/osfmk/console/fairlady_early_screen.c" ||
    ! grep -q 'fairlady_live_write_panic' "$SRC/osfmk/console/fairlady_early_screen.c" ||
    ! grep -q 'FAIRLADY_LIVE_MAGIC' "$SRC/osfmk/console/fairlady_live.h"; then

@@ -337,6 +337,19 @@ fairlady_live_set_substage_label(const char *label)
 	fairlady_live_commit();
 }
 
+/* v58: persistent numeric substage code (e.g. Data mount result) that later
+ * substage_label rewrites cannot overwrite. */
+void
+fairlady_live_set_substage_code(f_u32 code)
+{
+	volatile FAIRLADY_LIVE_MAILBOX *m = fairlady_live_ptr();
+	if (m == (volatile FAIRLADY_LIVE_MAILBOX *)0) {
+		return;
+	}
+	m->substage = code;
+	fairlady_live_commit();
+}
+
 static void
 fairlady_live_add_log(volatile FAIRLADY_LIVE_MAILBOX *m, f_u32 stage,
     const char *label, f_u64 now)
@@ -496,6 +509,14 @@ fairlady_live_write_stage(f_u32 stage, const char *label)
 	fairlady_live_copy_str(m->last_label, (f_u32)sizeof(m->last_label), label);
 	fairlady_live_add_log(m, stage, label, now);
 	fairlady_live_commit();
+}
+
+/* v58: mailbox-only trace for high-frequency lifecycle events; does not redraw
+ * the early screen diagnostic overlay. */
+void
+fairlady_live_trace_stage(f_u32 stage, const char *label)
+{
+	fairlady_live_write_stage(stage, label);
 }
 
 static void

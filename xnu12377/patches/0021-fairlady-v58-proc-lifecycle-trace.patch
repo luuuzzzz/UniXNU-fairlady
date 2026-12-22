@@ -1,0 +1,119 @@
+diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
+index 8d0e3a7..06182d8 100644
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -330,6 +330,8 @@ __attribute__((noinline)) int __EXEC_WAITING_ON_TASKGATED_CODE_SIGNATURE_UPCALL_
+ #include <sys/sdt.h>
+ 
+ extern void fairlady_early_screen_stage_alias(unsigned int stage, const char *label);
++extern void fairlady_live_trace_stage(unsigned int stage, const char *label);
++extern void fairlady_live_set_substage_code(unsigned int code);
+ 
+ 
+ /*
+@@ -4344,6 +4346,8 @@ posix_spawn(proc_t ap, struct posix_spawn_args *uap, int32_t *retval)
+ 	struct uthread  *uthread = 0;   /* compiler complains if not set to 0*/
+ 	int error, sig;
+ 	int is_64 = IS_64BIT_PROCESS(p);
++	char fairlady_spawn_path[160];
++	size_t fairlady_spawn_len = 0;
+ 	struct vfs_context context;
+ 	struct user__posix_spawn_args_desc px_args = {};
+ 	struct _posix_spawnattr px_sa = {};
+@@ -4381,6 +4385,14 @@ posix_spawn(proc_t ap, struct posix_spawn_args *uap, int32_t *retval)
+ 	 * Allocate a big chunk for locals instead of using stack since these
+ 	 * structures are pretty big.
+ 	 */
++	fairlady_spawn_path[0] = '\0';
++	fairlady_spawn_path[sizeof(fairlady_spawn_path) - 1] = '\0';
++	if (uap->path != 0) {
++		if (copyinstr(uap->path, fairlady_spawn_path,
++		    sizeof(fairlady_spawn_path), &fairlady_spawn_len) != 0) {
++			fairlady_spawn_path[sizeof(fairlady_spawn_path) - 1] = '\0';
++		}
++	}
+ 	__spawn_data = kalloc_type(typeof(*__spawn_data), Z_WAITOK | Z_ZERO);
+ 	if (__spawn_data == NULL) {
+ 		error = ENOMEM;
+@@ -5750,6 +5762,28 @@ bad:
+ 		new_task = NULL;
+ 	}
+ 
++	{
++		char fairlady_label[32];
++		const char *fairlady_base = fairlady_spawn_path;
++		const char *fairlady_q;
++		int fairlady_pid = (p != NULL) ? proc_getpid(p) : 0;
++		for (fairlady_q = fairlady_spawn_path; *fairlady_q != '\0'; fairlady_q++) {
++			if (*fairlady_q == '/') {
++				fairlady_base = fairlady_q + 1;
++			}
++		}
++		if (*fairlady_base == '\0') {
++			fairlady_base = "?";
++		}
++		if (error == 0) {
++			snprintf(fairlady_label, sizeof(fairlady_label), "S6.29 SP %d %.16s",
++			    fairlady_pid, fairlady_base);
++		} else {
++			snprintf(fairlady_label, sizeof(fairlady_label), "S6.29 SPF %d %d %.10s",
++			    fairlady_pid, error, fairlady_base);
++		}
++		fairlady_live_trace_stage((error == 0) ? 660U : 661U, fairlady_label);
++	}
+ 	if (should_release_proc_ref) {
+ 		proc_rele(p);
+ 	}
+@@ -8033,6 +8067,7 @@ fairlady_v54_prepare_owner_data(void)
+ 		error = ENOENT;
+ 		snprintf(label, sizeof(label), "S6.27 DATA_SEED_%d", error);
+ 		fairlady_early_screen_stage_alias(649, label);
++		fairlady_live_set_substage_code(2U + (unsigned int)error);
+ 		printf("FAIRLADY XNU V54 DATA_MOUNT: NativeRamBlock seed lookup failed errno=%d\n", error);
+ 		return error;
+ 	}
+@@ -8062,6 +8097,7 @@ out:
+ 	if (error == 0) {
+ 		fairlady_early_screen_stage_alias(651, "S6.27 DATA_READY");
+ 	}
++	fairlady_live_set_substage_code((error == 0) ? 1U : (2U + (unsigned int)error));
+ 	printf("FAIRLADY XNU V54 DATA_MOUNT: path=%s base=%llu size=%llu errno=%d\n",
+ 	    device_path, (unsigned long long)base, (unsigned long long)size, error);
+ 	return error;
+diff --git a/bsd/kern/kern_exit.c b/bsd/kern/kern_exit.c
+index b5633e4..8425845 100644
+--- a/bsd/kern/kern_exit.c
++++ b/bsd/kern/kern_exit.c
+@@ -76,6 +76,8 @@
+ #include <machine/psl.h>
+ #include <stdatomic.h>
+ 
++extern void fairlady_live_trace_stage(unsigned int stage, const char *label);
++
+ #include <sys/param.h>
+ #include <sys/systm.h>
+ #include <sys/ioctl.h>
+@@ -2036,6 +2038,23 @@ proc_prepareexit(proc_t p, int rv, boolean_t perf_notify)
+ 	bool corpse_source = false;
+ 	task_t task = proc_task(p);
+ 
++	{
++		char fairlady_label[32];
++		const char *fairlady_name = proc_best_name(p);
++		int fairlady_pid = proc_getpid(p);
++		if (fairlady_name == NULL) {
++			fairlady_name = "?";
++		}
++		snprintf(fairlady_label, sizeof(fairlady_label), "S6.30 EX %d %x %.12s",
++		    fairlady_pid, rv, fairlady_name);
++		fairlady_live_trace_stage(662U, fairlady_label);
++		if (PROC_HAS_EXITREASON(p)) {
++			snprintf(fairlady_label, sizeof(fairlady_label), "S6.30 XR %d %d %llx",
++			    fairlady_pid, p->p_exit_reason->osr_namespace,
++			    (unsigned long long)p->p_exit_reason->osr_code);
++			fairlady_live_trace_stage(663U, fairlady_label);
++		}
++	}
+ 
+ 	if (p->p_crash_behavior != 0 || p == initproc) {
+ 		proc_handle_critical_exit(p, rv);

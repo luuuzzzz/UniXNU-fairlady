@@ -9,7 +9,7 @@ schema_version = 1
 name = "fairlady"
 soc = "SM8850"
 os_profile = "ios-26.6.2-23G90-iphone18,3"
-summary = "LATEST 2026-12-22 v57 implementation: v56 CI run 50898037578 success (head 0dd812f, kernel e3680df3...e6db9, payload d3711c31...34297) and one RAM-only real-device run 05:27:44-05:30:45 Asia/Shanghai stayed alive 120s with no panic (owner=1, panic=0, 92 live-logs, 8 BMP/JPG pairs), eliminating v55 Unable to find AMFI panic; screen remained early V31 LOGO MODE apple logo/progress bar, not lock screen/SpringBoard; Data RWB failed with kIOReturnBadArgument (re00002c2, raw=0) on APFS cluster/UPL buffers. Static root cause: xnu cluster_io uses alloc_io_buf+buf_setupl leaving b_datap=0; annibale UFS drivers call buf_map/buf_unmap around I/O. v57 adds buf_map on buf_dataptr==0 and buf_unmap in fairladyRamBlockStrategy, RBM map-failure label, RWB p/m telemetry; CI build and one RAM-only run pending. No GPT/UFS rewrite, no flash/erase, no vendor PE32 change, no gate bypass, no desktop claim."
+summary = "LATEST 2026-12-22 v57 runtime: CI run 50934550911 success (head f20f7f2, kernel 7f7b93c7...be4d6, payload 6caf0a4a...5e4), one RAM-only real-device run 08:51:36-08:54:38 Asia/Shanghai stayed alive 120s with no panic (93 live-logs, 8 BMP/JPG pairs, owner=1 heartbeat=54248 fault=17923); final substage S6.28 AMFI Q6 launchd_cache_loader 1 directly confirms selector6 trust-catalogue hit (found=1, 3708 entries), v56 RWB BadArgument flood gone; screen remained early V31 LOGO MODE apple logo/progress bar, not lock screen/SpringBoard, touch unverified; Data mount errno still hidden by 48-entry ring overwritten with dyld probes. v58 adds spawn/exit lifecycle telemetry and persistent numeric Data mount state; no GPT/UFS rewrite, no flash/erase, no vendor PE32 change, no gate bypass."
 
 [[area]]
 id = "configuration"
@@ -312,7 +312,8 @@ findings = [
   "v54 NativeRamBlock 实机与 data abort（2026-12-22，commit 117ae2b）：CI run 50872038002 success；kernel SHA cba7d522...f3f8；payload SHA 44764e42...b14e；RAM-only 一次（03:09:10–03:10:18）在 4.36s panic，live-log 004 为 Kernel data abort at pc 0xfffffff00e397228 lr 0xfffffff00e3965a8，ESR 0x96000005 FAR 0x35b8，stage_count 477（比 v53 +3）；根因是 fairladyRamBlockStrategy IOLog 两个 %s 只传一个字符串，block 0x35b8 被当指针；NativeRamBlock/Data 挂载路径未因此被判失败，但原始 store/Data 写错误被掩盖；失败日志与证据原样归档 v54/evidence-v54。",
   "v55 launchd 存活与 AMFI 阻塞（2026-12-22，commit 66589f3，CI run 50882962747 success）：修复 IOLog，store attach 成功 DST st2 h0 g0/0；launchd 已存活并拉起 launchd_cache_loader[23]；4.98s 新停点 panic_reason='launchd_cache_loader[23] exited -- exit reason namespace 7 subcode 0x1 description: Unable to find AMFI'（完整获取，未截断）；静态提取 launchd_cache_loader（72,368 B arm64e）并反汇编确认其 IOServiceMatching(\"AppleMobileFileIntegrity\")→IOServiceGetMatchingService，失败打印 Unable to find AMFI；annibale xnu-12377.121.6 仅有 in-kernel miniamfi，无 IOKit AppleMobileFileIntegrity 服务。另见 substage RWB W b35c8 n4096 re00002c2（kIOReturnBadArgument）且无 STF 后缀，说明失败在 readWriteRaw 入口检查，尚未进入 NativeUfs store 写。",
   "v56 只读 AMFI 服务实机与 Data UPL 阻塞（2026-12-22，commit 497e91e+0dd812f，CI run 50898037578 success）：新增 AppleMobileFileIntegrity/AppleMobileFileIntegrityUserClient selector 6 与只读 trustcache 校验（3 modules/3708 entries）；一次 RAM-only 05:27:44-05:30:45 跑满 120s 无 panic，92 份 live-log 全为 owner=1/panic=0，最终 heartbeat=108411 stage=645 stage_count=477 fault=35977，v55 Unable to find AMFI panic 消失；8 对 BMP/JPG 仍为苹果标+进度条 V31 LOGO MODE 占位，非锁屏/桌面；Data RWB 持续 kIOReturnBadArgument (re00002c2 raw=0 capacity=0x5800000)，substage 被 RWB 覆写导致 AMFI selector6 未被直接确认；证据归档 v56/evidence-v56（runtime_result 890c1c1d...fd3ef、manifest b54c66db...415fbc、evidence zip 7e3cdc84...c9c），静态根因指向 APFS cluster/UPL 缓冲 b_datap==0 却未 buf_map。",
-  "v57 NativeRamBlock UPL buf_map 修复实现（2026-12-22，待构建/实机）：fairladyRamBlockStrategy 在 buf_dataptr(bp)==0 时按 annibale UFS 范例调用 buf_map(bp,&map)，readWriteRaw 后 buf_unmap(bp)，补 S6.27 RBM map-failure label 与 RWB p/m 遥测；更新 xnu.yml/build script 静态检查标记；docs/2026-12-22-v57-native-ram-block-upl-buf-map.zh.md 已建，CI 与单次 RAM-only 实机待执行。"
+  "v57 NativeRamBlock UPL buf_map 修复与实机（2026-12-22）：commit f20f7f2 CI run 50934550911 success，artifact fairlady-xnu-81；RAM-only 实机 93 份 live-log 全程 panic=0，最终 substage=S6.28 AMFI Q6 launchd_cache_loader 1（selector6 命中 found=1），RWB BadArgument 刷屏消失，heartbeat 54248 fault 17923 较 v56 明显下降；屏幕仍为 V31 LOGO MODE 占位，未进桌面。",
+  "v58 进程生命周期遥测实现（2026-12-22，待构建/实机）：patch 0021 在 posix_spawn 记录 S6.29 SP/SPF、proc_prepareexit 记录 S6.30 EX/XR，fairlady_live_set_substage_code 持久记录 Data 挂载结果（1=成功，2+errno=失败）；更新 xnu.yml/build script 静态门禁，docs/2026-12-22-v58-process-lifecycle-trace.zh.md 已建。",
 ]
 completion = [
   "Mu-Silicium checkout contains Resources/Configs/fairlady.toml and both build_uefi.py -d fairlady and UniXNU firmware.uefi_config load it without a missing-file error.",
@@ -370,7 +371,8 @@ completion = [
   "v54 完成 CI 构建、payload 组装、静态门禁与一次 RAM-only 实机；acceptance=未通过（data abort），完整证据归档并生成 runtime_result/manifest/zip；结论与根因已入 docs/2026-12-22-v54-native-ram-block-data-abort.zh.md。",
   "v55 完成 CI 构建（含门禁 V54 DATA_STORE v55 兼容修复）、payload 组装、静态门禁与一次 RAM-only 实机；v54 data abort 消失，launchd 存活并 spawn launchd_cache_loader，取得完整 AMFI panic_reason；证据归档并生成 runtime_result/manifest/zip，文档 docs/2026-12-22-v55-launchd-cache-loader-amfi-gap.zh.md。",
   "v56 完成 CI 构建、payload 组装、静态门禁与一次 RAM-only 实机；跑满 120s 无 panic，v55 AMFI panic 消失，但 Data RWB re00002c2 p0 阻塞且屏幕仍为 LOGO MODE；证据归档并生成 runtime_result.json/manifest/evidence zip，文档 docs/2026-12-22-v56-amfi-service-rwb-cluster-upl.zh.md 已写入。",
-  "v57 完成 UPL buf_map/buf_unmap 最小修复与 CI 静态门禁接线；构建与一次 RAM-only 实机待执行（不得提前声称 Data/AMFI/桌面通过）。",
+  "v57 完成 UPL buf_map/buf_unmap 修复、CI 构建与一次 RAM-only 实机：120s 无 panic，AMFI selector6 命中直接可见，RWB BadArgument 刷屏消失；Data 挂载 errno 与后续进程生命周期待 v58 持久遥测确认；仍未进入正式显示/锁屏/桌面。",
+  "v58 完成进程 spawn/exit 遥测与 Data 挂载数值状态码实现；CI 构建与单次 RAM-only 实机待执行。",
 ]
 limits = [
   "This record was derived from UniXNU-sheng/AGENTS.md and UniXNU-sheng/porting.toml; the fairlady repository had neither file before this task.",
@@ -523,7 +525,8 @@ limits = [
   "v54 实机在 4.36s 因 IOLog 格式串 data abort，未取得 Data 写/store 遥测；v54 仍未进桌面/显示交接/触控，v54 旧证据未同步 Windows（v55 轮询后需补）。",
   "v55 当前阻塞：launchd_cache_loader[23] 找不到 IOKit AppleMobileFileIntegrity 服务（namespace 7 subcode 1 Unable to find AMFI）并触发 critical-exit panic；Data 写路径另见 RWB W b35c8 n4096 re00002c2，入口检查原因待 v56 遥测确认；屏幕仍是早期苹果标/进度条 LOGO MODE，未进锁屏/桌面，未完成正式显示交接或触控验收。",
   "v56 实机限制：120s 无 panic 且 AMFI 缺失 panic 消失，但 substage 被 RWB re00002c2 raw=0 持续覆写，未直接确认 S6.28 AMFI READY/selector6 命中；Data 写失败根因位于 NativeRamBlock 未对 B_CLUSTER/UPL 缓冲做 buf_map，实机尚未验证修复；屏幕仍为早期 V31 LOGO MODE 占位，未进锁屏/SpringBoard、未完成正式显示交接或触控验收。",
-  "v57 待实机边界：本修复仅在源码/CI 静态层确认，未上机前不得称 Data 写恢复、launchd 完整用户态通过、AMFI selector6 命中、正式显示或桌面。",
+  "v57 实机边界：已确认 120s 无 panic、AMFI selector6 命中（launchd_cache_loader 1）、RWB BadArgument 刷屏消失；但最终 stage ring 被 252 条 dyld 探针覆盖，DATA_MOUNT_* errno 不可见，未证明 /private/var 挂载成功、launchd 后续服务存活、正式显示或锁屏/桌面；屏幕仍 V31 LOGO MODE，触控未验证。",
+  "v58 实现中：新增 posix_spawn/proc_prepareexit 遥测与 Data 挂载数值 substage 状态码，尚未 CI 构建/实机；不得提前声称 Data 成功、基础用户态服务存活、正式显示或桌面。",
 ]
 next_action = [
   "首次 fastboot boot 已执行且主机返回 OKAY，但设备随后从 USB 消失、fastboot/adb 均无设备，屏幕/串口不可自动观测；请目视确认屏幕最后一行及是否到达 UEFI 菜单，并按预写分流表处理：BDS→查 BootShim 加载地址与 FD_BASE；白屏→查 Display 初始化与 framebuffer 几何（1216×2640，pitch 4864）；MMU: enabled 后 panic→查 MemoryMapLib 与 XBL 内存图；直接重启→查 XBL 是否拒绝镜像；Load Error→退出 fastboot 再进重试一次。拿到实际观察前继续不做推断。",
@@ -642,7 +645,8 @@ next_action = [
   "v53 下一步（已完成静态定位）：先确认 v54 CI run 50872038002 构建成功并下载 kernel artifact，校验 kernel/payload SHA-256；按 v53 门禁（TOML/YAML、validate、test-adt、test-upstream）后组装 v54 payload，只做一轮 RAM-only 实机，重点观察 S6.27 DATA_SEED_* / DATA_DEV_OK / DATA_MOUNT_* / DATA_READY 与 launchd 后续服务；实机日志如实归档 Data store 首次初始化写入。",
   "若 v54 Data 挂载失败：优先检查 NativeRamBlock start 顺序（AttachStore 是否先于 publishBlockDevice）、APFS kernel_mount 设备名/返回值 errno，以及 /private/var vnode 是否满足 fstype=apfs 且非 MNT_RDONLY；不重复改 GPT/写 UFS。",
   "v56：新增最小只读 IOKit AppleMobileFileIntegrity 服务 + AppleMobileFileIntegrityUserClient selector 6（复用现有 v33 trustcache bundle，不弱化/跳过信任门禁）；为 NativeRamBlock readWriteRaw BadArgument 补 raw/capacity/online/count telemetry 并保留 STF 优先；静态核对后只做一轮 RAM-only 实机，观察 launchd_cache_loader 是否越过 AMFI 与下一阻塞。",
-  "v57（实现中）：提交 NativeRamBlock cluster/UPL buf_map 修复并触发 CI；下载 artifact/组装 payload、跑全部门禁后，仅做一轮 RAM-only 实机，检查 RWB 是否消失、Data 写/store 是否推进、是否出现 S6.28 AMFI READY/Q6 与新 panic_reason；若 Data 恢复，继续推进基础 LaunchDaemons/XPC/IOKit 路径与日志可见性，仍未到桌面不得声称阶段5完成。",
+  "v58：增加 posix_spawn / proc_prepareexit 进程生命周期遥测（S6.29 SP/SPF、S6.30 EX/XR，48-entry ring 可保留最近进程事件）与 Data mount 数值 substage 状态码（1=成功，2+errno=失败），不改 GPT/UFS/厂商 PE32/门禁；CI 构建、payload 组装与门禁后执行一轮 RAM-only 实机，确认 Data 挂载结果、launchd 后续 spawn/exit 链与首个失败服务/库。",
+  "v58（实现中）：提交 patch 0021、early_screen 辅助函数与 CI 门禁更新，触发 xnu.yml；下载 artifact 组装 payload，跑全部门禁后仅做一轮 RAM-only 实机。",
 ]
 
 [[area.evidence]]
@@ -2407,6 +2411,18 @@ kind = "source"
 reference = "v57 NativeRamBlock cluster/UPL buf_map 静态取证与实现（2026-12-22，VM）。"
 command = "Apple xnu-12377.121.6 vfs_bio.c buf_map/buf_unmap + vfs_cluster.c cluster_io 核对；annibale annibale_ufs_rw.inc:258 / annibale_ufshc_rw.inc:516 核对；修改 NativeRamBlock.cpp 与 CI 标记"
 result = "确认 B_CLUSTER/UPL buffer b_datap==0 为设计行为；v57 fairladyRamBlockStrategy 在 raw==0 时 buf_map(bp,&map)，readWriteRaw 后 buf_unmap(bp)，补 RBM 映射失败标签与 RWB p/m 遥测；尚未构建/实机。"
+
+[[area.evidence]]
+kind = "host"
+reference = "v57 CI 构建与 RAM-only 实机长驻 120s 证据归档（2026-12-22，VM）。"
+command = "gh run 50934550911 下载 fairlady-xnu-81；下载并核验 payload；解析 93 份 live-log/8 对 BMP/JPG；生成 runtime_result.json、manifest、evidence zip"
+result = "CI success；payload SHA 6caf0a4a...5e4，verify-v38 PASS；实机 08:51:36-08:54:38，panic=0/无 owner=2，log093 heartbeat=54248 fault=17923 stage_count=477，substage label=S6.28 AMFI Q6 launchd_cache_loader 1，panic_reason 空；120.35s oem reboot OK，133.67s 恢复 Flyme；截屏仍 V31 LOGO MODE 苹果标+进度条；未进桌面/未验触控；runtime_result SHA c0bb6f75...adfb，manifest 00832096...3a6，zip 30b1301a...da2。"
+
+[[area.evidence]]
+kind = "host"
+reference = "v57 AMFI selector6 命中与 RWB 遥测交叉核对（2026-12-22，VM）。"
+command = "FairladyAMFI.cpp 源码 label 生成点核对；v57 vs v56 live-log heartbeat/fault/vf_fail 对比"
+result = "FairladyAMFI.cpp 在 selector6 只读查询后写 found?1:0，因此 launchd_cache_loader 1 直接证明 trust-catalogue 命中；v57 无 RWB substage 刷屏，heartbeat 54248 vs v56 108411、fault 17923 vs 35977、vf_fail 13 vs 94，Data 路径阻塞显著缓解；但 Data mount errno 被 48-entry ring 覆盖，待 v58 状态码。"
 
 [[area]]
 id = "cpu"

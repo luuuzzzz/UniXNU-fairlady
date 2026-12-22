@@ -552,6 +552,22 @@ jobs:
                          "IOMatchCategory' = NativeRamBlock", 'bsd/dev/fairlady/NativeRamBlock.cpp'):
               if marker not in build_script:
                   raise SystemExit(f'BLOCKED: build script must stage/apply v54 owner Data artifacts: {marker}')
+          patch21 = repo / 'xnu12377/patches/0021-fairlady-v58-proc-lifecycle-trace.patch'
+          if not patch21.is_file():
+              raise SystemExit('BLOCKED: v58 process lifecycle trace patch 0021 missing')
+          p21 = patch21.read_text(encoding='utf-8')
+          for marker in ('fairlady_live_trace_stage', 'S6.29 SP %d', 'S6.29 SPF %d %d',
+                         'S6.30 EX %d %x', 'S6.30 XR %d %d', 'fairlady_live_set_substage_code'):
+              if marker not in p21:
+                  raise SystemExit(f'BLOCKED: v58 patch 0021 missing {marker}')
+          for marker in ('0021-fairlady-v58-proc-lifecycle-trace.patch', 'fairlady_live_trace_stage',
+                         'S6.29 SPF %d %d', 'S6.30 EX %d %x', 'fairlady_live_set_substage_code'):
+              if marker not in build_script:
+                  raise SystemExit(f'BLOCKED: build script must apply/check v58 lifecycle artifacts: {marker}')
+          early_screen_src = (repo / 'xnu12377/files/osfmk/console/fairlady_early_screen.c').read_text(encoding='utf-8')
+          for marker in ('fairlady_live_trace_stage', 'fairlady_live_set_substage_code'):
+              if marker not in early_screen_src:
+                  raise SystemExit(f'BLOCKED: v58 early screen source missing {marker}')
           native_ram_block_src = (repo / 'xnu12377/files/bsd/dev/fairlady/NativeRamBlock.cpp').read_text(encoding='utf-8')
           for marker in ('FAIRLADY XNU V54 NATIVERAMBLOCK_READY', 'FAIRLADY XNU V54 NATIVERAMBLOCK_MEDIA',
                          'publishBlockDevice', 'readWriteRaw', 'fairlady_media_publish',
@@ -1024,6 +1040,15 @@ jobs:
           for marker in ('fairlady_v54_prepare_owner_data();', 'FAIRLADY XNU V54 DATA_MOUNT',
                          'S6.27 DATA_MOUNT_%d', 'kernel_mount("apfs", NULLVP, NULLVP, "/private/var"'):
               assert marker in built_exec, f'v54 owner Data mount did not land in built kern_exec: {marker}'
+          for marker in ('fairlady_live_trace_stage', 'S6.29 SP %d', 'S6.29 SPF %d %d',
+                         'fairlady_live_set_substage_code'):
+              assert marker in built_exec, f'v58 spawn/Data trace did not land in built kern_exec: {marker}'
+          built_exit = Path('out/fairlady/xnu12377/src/bsd/kern/kern_exit.c').read_text(encoding='utf-8')
+          for marker in ('fairlady_live_trace_stage', 'S6.30 EX %d %x', 'S6.30 XR %d %d'):
+              assert marker in built_exit, f'v58 exit trace did not land in built kern_exit: {marker}'
+          built_early_screen = Path('out/fairlady/xnu12377/src/osfmk/console/fairlady_early_screen.c').read_text(encoding='utf-8')
+          for marker in ('fairlady_live_trace_stage', 'fairlady_live_set_substage_code'):
+              assert marker in built_early_screen, f'v58 live helpers did not land in built early_screen: {marker}'
           built_vfs = Path('out/fairlady/xnu12377/src/bsd/vfs/vfs_syscalls.c').read_text(encoding='utf-8')
           for marker in ('fairlady_v52_open_tag', 'fairlady_v52_log_open',
                          'S6.27 ODIR_ERR_%d', 'S6.27 OCACHE_ERR_%d',

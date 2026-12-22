@@ -22,12 +22,26 @@ v57 针对 v56 实机 `S6.27 RWB ... re00002c2 p0` 的根因做最小修复：`N
 
 ## 构建
 
-- 待提交并推送触发 `xnu.yml`；构建结果、artifact/内核/payload SHA-256 在实机前补录。
+- Commit `f20f7f23bf3f3fcdcd4fa447bf3ba9a34eeb46aa` 已 push 到 `fork bringup/m0-build-chain`。
+- XNU CI run `50934550911`（job `157235062511`）于 2026-12-22T00:23:57Z 开始、00:43:50Z success；artifact `fairlady-xnu-81` id `17495014898`，235,900,519 B，ZIP SHA-256 `415f78624c90f08bf347673b611bde239bd334c4305cc0802d91c995b05a491c`。
+- 解包 `v57/kernel-v57.macho` 138,766,712 B SHA-256 `7f7b93c7802aaf390108110a366acd541b7eb63598db71dc884e3d912e9be4d6`，二进制包含 `S6.27 RBM %c b%llx n%u e%d u%u` 与 `S6.27 RWB %c b%llx n%u r%x p%u m%u`。
+- payload 按 `--size-mib 180` 组装为 188,743,680 B，SHA-256 `6caf0a4a2255ca80d100e1d45a98e143e1b38055710e7e38d6fd13d794cf15e4`；manifest `v57/payload-v57.json` SHA-256 `cb07b986192067d99f69963dfc3a4a173ff40c390e57163e48bce8de35602beb`；`verify-v38-final-payload.py` PASS。
+- ADT 11604 B SHA `524cd3d0b47200d5bc786720f4aa75cd4985a421e475e173b66fb9fa371aeba5`；trustcache 89080 B SHA `ff0ed48a9c18276919faa745ddf17f01e4874f083f460a06fdc0aec47492ee1c`（3 modules/3708 entries）；Data seed 1,085,568 B SHA `de31befd12830db2f712dd5a7b6ffefb4f52795bd7588ce90c16dfe04bc1f6ed`；firmware `Mu-fairlady-v57.img` SHA `2de26c5dc4718cd7d1984b54c5b9244dde1f989ec7a087b533b67e10f80f13d0`。
+- `v57/run-v57.ps1` 11887 B SHA `49373b4361344f47afa49c8ce8e8c566c847831b0418001f3e8d680a6f5c3d65`。
 
 ## 实机结果
 
-- 待构建与静态门禁通过后执行一轮 RAM-only 实机；遵守约束：不写 GPT/UFS、不重写 unixnu、不 flash/erase、不持久化 set_active。重点观察：RWB 错误是否消失、`S6.28 AMFI READY/Q6` 是否可见、Data 挂载/用户态服务是否推进、是否出现新 panic_reason 与屏幕是否仍为 LOGO MODE。
+- 2026-12-22 08:51:36–08:54:38 Asia/Shanghai 在 Windows 执行 `run-v57.ps1`，仅 RAM-only：`adb reboot bootloader` 8.7s 进入 fastboot，`fastboot boot Mu-fairlady-v57.img` OKAY 0.259s，27.2s 出现 `fairlady-uefi`，`fastboot stage` payload 5.35s（OKAY 5.299s），`oem ramdisk` 0.035s OKAY；无 flash/erase/GPT 写入/unixnu 重写。
+- 2.01s–119.65s 共 93 份 live-log，全程 `panic=0`、无 `owner=2`、无 PANIC 日志。最终 log093（119.6s）：`owner=1 heartbeat=54248 stage=645 stage_count=477 panic=0 fault=17923 banner=0`，`screen_ready=1 fb=1216x2640 row=4864 elapsed=118.562s`，`stage_label=S6.27 SIGS_OK`，`substage=0 sub_count=0 label=S6.28 AMFI Q6 launchd_cache_loader 1`，`panic_reason` 空；fault `hk=17923 vf_ok=12907 vf_fail=13 fast_ok=5003 recover_ok=0`。
+- 关键新证据：log001 2.01s 只有 `#0 S0 LIVE_INIT`、`#1 S1 START_ENTRY`；log002 3.79s `substage_label` 为 `S6.27 DST st2 h0 g0/0`，stage ring 最后 48 条为 dyld 探针 `OCACHE_OK_69..84`/`PREAD_OK_16384`/`SIGS_OK`，最后一条 `#477 t=822881954 (+2.036s) stage=645 S6.27 SIGS_OK`；log003 4.99s 起 `substage_label` 转为 `S6.28 AMFI Q6 launchd_cache_loader 1` 并保持到 log093。
+- `FairladyAMFI.cpp` 源码在 selector 6 只读 trust-catalogue 查询后生成该 label，`found=1` 表示命中 3708 条 trustcache entries 中至少一条；这是 v56 未能直接确认的 selector6 命中首次被 runtime substage 明确记录。
+- 与 v56 对比：v56 的 `S6.27 RWB ... re00002c2 p0` 从 3.8s 持续刷至 119s，最终 heartbeat=108411、fault=35977、vf_fail=94；v57 采样窗口内无 RWB substage 标签，heartbeat=54248、fault=17923、vf_fail=13，增速明显下降。
+- 120.35s resident `oem reboot` OKAY，133.67s ADB 恢复 Flyme（serial `3B164G01TZH00000`，transport_id=19）。
+- 实机截屏 8 张 1216×2640 BMP（各 9,630,774 B，附 JPG 预览）：001 为 `FAIRLADY XNU V31 ULTRA-EARLY SCREEN MARKER` 阶段列表；013/085 为黑底苹果标+白色进度条，底部诊断条 `V31 LOGO MODE S6.45 S6.27 SIGS_OK`。仍是早期 LOGO MODE 占位，**不是真实锁屏/SpringBoard 桌面**，触控未验证。
+- 归档：`v57/evidence-v57/raw/` 112 文件（93 live logs、8 BMP、8 JPG、console/fastboot/run script），runtime_result.json SHA `c0bb6f75feda0c2cd3a4f0a566d388af8e5ed37c15009e63b75951c05e67adfb`，manifest SHA `008320962d352d4ffb308dcc3d69fb92c23a53723c43a474571b57254d1f23a6`，evidence zip SHA `30b1301a0f9cb7325159d345655c504607b09d1f47f6550ec9ba3714aa88fda2`。
 
 ## 边界
 
-尚未实机；不得据构建或静态检查声称已修复 Data 写入、已越过 AMFI、已进入正式显示或桌面。若实机仍失败，原始 live-log/panic/寄存器/截图按原样归档，不改门禁。
+- v57 已实机确认：120s 无 panic、AMFI selector6 命中（launchd_cache_loader 1）、RWB BadArgument 刷屏消失。
+- **尚未**直接证明 `/private/var` 挂载成功、launchd 已拉起后续 LaunchDaemons/基础用户态服务，或已进入正式显示/锁屏/桌面；最终 stage ring 被 252 条 dyld 探针占满，覆盖了早期 `DATA_DEV_OK`/`DATA_MOUNT_*`/`DATA_READY` 标签，mount errno 需后续持久遥测确认。
+- 后续 v58 增加进程 spawn/exit 生命周期遥测与 Data 挂载持久状态码，不改 GPT/UFS、不改厂商 PE32、不绕过门禁；若实机失败，原始日志原样归档。
