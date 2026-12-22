@@ -293,6 +293,8 @@ if ! grep -q 'fairlady_v59_trace_write' "$SRC/bsd/kern/kern_exec.c"; then
 fi
 if ! grep -q 'fairlady_v59_trace_write' "$SRC/bsd/kern/kern_exec.c" ||
    ! grep -q 'W%x.%d.%u' "$SRC/bsd/kern/kern_exec.c" ||
+   ! grep -q 'B1 %x %x %llx' "$SRC/bsd/kern/kern_exec.c" ||
+   ! grep -q 'B2 %x %.4s %llx' "$SRC/bsd/kern/kern_exec.c" ||
    ! grep -q 'fairlady_v59_trace_brk' "$SRC/bsd/kern/kern_exec.c" ||
    ! grep -q 'fairlady_v59_trace_write(p, fd, buf, nbyte);' "$SRC/bsd/kern/sys_generic.c" ||
    ! grep -q 'fairlady_v59_trace_write(p, fd, iovp\[0\].iov_base' "$SRC/bsd/kern/sys_generic.c" ||
