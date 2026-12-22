@@ -14,7 +14,7 @@ jobs:
   build:
     # GitHub's arm64 macos-15 pool is heavily capacity-constrained; the Intel macOS 15
     # image still ships Xcode 16 and cross-compiles the arm64 iOS kernel.
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 360
     defaults:
       run:
