@@ -598,6 +598,22 @@ jobs:
                          'H0 %x %x %llx', 'S0 %llx e=%d n=%u', 'M%u %s'):
               if marker not in build_script:
                   raise SystemExit(f'BLOCKED: build script must apply/check v60 BRK detail artifacts: {marker}')
+          patch24 = repo / 'xnu12377/patches/0024-fairlady-v61-brk-note.patch'
+          if not patch24.is_file():
+              raise SystemExit('BLOCKED: v61 persistent BRK note patch 0024 missing')
+          p24 = patch24.read_text(encoding='utf-8')
+          for marker in ('fairlady_v61_trace_brk', 'V61BRK v60done=%d',
+                         'fairlady_live_set_diag_note(fairlady_v61_note);',
+                         'fairlady_v61_trace_brk(fairlady_p',
+                         'esr != 0xf2000000U'):
+              if marker not in p24:
+                  raise SystemExit(f'BLOCKED: v61 patch 0024 missing {marker}')
+          for marker in ('0024-fairlady-v61-brk-note.patch', 'fairlady_v61_trace_brk',
+                         'V61BRK v60done=%d', 'fairlady_live_set_diag_note'):
+              if marker not in build_script:
+                  raise SystemExit(f'BLOCKED: build script must apply/check v61 BRK note artifacts: {marker}')
+          if 'fairlady_live_set_diag_note' not in early_screen_src:
+              raise SystemExit('BLOCKED: v61 early_screen diag note helper missing')
           native_ram_block_src = (repo / 'xnu12377/files/bsd/dev/fairlady/NativeRamBlock.cpp').read_text(encoding='utf-8')
           for marker in ('FAIRLADY XNU V54 NATIVERAMBLOCK_READY', 'FAIRLADY XNU V54 NATIVERAMBLOCK_MEDIA',
                          'publishBlockDevice', 'readWriteRaw', 'fairlady_media_publish',
@@ -1079,12 +1095,19 @@ jobs:
           for marker in ('fairlady_v60_trace_brk', 'H0 %x %x %llx',
                          'S0 %llx e=%d n=%u', 'M%u %s'):
               assert marker in built_exec, f'v60 BRK detail helpers did not land in built kern_exec: {marker}'
+          for marker in ('fairlady_v61_trace_brk', 'V61BRK v60done=%d',
+                         'fairlady_live_set_diag_note(fairlady_v61_note);',
+                         'esr != 0xf2000000U'):
+              assert marker in built_exec, f'v61 persistent BRK note did not land in built kern_exec: {marker}'
           built_exit = Path('out/fairlady/xnu12377/src/bsd/kern/kern_exit.c').read_text(encoding='utf-8')
           for marker in ('fairlady_live_trace_stage', 'S6.30 EX %d %x', 'S6.30 XR %d %d'):
               assert marker in built_exit, f'v58 exit trace did not land in built kern_exit: {marker}'
           built_early_screen = Path('out/fairlady/xnu12377/src/osfmk/console/fairlady_early_screen.c').read_text(encoding='utf-8')
           for marker in ('fairlady_live_trace_stage', 'fairlady_live_set_substage_code'):
               assert marker in built_early_screen, f'v58 live helpers did not land in built early_screen: {marker}'
+          for marker in ('fairlady_live_set_diag_note',
+                         'fairlady_live_copy_reason(m->panic_reason'):
+              assert marker in built_early_screen, f'v61 diag note helper did not land in built early_screen: {marker}'
           built_vfs = Path('out/fairlady/xnu12377/src/bsd/vfs/vfs_syscalls.c').read_text(encoding='utf-8')
           for marker in ('fairlady_v52_open_tag', 'fairlady_v52_log_open',
                          'S6.27 ODIR_ERR_%d', 'S6.27 OCACHE_ERR_%d',
@@ -1107,6 +1130,9 @@ jobs:
                          'get_saved_state_reg(state, 28)',
                          'get_saved_state_fp(state)'):
               assert marker in built_sleh, f'v60 user BRK register dump did not land in built sleh: {marker}'
+          for marker in ('fairlady_v61_trace_brk(fairlady_p',
+                         'fairlady_v61_trace_brk'):
+              assert marker in built_sleh, f'v61 persistent BRK note call did not land in built sleh: {marker}'
           built_panic = Path('out/fairlady/xnu12377/src/bsd/dev/fairlady/fairlady_panic.c').read_text(encoding='utf-8')
           for marker in ('FAIRLADY_PANIC_REASON_MAX 1024U', 'char buf[FAIRLADY_PANIC_REASON_MAX]'):
               assert marker in built_panic, f'v50 panic buffer did not land in built fairlady_panic.c: {marker}'

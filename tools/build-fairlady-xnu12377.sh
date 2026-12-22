@@ -321,6 +321,23 @@ if ! grep -q 'fairlady_v60_trace_brk' "$SRC/bsd/kern/kern_exec.c" ||
   echo "BLOCKED: v60 BRK register/message detail dump missing" >&2
   exit 1
 fi
+# v61 patch 0024: persistent V61BRK note in mailbox panic_reason (no name/static gate).
+if ! grep -q 'fairlady_v61_trace_brk' "$SRC/bsd/kern/kern_exec.c"; then
+  if grep -q 'V61BRK' "$SRC/bsd/kern/kern_exec.c"; then
+    echo "BLOCKED: partial v61 patch 0024 state in $SRC" >&2
+    exit 1
+  fi
+  git -C "$SRC" apply --whitespace=nowarn "$REPO/xnu12377/patches/0024-fairlady-v61-brk-note.patch"
+fi
+if ! grep -q 'fairlady_v61_trace_brk' "$SRC/bsd/kern/kern_exec.c" ||
+   ! grep -q 'V61BRK v60done=%d' "$SRC/bsd/kern/kern_exec.c" ||
+   ! grep -q 'fairlady_live_set_diag_note(fairlady_v61_note);' "$SRC/bsd/kern/kern_exec.c" ||
+   ! grep -q 'fairlady_v61_trace_brk(fairlady_p' "$SRC/osfmk/arm64/sleh.c" ||
+   ! grep -q 'fairlady_live_set_diag_note' "$SRC/osfmk/console/fairlady_early_screen.c" ||
+   ! grep -q 'fairlady_live_copy_reason(m->panic_reason' "$SRC/osfmk/console/fairlady_early_screen.c"; then
+  echo "BLOCKED: v61 persistent BRK note instrumentation missing" >&2
+  exit 1
+fi
 if ! grep -q 'FAIRLADY XNU V43 LIVE_OBSERVER MAILBOX' "$SRC/osfmk/console/fairlady_early_screen.c" ||
    ! grep -q 'fairlady_live_write_panic' "$SRC/osfmk/console/fairlady_early_screen.c" ||
    ! grep -q 'FAIRLADY_LIVE_MAGIC' "$SRC/osfmk/console/fairlady_live.h"; then

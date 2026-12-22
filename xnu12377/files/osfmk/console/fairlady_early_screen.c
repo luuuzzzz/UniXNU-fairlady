@@ -350,6 +350,20 @@ fairlady_live_set_substage_code(f_u32 code)
 	fairlady_live_commit();
 }
 
+/* v61: persistent diagnostic note mirrored into the 1024-byte mailbox
+ * panic_reason slot (printed by the UEFI live report as panic_reason=).
+ * Used for the BRK #0 x0 assertion string so later ring churn cannot erase it. */
+void
+fairlady_live_set_diag_note(const char *note)
+{
+	volatile FAIRLADY_LIVE_MAILBOX *m = fairlady_live_ptr();
+	if (m == (volatile FAIRLADY_LIVE_MAILBOX *)0) {
+		return;
+	}
+	fairlady_live_copy_reason(m->panic_reason, (f_u32)sizeof(m->panic_reason), note);
+	fairlady_live_commit();
+}
+
 static void
 fairlady_live_add_log(volatile FAIRLADY_LIVE_MAILBOX *m, f_u32 stage,
     const char *label, f_u64 now)

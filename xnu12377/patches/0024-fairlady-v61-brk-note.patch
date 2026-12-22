@@ -1,0 +1,110 @@
+diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
+index 5eb3318..63f59bc 100644
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -9712,3 +9712,82 @@
+ 	    (unsigned int)(fairlady_off / 40), fairlady_safe);
+ 	fairlady_live_trace_stage(668U, fairlady_label);
+ }
++
++/*
++ * v61: persistent BRK #0 diagnostic note.  The v60 one-shot ring dump did not
++ * appear in the v60 run; this path has no process-name gate and no static
++ * one-shot state.  It mirrors the first x0 C string (the FBSDisplayMode
++ * assertion text) into the existing 1024-byte mailbox panic_reason field as a
++ * V61BRK ... note, which the UEFI live report prints on every poll as
++ * panic_reason=.  It also emits one ring marker with the v60 done flag.
++ */
++extern void fairlady_live_set_diag_note(const char *label);
++
++static char fairlady_v61_note[1024];
++static char fairlady_v61_msg[384];
++
++void
++fairlady_v61_trace_brk(proc_t p, unsigned int esr, unsigned long long pc,
++    unsigned long long lr, const unsigned long long *regs)
++{
++	const char *fairlady_name;
++	char fairlady_short[24];
++	char fairlady_label[48];
++	char fairlady_c;
++	user_size_t fairlady_len = 0;
++	int fairlady_err = -1;
++	size_t fairlady_i;
++	size_t fairlady_actual = 0;
++
++	if (p == NULL || regs == NULL) {
++		return;
++	}
++	/* Only BRK #0 (ESR 0xf2000000) carries the FBSDisplayMode assertion. */
++	if (esr != 0xf2000000U) {
++		return;
++	}
++	fairlady_name = proc_best_name(p);
++	if (fairlady_name == NULL) {
++		fairlady_name = "?";
++	}
++	for (fairlady_i = 0; fairlady_i < 16 && fairlady_name[fairlady_i] != '\0'; fairlady_i++) {
++		fairlady_c = fairlady_name[fairlady_i];
++		if (fairlady_c < 0x20 || fairlady_c > 0x7e) {
++			fairlady_c = '.';
++		}
++		fairlady_short[fairlady_i] = fairlady_c;
++	}
++	fairlady_short[fairlady_i] = '\0';
++	fairlady_err = copyinstr((user_addr_t)regs[0], fairlady_v61_msg,
++	    sizeof(fairlady_v61_msg) - 1, &fairlady_len);
++	if (fairlady_err != 0) {
++		fairlady_len = 0;
++	}
++	if (fairlady_len >= sizeof(fairlady_v61_msg)) {
++		fairlady_len = sizeof(fairlady_v61_msg) - 1;
++	}
++	fairlady_v61_msg[fairlady_len] = '\0';
++	while (fairlady_actual < fairlady_len && fairlady_v61_msg[fairlady_actual] != '\0') {
++		fairlady_c = fairlady_v61_msg[fairlady_actual];
++		if (fairlady_c == '\n' || fairlady_c == '\r' || fairlady_c == '\t') {
++			fairlady_c = ' ';
++		}
++		if (fairlady_c < 0x20 || fairlady_c > 0x7e) {
++			fairlady_c = '.';
++		}
++		fairlady_v61_msg[fairlady_actual] = fairlady_c;
++		fairlady_actual++;
++	}
++	fairlady_v61_msg[fairlady_actual] = '\0';
++	snprintf(fairlady_v61_note, sizeof(fairlady_v61_note),
++	    "V61BRK v60done=%d name=%s pid=%x esr=%x pc=%llx lr=%llx "
++	    "x0=%llx x1=%llx x2=%llx x3=%llx x4=%llx x5=%llx x6=%llx x7=%llx "
++	    "err=%d len=%u msg=%s",
++	    fairlady_v60_detail_done, fairlady_short, proc_getpid(p), esr, pc, lr,
++	    regs[0], regs[1], regs[2], regs[3], regs[4], regs[5], regs[6], regs[7],
++	    fairlady_err, (unsigned int)fairlady_actual, fairlady_v61_msg);
++	fairlady_live_set_diag_note(fairlady_v61_note);
++	snprintf(fairlady_label, sizeof(fairlady_label), "V61 %x %x %llx d%d",
++	    proc_getpid(p), esr, pc, fairlady_v60_detail_done);
++	fairlady_live_trace_stage(667U, fairlady_label);
++}
+diff --git a/osfmk/arm64/sleh.c b/osfmk/arm64/sleh.c
+index a53cd6d..38e1d95 100644
+--- a/osfmk/arm64/sleh.c
++++ b/osfmk/arm64/sleh.c
+@@ -1546,6 +1546,8 @@
+ extern void fairlady_v59_trace_brk(proc_t p, unsigned int esr, unsigned long long pc, unsigned long long lr);
+ extern void fairlady_v60_trace_brk(proc_t p, unsigned int esr, unsigned long long pc,
+     const unsigned long long *regs);
++extern void fairlady_v61_trace_brk(proc_t p, unsigned int esr, unsigned long long pc,
++	    unsigned long long lr, const unsigned long long *regs);
+ 
+ static void
+ handle_user_breakpoint(arm_saved_state_t *state, uint64_t esr __unused)
+@@ -1573,6 +1575,9 @@ handle_user_breakpoint(arm_saved_state_t *state, uint64_t esr __unused)
+ 		    (unsigned long long)get_saved_state_lr(state));
+ 		fairlady_v60_trace_brk(fairlady_p, (unsigned int)esr,
+ 		    (unsigned long long)get_saved_state_pc(state), fairlady_regs);
++		fairlady_v61_trace_brk(fairlady_p, (unsigned int)esr,
++		    (unsigned long long)get_saved_state_pc(state),
++		    (unsigned long long)get_saved_state_lr(state), fairlady_regs);
+ 	}
+ 	mach_exception_data_type_t codes[2]  = {EXC_ARM_BREAKPOINT};
+ 	mach_msg_type_number_t     numcodes  = 2;
