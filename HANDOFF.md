@@ -1,61 +1,66 @@
-# HANDOFF — fairlady (OnePlus 15T / PLZ110 / SM8850) v69 停点（CI 成功 + RAM-only 实机：WI 生效，SpringBoard 仍因 Camera secure indicator NSException 退出）
+# HANDOFF — fairlady (OnePlus 15T / PLZ110 / SM8850) v70 停点（CI 成功 + RAM-only 实机：ExclaveOS SILManager graft，SpringBoard 首次输出原生 UI chrome，非完整锁屏/桌面）
 
-更新时间：2026-12-23 · 实现/CI head `292c91c`（父 `f4519d7`、`5173b8f`；`e26f0b4` 为原始实现），分支 `bringup/m0-build-chain`，fork `luuuzzzz/UniXNU-fairlady`。本轮为 RAM-only，未写 GPT/UFS/unixnu/NVRAM，未 flash/erase，未改 PE32，未绕任何门禁；设备已自动回 Flyme/ADB `3B164G01TZH00000`，无需用户操作。
+更新时间：2026-12-23 · 实现/CI head `c0a6435`（`c0a6435d81ba51165e4862d5a473d55ec7bfd7b8`，父 `76483bf`、`dafa705`、`d60f8fd`），分支 `bringup/m0-build-chain`，fork `luuuzzzz/UniXNU-fairlady`。本轮为 RAM-only，未写 GPT/UFS/unixnu/NVRAM，未 flash/erase，未改 PE32，未绕任何门禁；设备已自动回 Flyme/ADB `3B164G01TZH00000`，无需用户操作。
 
 ## 1. 当前停点
 
-- **一句话**：v69 修复 `PRIV_WORK_INTERVAL` 拒绝与 CA_CLIENT work interval 硬失败，xnu CI run `51219514161` success（artifact `fairlady-xnu-115`）；官方载荷 RAM-only 运行 120s 无 panic、到点 `oem reboot` 自动回 Android。`FBSDisplayMode` 断言仍未复现，但 SpringBoard 仍被未捕获 NSException 击穿：`+37.698s` stderr 完整捕获 `*** Terminating app due to uncaught exception 'CASecureIndicatorLayerInvalidName', reason: 'Invalid indicator name Camera' ***`（pid226，`EX 226 6` +37.707s）。屏幕 17.2–108.0s 为黑底静态白色 Apple logo + 底部诊断单行，**不是锁屏/桌面，触控未验证**。
-- **下一阻塞**：SpringBoard `CASecureIndicatorLayerInvalidName` / `Invalid indicator name Camera` 的调用方与最小修复；另需解释 backboardd 两次 `rv=6`、SpringBoard pid269 `rv=f`、+47.8s 大批 daemon `rv=9`。
+- **一句话**：v70 在 `kern_exec.c` 建立 synthetic ExclaveOS 目录链并把两条硬编码 ExclaveOS 路径 alias 到 OS 的 `SILManager.framework`，xnu CI run `51241188007` attempt3 success（artifact `fairlady-xnu-117`）；唯一一次 RAM-only 运行 120s 无 panic、到点 `oem reboot` 自动回 Android。`FBSDisplayMode` 与 v69 的 `CASecureIndicatorLayerInvalidName` / `Invalid indicator name Camera` 在 96 份日志中均 0 命中；SpringBoard 首次实例存活约 29.4s，并在 47.7s 输出右上电池轮廓/红色低电量、底部 home indicator、右下 info 按钮等**真实原生 UI chrome**。62.1–107.7s 中心仅静态 62×62 spinner，主区逐像素完全静止；**不是完整锁屏/桌面，触控未验证**；底部 V31 诊断统计行仍叠加。
+- **下一阻塞**：SpringBoard pid186 在约 +49.996s 被 SIGKILL(`rv=9`) 的触发者；backboardd `EX 181 rv=6`；pid234 重启后静态菊花/画面不刷新；ExclaveOS `S6.27 EXO_*` 直接 marker 被 48 槽 stage ring 高频事件覆盖未留存。
 - **硬约束状态**：仅 `adb reboot bootloader`、`fastboot boot`、`fastboot stage`、`oem ramdisk`、`oem screenshot`、`oem live-log`、`oem reboot`。无 flash/erase/UFS/GPT/unixnu/NVRAM 写，未持久化 `set_active`，未改 `kernel.json`/`payload.json` 资格。
 
-## 2. v69 静态定位与最小修改
+## 2. v70 静态方案与最小修改
 
-- `xnu12377/patches/0030-fairlady-v69-work-interval.patch`：135 行，4,676 B，SHA-256 `659f4ce9c44ac0b325c0a992e43b45879028922c96747f3a95c1ca4440ef5cd3`（rebase 到 annibale 92 补丁应用后上下文）：
-  1. `bsd/kern/kern_priv.c::priv_check_cred()`：MAC 检查前仅对 `PRIV_WORK_INTERVAL` 直接 `return 0`，其他权限不变。
-  2. `osfmk/kern/work_interval.c::kern_work_interval_create()`：非 app CA_CLIENT 不再 `KERN_NOT_SUPPORTED`；非 app 分支和第二次 `task_set_ca_client_wi()` 失败均置 `WORK_INTERVAL_FLAG_IGNORED`（0x20）后继续创建/返回成功。
-  3. `bsd/kern/sys_work_interval.c`：只读遥测 `fairlady_early_log_event(669U, ...)`，只记录 SpringBoard/backboardd/chronod 或任意错误，标签 `WI<phase> <name6><pid> f<flags> e<err> k<kret>`；`f` 为调用方输入 `wicp_create_flags`，不是 OR 后 ignored 位。
-- 门禁：`tools/build-fairlady-xnu12377.sh`、`.github/workflows/xnu.yml` 加入 0030 防半应用、`git apply`、`WORK_INTERVAL_FLAG_IGNORED` marker 与 built-tree 断言，保留全部既有 fail-closed 检查。
-- 提交历史：`e26f0b4`（实现）→ `5173b8f`（补 `current_proc` 头）→ `292c91c`（rebase 0030；最终 CI head）。
+- `xnu12377/patches/0031-fairlady-v70-exclaveos-graft.patch`：132 行，5,106 B，SHA-256 `8a11ffe35c3d54825ec56a5f5e3d1241f5a14f819b2f8b68fbd5c8e60fd82240`：
+  1. `bsd/kern/kern_exec.c` 在 `_load_init_program` 的 Data mount 成功后、`S6.27 DATA_READY` 之后建立 synthetic ExclaveOS 目录链，把两条硬编码 ExclaveOS 路径 alias 到 `/System/Library/PrivateFrameworks/SILManager.framework`。
+  2. probe `cam_mic.plist/bin` 与 `cursor.plist/bin`；置 stage marker `652/653/656/657` 与 `S6.27 EXO_SYNTH_%d` / `EXO_SYNTH_OK` / `EXO_VISIBLE` / `EXO_LOOKUP_%d`。
+- 反汇编：独立 `_fairlady_v70_prepare_exclaveos` 不存在，确认内联进 `_load_init_program` `0xfffffff00e95a820`；`_fairlady_v70_exclave_entries` `0xfffffff007236100`；`0xfffffff00e95ab08..0xfffffff00e95ac90` 为 10 项 entries 循环，含 `bl 0xfffffff00e988a8c <_sysctlbyname>`（`_kernel_sysctlbyname`）、probes/vnode_lookup 与 stage alias 652/653/657。
+- 门禁：`tools/build-fairlady-xnu12377.sh`、`.github/workflows/xnu.yml` 加入 0031 防半应用、`git apply`、source marker 与 built-tree 断言，保留既有 fail-closed 门禁；未改厂商 PE32。
 
 ## 3. CI、产物与静态核对
 
 | 项 | 结果 |
 | --- | --- |
-| 首跑失败 `51204604005` | head `5173b8f`，`git apply` 0030 因上下文失败；日志 `v69/ci-51204604005-failed.log` 原样归档 |
-| 最终成功 `51219514161` | `xnu.yml`，branch `ci/v69-intel-c`，head `292c91c5614cb94e8d37e02606e36f6090fa5073`，job `158213974156`，runner `GitHub Actions 1000000456`，`2026-12-23T01:53:50Z→02:08:01Z` success；元数据 `v69/ci/xnu-51219514161-success.json`、`xnu-51219514161-jobs.json` |
-| artifact | `fairlady-xnu-115` id `17618460233`，235,939,273 B，created `02:07:46Z`；zip `v69/gh-xnu-51219514161/v69-artifact.zip` SHA-256 `7cd0a9d712aa252daaec0562c88a8831f59d656f1bea61ede13066cbb9ddf83c` |
-| kernel | `v69/kernel-v69.macho` 138,801,368 B SHA-256 `e510ae376ca94ca4045647aab809eb533cf197f7ee7bd89b5a4aef094d432945` |
-| kernel.json | `v69/kernel-v69.json` 15,342 B SHA-256 `2e8970b058fb8006a70e1988db065c72403375a1682517795712dc88e27653ce`；`loadable=true`, `instruction_relocation_complete=true`, `runtime_qualified=true`, `device_runtime_tested=false`（原样未改） |
-| payload | `v69/Mu-fairlady-payload-v69.img` 167,772,160 B SHA-256 `3a761dc8a4197e03ac0c55ea7138ccc13a0dfbbab673c1199a5620b46d1d359a`；`payload-v69.json` 2,093 B SHA-256 `fcecb0984f1e76e7c61dd7c6b1ec7b93c4dfbc8b4ec789857905aed728f9098a`；`verify-v69.log` `verified: true` |
-| ADT/trustcache/ramdisk | ADT 16,644 B `2222d5de393ce3bf09fe8dbec5fa63b33a08f64f1364414b2c5e0b00034730db`；trustcache 89,080 B `ff0ed48a9c18276919faa745dff17f01e4874f083f460a06fdc0aec47492ee1c`（3 modules/3708 entries）；ramdisk 1,085,568 B `de31befd12830db2f712dd5a7b6ffefb4f52795bd7588ce90c16dfe04bc1f6ed`（44 GiB packed） |
-| firmware & script | `v69/Mu-fairlady-v69.img` 3,313,664 B SHA `2de26c5dc4718cd7d1984b54c5b9244dde1f989ec7a087b533b67e10f80f13d0`（复用 v68）；`v69/run-v69.ps1` 11,887 B SHA `80ebc8e7e6aa733176c35d315024d672adee1d3ffa7f24f3b63dc3d09484712d`（payload 守卫 `3a761dc8...`） |
-| 静态核对 | `v69/static-checks.log`：`_priv_check_cred` `cmp w1,#0x3f0` / `cmp w1,#0x2711` 两路返回 0；`_kern_work_interval_create` `0xfffffff00e3e3ce4 orr w23,w27,#0x20`、`0xfffffff00e3e3cf8 csel w27,w27,w23,ne`；`_fairlady_v69_wi_trace` 存在；`payload-build-v69.log` 5,990 B |
+| Actions run | `xnu.yml` run `51241188007`，`run_attempt=3`，`run_number=117`，head `c0a6435d81ba51165e4862d5a473d55ec7bfd7b8`，工作流分支 `bringup/m0-build-chain`；created `03:49:26Z`、attempt3 `04:21:15Z` 开始、`04:48:46Z` 更新 success；job `158294016528`（`build`，`macos-15-intel`，runner `GitHub Actions 1000000473`，`04:25:23Z→04:48:45Z` success）。attempt1/2 hosted runner 未获配取消，备份 run `51246133740`/`51246185718` cancelled；日志 `v70/ci/actions-xnu12377-build.log` 原样归档 |
+| artifact | `fairlady-xnu-117` id `17626728791`，235,942,222 B，digest `sha256:3cbde7b50cf2300048b30c4087447f6e3f1a01c5abad40221043e5230bc1a823`；本地 zip `v70/gh-xnu-51241188007/v70-artifact.zip` 一致 |
+| kernel | `v70/kernel-v70.macho` 138,801,504 B SHA-256 `ed0643817832b181f4f73d0b341834c498db6d2c2333479933a48b8bd7e248ee` |
+| kernel.json | `v70/kernel-v70.json` 15,342 B SHA-256 `116472513c593446a50a20f562291186a738f8315737a633e454aa9e17ab2ada`；`loadable=true`、`instruction_relocation_complete=true`、`runtime_qualified=true`、`device_runtime_tested=false`（原样未改） |
+| payload | `v70/Mu-fairlady-payload-v70.img` 167,772,160 B SHA-256 `0cc437746205920c5b7d64b86ada0a47e07309ae4283e0b953a8cc1ba9e6a44a`；`v70/payload-v70.json` 2,093 B SHA-256 `f76876446ba7891a6c1e47104723da4819b3e0263be030ab05e030b46cd35cb6`；`verify-v70.log` `verified: true` |
+| ADT/trustcache/ramdisk | ADT 16,644 B `3171e1126971a05b6f6697669335f031cfd528e0de02ed7c65b61b608da2f870`（root XML `47c220290784500c25f0105884a3dd435aef40926c82d454c6721a4dae72d7ad`）；trustcache 89,080 B `ff0ed48a9c18276919faa745dff17f01e4874f083f460a06fdc0aec47492ee1c`；ramdisk 1,085,568 B `de31befd12830db2f712dd5a7b6ffefb4f52795bd7588ce90c16dfe04bc1f6ed`（44 GiB packed）；kernel args 同 v69（`fbwidth=1206 fbheight=2622 fbpitch=460`） |
+| firmware & script | `v70/Mu-fairlady-v70.img` 3,313,664 B SHA `2de26c5dc4718cd7d1984b54c5b9244dde1f989ec7a087b533b67e10f80f13d0`（与 v69 字节一致）；`v70/run-v70.ps1` 11,887 B SHA `05c7b43b8c4c67b10d27ee78fb2265d6e26bce04e618e0213fbbcec93f5861d1`（payload 守卫 `0cc43774...`） |
+| 静态/门禁 | `v70/static-checks.log` 5,126 B SHA `6eb660380481815f236c74c7fd4bd791902edac5ede51910a4e1d083caf3d01f`；`strings` 命中全部 V70 printf/EXO marker/两条 ExclaveOS 路径/SILManager target；`v70/final-checks.log` TOML/YAML/validate 11/11/test-adt 6/test-upstream 6/bash -n/git diff --check 全 OK |
 
-## 4. 实机记录（实际启动两次的偏差必须保留）
+## 4. 实机记录（唯一一次 RAM-only）
 
-1. **abort1**：10:30:16 尝试，手机不在 ADB/fastboot，`rc=12 elapsed=1.7s`，未启动；`run-v69-abort1.*`、`fastboot_v69-abort1.log` 归档。
-2. **第一次实际启动（旧载荷，偏差，不作为验收）**：10:29:29.781 开始，Windows `C:\Users\Administrator\Doubao\chats\2026-12-23\new-chat\v69`；旧载荷 SHA `589c6e8be460de0fab063041684670271f1348a2254c18b6136dfde35b75d893`、旧脚本 SHA `4513b26cacf1589d08e911a1ca12f21df7fc56bca120a8ce0319c4c0516e682f`（守卫旧 hash）。20 live-log（001、003–021）+ 2 BMP；`41.40s` 自动 Android ADB 回连，`rebootSent=False resetSeen=True captures=22`，`RC=0`。证据 zip `v69/evidence-v69-windows.zip` 110,335 B SHA `595f01db17358810f0ced90fc59cbda97e5bf9ae63cdf1dba6790ad8bd732c64`，解压小文本/2 JPG 在 `v69/evidence-v69/first-run-stale-payload/`。该次捕获 stage 669 `WIC backbo62 f40000083 e0 k0`、`WIC backbo62 f200000c3 e0 k0`（`e0 k0`），并见 `CASecureIndicatorLayerInvalidName`/`Camera` 与 pid27 `EX 27 6`。
-   - **根因（已核对）**：`https://aka.doubaocdn.com/s/hQUN2IF3Lu` 当前仍返回旧 589c（10:40 VM 实测）；该链接不能用于重跑 v69。
-3. **第二次实际启动（官方当前载荷，验收依据）**：Windows `C:\Users\Administrator\Doubao\chats\2026-12-17\new-chat-2\v69`，10:31:09.323 开始，脚本 `80eb...`、payload `3a76...`、固件 `2de26...`。
-   - 时间线：10:31:15.149 `adb reboot bootloader` exit0；10:31:23.926 bootloader（8.8s）；10:31:24.209 `fastboot boot` exit0；10:31:51.527 `fairlady-uefi`（27.3s）；10:31:56.992 `fastboot stage` exit0；10:31:57.067 `oem ramdisk` exit0；截图 2.01/17.17/32.31/47.40/62.43/77.49/93.11/108.68s；10:33:57.746 在 120.68s 发 `oem reboot` exit0；10:34:10.553 在 133.45s 观察 Android ADB `3B164G01TZH00000 transport_id:2`；`rebootSent=True resetSeen=True resetAt=133.4468724 captures=102`；`RC=0 elapsed=182.3s`。
-   - 采集：94 live-log（001–094）+ 8 BMP（9,630,774 B each）+ `fastboot_v69.log` 49,695 B + `run-v69.out.txt` 49,900 B + `run-v69.rc.txt` 29 B + abort1 3 文件 = 108 文件；`v69/windows-sha256-v69.txt` 108/108 OK；`v69/evidence-v69-windows-120s.zip` 379,032 B。
-   - 94/94 `panic=0`；检索 `FBSDisplayMode`/`V61BRK`/`preferredScale` 0 命中。末份 `v69_live_log_094_120p0s.txt`：`heartbeat=30167 stage=479 stage_count=1770 panic=0 fault=9465 banner=0`；`screen_ready=1 fb=1216x2640 row=4864 elapsed=118.881s`；`stage_label=S6.30 XR 38 2 9`；`substage=1 label=S6.28 AMFI Q6 launchd_cache_loader 1`；`panic_reason=V68 W68=1 e=0 p=5 b=8806 s=8806 r=1`。
-   - 进程：chronod `SP 103` +6.278s → `EX 103 9` +47.814s；backboardd `EX 62 6` +38.471s、`EX 245 6` +41.289s；SpringBoard `SP 212` +25.960s → `EX 212 6` +29.050s，`EX 226 6` +37.707s，`EX 269 f` +45.495s；+28.971s 见 `libc++abi ... uncaught exception of type NSException` 与 `ACM: LibCall_ACMContextCreate: returning, err = -5.`；+37.698s 完整见 `CASecureIndicatorLayerInvalidName` / `Invalid indicator name Camera`；+47.798–47.924s 大量 daemon `rv=9`，+56.239s `CommCenter EX 93 0`，+56.796s `configd EX 38 9`。
-   - work interval：官方运行采样环没有保留 stage669/WI 行（backboardd/MG 高频 `B.*` 刷新），仅第一次旧载荷日志有两条 `e0 k0`；同一内核，不能据此断言官方运行未调用。
-   - 屏幕：BMP→JPG 目视（`v69/evidence-v69/runtime/`）：2.0s `FAIRLADY XNU V31 / ULTRA-EARLY SCREEN MARKER` + `V31 LOGO MODE S6.36 S6.03 IOFINDBSD_WAIT_BOOT_MATCHING`；17.2–108.0s 纯黑背景 + 静态白色 Apple logo + 底部诊断单行（`HK=9465 VFOK=5986 VFFL=213 VFR=0x00000000 FAST=3266 REC=0 FE=9465 PAN=0`）；非锁屏/桌面、触控未验证。
-   - 两次差异（旧 589c +41.4s 自发回 Android vs 官方 3a76 120s 存活并由主机复位）尚未静态定位，不推测；以第二次 120s 完整日志为验收依据。
+- **Windows 目录**：`C:\Users\Administrator\Doubao\chats\2026-12-17\new-chat-2\v70`。13:08:05.020 CST 开始，脚本 `run-v70.ps1`、payload `0cc43774...`、固件 `2de26c5d...`。
+- **时间线**：13:08:05.565 下发 `adb reboot bootloader`，13:08:11.084 exit0；13:08:19.923 bootloader（8.8s）；13:08:20.202 `fastboot boot` exit0；13:08:47.386 `fairlady-uefi`（27.2s）；13:08:52.893 `fastboot stage` exit0；13:08:52.953 `oem ramdisk` exit0；截图脚本时刻 2.01/16.5/31.6/47.7/62.1/77.2/93.3/107.7s；13:10:53.400（120.45s）`oem reboot` exit0；13:11:06.139（133.17s）Android ADB `3B164G01TZH00000` 回连；`rebootSent=True resetSeen=True resetAt=133.1669222 captures=104`；脚本 exit0，总耗时约 181.1s。
+- **采集**：96 live-log（`v70_live_log_001_2p0s.txt`…`096_119p2s.txt`，elapsed 0.921–118.132s）+ 8 BMP（每张 9,630,774 B，1216×2640×24bpp）+ `fastboot_v70.log` 50,704 B + `run-v70-console.log` 50,371 B + `run-v70.ps1` + `windows-sha256-v70-inputs.txt` = 108 文件；`v70/windows-sha256-v70.txt` 108/108 OK；原始 zip `v70/evidence-v70-windows-120s.zip` 343,402 B SHA `636365ebd22c185e3f8552e78d038de59639dc78405749061c4b843e759c69be`。
+- **日志**：96/96 `panic=0`。末份 `v70_live_log_096_119p2s.txt`：`heartbeat=26474 stage=479 stage_count=1628 panic=0 fault=8281 banner=0`；`screen_ready=1 fb=1216x2640 row=4864 elapsed=118.132s`；`stage_label=S6.30 XR 38 2 9`；`substage=1 sub_count=0 label=S6.28 AMFI Q6 launchd_cache_loader 1`；`panic_reason=V68 W68=1 e=0 p=5 b=8806 s=8806 r=1`；fault `hk=8281 vf_ok=5566 vf_fail=226 fast_ok=2489 recover_ok=0`。96 份日志中 `FBSDisplayMode`/`CASecureIndicatorLayerInvalidName`/`Invalid indicator name Camera`/`uncaught exception`/`preferredScale` 均 0 命中。
+- **ExclaveOS marker 限制**：96 live-log 与 8 BMP 均未直接找到 `S6.27 EXO_*`、stage 652/653/656/657 或屏幕 `FAIRLADY XNU V70 EXCLAVEOS`。首份 elapsed 0.921s 为 `S1 START_ENTRY`；第二份 2.639s 已 `stage_count=501`、ring 从 `#458 (+2.001s)` 起，约 500 条高频 S6.27 事件覆盖瞬态 marker。**不能宣称直接观测到 patch 成功 marker，只记行为支持证据。**
+- **进程**：
+  - `watchdogd`：SP53 +4.166s→EX53 0 +9.806s；SP203 +28.891s→EX203 0 +50.051s；SP228 +50.156s。
+  - `SpringBoard`：SP186 +20.577s（+23.1–25.98s stderr 仅 objc duplicate-class 警告：`ReplayKit`/`AudioConferenceControlCenterModule.bundle`、`MobileStoreDemoKit`/`StoreDemoPlugin.servicebundle`，无 NSException/Camera 文本）→EX186 **rv=9** +49.996s（SIGKILL，约存活 29.42s）；SP234 +51.944s，至 118.132s 未见 EX234（约 66s；stderr 仅截断时间戳/前缀片段）。
+  - `backboardd`：SP62 +4.179s→EX181 rv=6 +48.930s；+49.93–50.00s、+51.4–54.46s 仍有 B.* I/O 查询遥测，新 SP 事件未留存。
+  - `chronod`：SP107 +7.255s→EX107 rv=9 +59.396s（约 52.1s；v69 +47.814s）。
+  - `CommCenter EX 93 9` +70.306s、`configd EX 38 9` +70.310s；+56.35/+56.71/+59.32s 三波 daemon rv=9/f；SpringBoard 186 SIGKILL 早于 watchdogd 203 exit0 约 55ms，因果未证明。
+- **屏幕（BMP→JPG 见 `v70/evidence-v70/runtime/`）**：
+  - 2.0s：`FAIRLADY XNU V31 / ULTRA-EARLY SCREEN MARKER` 占位（nonblack 976,203）。
+  - 16.5s：黑底静态白色 Apple logo，无进度条（nonblack 50,822）。
+  - 31.6s：Apple logo 消失，仅底部诊断 stats 行（6,096 px，bbox y=2514..2534）。
+  - 47.7s：**SpringBoard 真实原生 UI chrome 出现**——右上电池轮廓+红色填充（54 个低电量红像素）、底部居中 home indicator、右下圆形 `i` info 图标；无 Apple logo/锁屏文字/壁纸；nonblack 14,763，bbox (0,78,1216,2616)；底栏仅 `HK=5313 VFOK=3810 VFFL=7 VFR=0X00000000 FAST=1496 REC=0 FE=5313 PAN=0`。
+  - 62.1/77.2/93.3/107.7s：中心静态 62×62 px spinner（bbox 577,1289–639,1351，nonblack 1,182）+ 底部 stats 行；四帧主区 y<2500 **numpy 逐像素完全相等（max diff 0）**；相邻帧 changed>8 仅 348/344/288 px（全在底部 y=2520..2534）。**不是完整锁屏/桌面，触控未验证**；底部 V31 诊断统计行仍残留覆盖。
 
 ## 5. 归档与同步
 
-- VM 归档：`docs/2026-12-23-v69-work-interval-unblock.zh.md`、`porting.toml`（firmware findings/completion/limits/next_action/evidence + device.summary）、`HANDOFF.md`、`v69/evidence-v69/runtime/runtime_result.json`、`v69-runtime-manifest.csv`、`v69_screens_120s_contact.jpg`、8 JPG、`v69/manifest-v69.json`、`v69/SHA256SUMS-v69.txt`、`v69/static-checks.log`、`v69/final-checks.log`。
+- VM 归档：`docs/2026-12-23-v70-exclaveos-silmanager.zh.md`、`porting.toml`（device.summary + firmware findings/completion/limits/next_action/evidence）、`HANDOFF.md`、`v70/evidence-v70/runtime/runtime_result.json`、`v70-runtime-manifest.csv`、8 JPG、`v70_screens_contact.jpg`（92,066 B SHA `ad0ce287b6ce7062c2c19ecadfccd2db0fe6c20169d3181de7cd86e525eeed0c`）、末帧 `v70_screen_087_107p7s.jpg`（63,370 B SHA `22fad374782dc5585770d7663c08b3cb66ee36b517a345d1dc6f2234e07fc7ae`）、`v70/manifest-v70.json`、`v70/SHA256SUMS-v70.txt`、`v70/static-checks.log`、`v70/final-checks.log`。
 - Git：VM 为唯一真源；大文件（img/macho/zip/bmp/jpg/evidence）不入 Git；Windows 无 git 为已知环境限制。
-- Windows 最终同步：已完成。`C:\Users\Administrator\Doubao\chats\2026-12-17\new-chat-2\v69\sync\` 接收 `sync-v69-text.tar.gz`（SHA-256 `be536b466fcc52cddb3e87f6b824324ad310b5468c0b3d29a40239708441d4c2`），同步集 21/21 文件逐项 SHA-256 MATCH；官方原始运行目录 108/108 文件逐项 MATCH；Windows 回执 `v69-sync-sha256.txt` 记 `SYNC_SUMMARY ok=21 bad=0`，控制台记 `RUN_108_SUMMARY ok=108 bad=0`。VM commit `9037052` 已 push fork；Windows 无 git 为已知环境限制，以 VM/CI 为准。
+- Windows 同步：待执行（见交付回执最终记录）。
 
-## 6. 下一步 v70
+## 6. 下一步 v71
 
-1. 静态反查 `CASecureIndicatorLayerInvalidName` 与 `"Camera"` secure indicator 的创建/注册调用方（SpringBoard/CoreAnimation/BackBoard），确认为何请求未注册的 Camera indicator（设备能力/MG 键/显示或前置摄像头状态缺失）；查 `pid269 f`、backboardd `rv=6` 前的 stderr，以及 +47.8s daemon `rv=9` 波是否 watchdogd/launchd 统一超时。
-2. 只做最小可审计修复或只读遥测，保留完整错误文本（不截断）；不改 GPT/UFS/unixnu/NVRAM、不改 PE32、不跳门禁；先静态+CI 成功，再最多一次 RAM-only；目标 SpringBoard/backboardd 持续存活、真实锁屏/桌面出现，触控阶段 D 另做。
-3. 归档轮次模板：docs/porting/runtime_result.json/manifest/SHA256SUMS/final-checks.log/HANDOFF，VM commit/push fork，Windows sync 逐项 SHA-256 MATCH；大文件 tar+SHA 同步、不入 Git。
+1. 静态反查 SpringBoard pid186 约 +49.996s 被 SIGKILL(`rv=9`) 的触发者（launchd job watchdog 超时/Jetsam/TCC/初始化阻塞）、backboardd EX181 `rv=6`、+56.3/+56.7/+59.3s daemon 批量 `rv=9/f` 是否同源；在 v71 只读遥测记录完整 exit/signal/调用归因。
+2. 关键 `S6.27 EXO_*` marker 增加持久化/独立快照，不再只写 last-48 ring；直接记录 `preferredScale`/display mode 返回值。
+3. 定位 pid234 重启后静态菊花、backboardd 重启后画面不刷新的首个缺失服务/XPC/权限/sandbox/entitlement 或 CoreAnimation/GPU/显示合成问题；让真实锁屏/桌面动态刷新，再隐藏/停止 V31 早期诊断占位行。
+4. 保持 RAM-only 与全部硬约束；先静态+CI success，再最多一次实机；触控按阶段 D 另做。
 
 ## 7. 硬约束
 
@@ -65,9 +70,8 @@
 
 ## 8. 路径索引（VM repo `/home/user/build/unixnu-fairlady`）
 
-- 文档：`docs/2026-12-23-v69-work-interval-unblock.zh.md`；配置记录：`porting.toml`、`HANDOFF.md`。
-- 构建：`v69/kernel-v69.macho`、`v69/kernel-v69.json`、`v69/Mu-fairlady-payload-v69.img`、`v69/payload-v69.json`、`v69/Mu-fairlady-v69.img`、`v69/run-v69.ps1`、`v69/gh-xnu-51219514161/v69-artifact.zip`、`v69/ci/*`、`v69/verify-v69.log`、`v69/payload-build-v69.log`、`v69/static-checks.log`。
-- 官方证据：`v69/evidence-v69/windows/v69/`（108 文件）、`v69/evidence-v69-windows-120s.zip`、`v69/evidence-v69/runtime/`（runtime_result.json、v69-runtime-manifest.csv、8 JPG、contact sheet）。
-- 旧载荷证据：`v69/evidence-v69-windows.zip`（26 文件）、`v69/evidence-v69/first-run-stale-payload/`、`v69/windows-sha256-v69-firstrun.txt`。
-- 归档清单：`v69/manifest-v69.json`、`v69/SHA256SUMS-v69.txt`、`v69/final-checks.log`、`v69/sync-v69-text.tar.gz`。
-- Windows 原始运行目录：官方 `C:\Users\Administrator\Doubao\chats\2026-12-17\new-chat-2\v69`；第一次旧载荷 `C:\Users\Administrator\Doubao\chats\2026-12-23\new-chat\v69`。
+- 文档：`docs/2026-12-23-v70-exclaveos-silmanager.zh.md`；配置记录：`porting.toml`、`HANDOFF.md`。
+- 构建：`v70/kernel-v70.macho`、`v70/kernel-v70.json`、`v70/Mu-fairlady-payload-v70.img`、`v70/payload-v70.json`、`v70/Mu-fairlady-v70.img`、`v70/run-v70.ps1`、`v70/gh-xnu-51241188007/v70-artifact.zip`、`v70/ci/*`、`v70/verify-v70.log`、`v70/payload-build-v70.log`、`v70/static-checks.log`。
+- 证据：`v70/evidence-v70/windows/`（108 文件）、`v70/evidence-v70-windows-120s.zip`、`v70/evidence-v70/runtime/`（runtime_result.json、v70-runtime-manifest.csv、8 JPG、contact sheet）。
+- 归档清单：`v70/manifest-v70.json`、`v70/SHA256SUMS-v70.txt`、`v70/final-checks.log`、`v70/sync-v70-text.tar.gz`。
+- Windows 原始运行目录：`C:\Users\Administrator\Doubao\chats\2026-12-17\new-chat-2\v70`。

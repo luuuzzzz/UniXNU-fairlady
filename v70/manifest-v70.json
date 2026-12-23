@@ -1,0 +1,145 @@
+{
+  "version": "v70",
+  "date": "2026-12-23",
+  "status": "CI_success_device_run_complete_ExclaveOS_SILManager_graft_FBSDisplayMode_and_Camera_exception_absent_SpringBoard_real_UI_chrome_once_then_static_spinner_not_lock_screen",
+  "device_runtime_tested": true,
+  "note": "RAM-only single boot completed 120.45s observation with 96 live-log + 8 BMP, all panic=0, oem reboot exit0 at 120.45s, Android ADB back at +133.17s; no GPT/UFS/unixnu/NVRAM writes; ExclaveOS direct S6.27 markers overwritten in last-48 stage ring (behavioral evidence only); real lock screen/desktop not reached, touch unverified.",
+  "artifacts": [
+    {
+      "path": "docs/2026-12-23-v70-exclaveos-silmanager.zh.md",
+      "bytes": 21923,
+      "sha256": "9816b7b9a36c34193b4e1475f8a78e1716e57d6e16ad379d85ee0525afbe947c"
+    },
+    {
+      "path": "porting.toml",
+      "bytes": 1176404,
+      "sha256": "4fcf37d57ce8bace17c1449996ab937907e9269ab697321cae2931665cfef7ad"
+    },
+    {
+      "path": "HANDOFF.md",
+      "bytes": 13118,
+      "sha256": "cc895fd91e393d0c450c468f821821ef8f6a2d4f58ea8692c0486757c98b22ab"
+    },
+    {
+      "path": "xnu12377/patches/0031-fairlady-v70-exclaveos-graft.patch",
+      "bytes": 5927,
+      "sha256": "8a11ffe35c3d54825ec56a5f5e3d1241f5a14f819b2f8b68fbd5c8e60fd82240"
+    },
+    {
+      "path": "v70/kernel-v70.json",
+      "bytes": 15342,
+      "sha256": "116472513c593446a50a20f562291186a738f8315737a633e454aa9e17ab2ada"
+    },
+    {
+      "path": "v70/payload-v70.json",
+      "bytes": 2093,
+      "sha256": "f76876446ba7891a6c1e47104723da4819b3e0263be030ab05e030b46cd35cb6"
+    },
+    {
+      "path": "v70/Mu-fairlady-v70.img",
+      "bytes": 3313664,
+      "sha256": "2de26c5dc4718cd7d1984b54c5b9244dde1f989ec7a087b533b67e10f80f13d0"
+    },
+    {
+      "path": "v70/run-v70.ps1",
+      "bytes": 11887,
+      "sha256": "05c7b43b8c4c67b10d27ee78fb2265d6e26bce04e618e0213fbbcec93f5861d1"
+    },
+    {
+      "path": "v70/static-checks.log",
+      "bytes": 5126,
+      "sha256": "6eb660380481815f236c74c7fd4bd791902edac5ede51910a4e1d083caf3d01f"
+    },
+    {
+      "path": "v70/final-checks.log",
+      "bytes": 4165,
+      "sha256": "647658b8775dbead6ab64659e9ed246d8dd768c8e6f783941e17650192562962"
+    },
+    {
+      "path": "v70/verify-v70.log",
+      "bytes": 1432,
+      "sha256": "4ab41d2c3de37167e8211844bf603aad984e294f4a18e4a510dc6af867b713a3"
+    },
+    {
+      "path": "v70/payload-build-v70.log",
+      "bytes": 5990,
+      "sha256": "20a7a765735fc5308f4603bba950e775664e90120bfb4ca671e4d995d88d1f1b"
+    },
+    {
+      "path": "v70/ci/xnu-51241188007-success.json",
+      "bytes": 12546,
+      "sha256": "3169a34bc966f2c23a434f8444afe1b7dc2c7277da17e75189c447076aa65144"
+    },
+    {
+      "path": "v70/ci/xnu-51241188007-jobs.json",
+      "bytes": 4599,
+      "sha256": "ac6d6f3d0219ae7da3c7d114c115a85021c49368439f254baba1724195bcae20"
+    },
+    {
+      "path": "v70/ci/xnu-51241188007-artifacts.json",
+      "bytes": 745,
+      "sha256": "41cde3f5d991b49b2ebf8dc37c3af9f758f511d311acfa0cb58d8cdeec7bb7dc"
+    },
+    {
+      "path": "v70/evidence-v70/runtime/runtime_result.json",
+      "bytes": 14922,
+      "sha256": "e6f2643afacb3fb1d2546334a0f6223cf79ffddc5a8c899eebec7bb2d48b570b"
+    },
+    {
+      "path": "v70/evidence-v70/runtime/v70_screens_contact.jpg",
+      "bytes": 92066,
+      "sha256": "ad0ce287b6ce7062c2c19ecadfccd2db0fe6c20169d3181de7cd86e525eeed0c"
+    },
+    {
+      "path": "v70/evidence-v70/runtime/v70_screen_087_107p7s.jpg",
+      "bytes": 63370,
+      "sha256": "22fad374782dc5585770d7663c08b3cb66ee36b517a345d1dc6f2234e07fc7ae"
+    },
+    {
+      "path": "v70/evidence-v70/windows/fastboot_v70.log",
+      "bytes": 50704,
+      "sha256": "4fdba2fe372dd7b8cf0f7541ec3084541975a3b875eb3e3ef28bc7ed0f92ae9f"
+    },
+    {
+      "path": "v70/evidence-v70/windows/run-v70-console.log",
+      "bytes": 50371,
+      "sha256": "52fc80bca45a83f02a91133a7a8a78b68ca8d2f33a844e03c2e6bc22c7b19249"
+    },
+    {
+      "path": "v70/evidence-v70/windows/windows-sha256-v70-inputs.txt",
+      "bytes": 270,
+      "sha256": "709a01ebc24eee9db5076f1b5086bf4ceef54a00e19a5d1840598138773319ee"
+    },
+    {
+      "path": "v70/evidence-v70/windows/v70_live_log_001_2p0s.txt",
+      "bytes": 1672,
+      "sha256": "8b2096625dc14d92f22c15562a444094b8fe138654a1e4911a5fabb056a44354"
+    },
+    {
+      "path": "v70/evidence-v70/windows/v70_live_log_096_119p2s.txt",
+      "bytes": 4664,
+      "sha256": "689ee4dd0a74c711b66f7ec492d15ae59334afa8f83947531b0a75a81e99d84d"
+    },
+    {
+      "path": "v70/evidence-v70-windows-120s.zip",
+      "bytes": 343402,
+      "sha256": "636365ebd22c185e3f8552e78d038de59639dc78405749061c4b843e759c69be"
+    },
+    {
+      "path": "v70/windows-sha256-v70.txt",
+      "bytes": 10008,
+      "sha256": "b3a9fa5778be04922c818d20f5766b2aa74a7d417543ddd3e14ae0330384c75e"
+    }
+  ],
+  "runtime_manifest_csv": {
+    "path": "v70/evidence-v70/runtime/v70-runtime-manifest.csv",
+    "bytes": 2667,
+    "sha256": "482537193317981ca4eb7cf68179072df0e5ec5cb822829b15ecb5f924e16d8b"
+  },
+  "known_limitations": [
+    "not full lock screen/desktop; 62.1-107.7s center spinner static and main area pixel-identical across 4 frames; touch unverified; bottom V31 diagnostic stats row still overlays frames",
+    "ExclaveOS S6.27 EXO_SYNTH/EXO_VISIBLE/EXO_LOOKUP markers and stage 652/653/656/657 not directly retained in 96 live-log/8 BMP (last-48 stage ring overwritten between elapsed 0.921s and 2.639s); SpringBoard no Camera exception and native UI chrome are supporting behavioral evidence only",
+    "preferredScale exact value not directly printed in v70 logs (only FBSDisplayMode absence)",
+    "SpringBoard pid186 SIGKILL rv=9 ~29.4s trigger, backboardd EX181 rv=6 cause, pid234 static spinner/no-refresh and post +70.31s ring silence not statically proven"
+  ]
+}
