@@ -575,6 +575,26 @@ if ! grep -q 'fairlady_v73_prepare_prefs();' "$SRC/bsd/kern/kern_exec.c" ||
   echo "BLOCKED: v73 prefs/abort-stack patch incomplete or weak" >&2
   exit 1
 fi
+# v74 patch 0036: persistent boot/open/readdir telemetry for ExclaveOS and
+# SILManager paths, to explain why SILManifest indicators.count == 0.
+if ! grep -q 'fairlady_v74_journalf' "$SRC/bsd/kern/kern_exec.c"; then
+  if grep -q 'V74E2' "$SRC/bsd/kern/kern_exec.c" ||
+     grep -q 'V74O %s %d rc=' "$SRC/bsd/vfs/vfs_syscalls.c" ||
+     grep -q 'fairlady_v74_dirent_trace' "$SRC/bsd/vfs/vfs_syscalls.c"; then
+    echo "BLOCKED: partial v74 patch 0036 state in $SRC" >&2
+    exit 1
+  fi
+  git -C "$SRC" apply --whitespace=nowarn "$REPO/xnu12377/patches/0036-fairlady-v74-exclaveos-open-trace.patch"
+fi
+if ! grep -q 'fairlady_v74_journalf("|V74E0 t=%d"' "$SRC/bsd/kern/kern_exec.c" ||
+   ! grep -q 'fairlady_v74_journalf("|V74E2 s=%d,%d,%d,%d,%d,%d,%d,%d,%d,%d"' "$SRC/bsd/kern/kern_exec.c" ||
+   ! grep -q 'fairlady_v74_journalf("|V74E5 d=%d,%d,%d,%d"' "$SRC/bsd/kern/kern_exec.c" ||
+   ! grep -q 'fairlady_v74_journalf(const char \*fmt, ...)' "$SRC/bsd/kern/kern_exec.c" ||
+   ! grep -q 'fairlady_v74_open_trace(p, v74path, error, flags);' "$SRC/bsd/vfs/vfs_syscalls.c" ||
+   ! grep -q 'fairlady_v74_dirent_trace(vp, vfs_context_proc(&context), error,' "$SRC/bsd/vfs/vfs_syscalls.c"; then
+  echo "BLOCKED: v74 ExclaveOS open/readdir telemetry patch incomplete or weak" >&2
+  exit 1
+fi
 if ! grep -q 'FAIRLADY XNU V43 LIVE_OBSERVER MAILBOX' "$SRC/osfmk/console/fairlady_early_screen.c" ||
    ! grep -q 'fairlady_live_write_panic' "$SRC/osfmk/console/fairlady_early_screen.c" ||
    ! grep -q 'FAIRLADY_LIVE_MAGIC' "$SRC/osfmk/console/fairlady_live.h"; then

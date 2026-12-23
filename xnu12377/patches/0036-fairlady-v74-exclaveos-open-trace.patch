@@ -1,0 +1,229 @@
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -8931,6 +8931,9 @@
+ 	"/private/preboot/Cryptexes/ExclaveOS/System/ExclaveKit/System/Library/PrivateFrameworks/SILManagerComponent.framework/secureindicatorassets/cursor.bin",
+ };
+ 
++/* Fairlady v74: compact persistent ExclaveOS/open/readdir telemetry. */
++extern void fairlady_v74_journalf(const char *fmt, ...);
++
+ static int
+ fairlady_v70_exclave_lookup(const char *path)
+ {
+@@ -8952,9 +8955,12 @@
+ 	char label[64];
+ 	int error = 0;
+ 	int visible = 0;
++	int syn_err[10];
++	int probe_err[4] = { 0, 0, 0, 0 };
+ 
+ 	printf("FAIRLADY XNU V70 EXCLAVEOS: synthetic tree + SILManager.framework aliases\n");
+ 	error = fairlady_v70_exclave_lookup(target);
++	fairlady_v74_journalf("|V74E0 t=%d", error);
+ 	if (error != 0) {
+ 		snprintf(label, sizeof(label), "S6.27 EXO_SYNTH_%d", error);
+ 		fairlady_early_screen_stage_alias(653, label);
+@@ -8974,7 +8980,9 @@
+ 		}
+ 		error = kernel_sysctlbyname("kern.apfs_synthetic", NULL, NULL,
+ 		    request, strlen(request));
++		syn_err[i] = error;
+ 		if (error != 0) {
++			fairlady_v74_journalf("|V74E1 i=%d e=%d", (int)i, error);
+ 			snprintf(label, sizeof(label), "S6.27 EXO_SYNTH_%d", error);
+ 			fairlady_early_screen_stage_alias(653, label);
+ 			printf("FAIRLADY XNU V70 EXCLAVEOS: synthetic %s failed errno=%d\n",
+@@ -8983,11 +8991,16 @@
+ 		}
+ 	}
+ 	fairlady_early_screen_stage_alias(652, "S6.27 EXO_SYNTH_OK");
++	fairlady_v74_journalf("|V74E2 s=%d,%d,%d,%d,%d,%d,%d,%d,%d,%d",
++	    syn_err[0], syn_err[1], syn_err[2], syn_err[3], syn_err[4],
++	    syn_err[5], syn_err[6], syn_err[7], syn_err[8], syn_err[9]);
+ 	for (size_t i = 0; i < sizeof(fairlady_v70_exclave_probes) /
+ 	    sizeof(fairlady_v70_exclave_probes[0]); i++) {
+ 		int probe_error = fairlady_v70_exclave_lookup(
+ 		    fairlady_v70_exclave_probes[i]);
++		probe_err[i] = probe_error;
+ 		if (probe_error != 0) {
++			fairlady_v74_journalf("|V74E3 i=%d e=%d", (int)i, probe_error);
+ 			snprintf(label, sizeof(label), "S6.27 EXO_LOOKUP_%d", probe_error);
+ 			fairlady_early_screen_stage_alias(657, label);
+ 			printf("FAIRLADY XNU V70 EXCLAVEOS: probe %s failed errno=%d\n",
+@@ -8996,6 +9009,19 @@
+ 		}
+ 		visible++;
+ 	}
++	fairlady_v74_journalf("|V74E4 p=%d,%d,%d,%d v=%d",
++	    probe_err[0], probe_err[1], probe_err[2], probe_err[3], visible);
++	{
++		int d0 = fairlady_v70_exclave_lookup(
++		    "/private/preboot/Cryptexes/ExclaveOS/System/ExclaveKit/System/Library/PrivateFrameworks/SILManagerAssets.framework");
++		int d1 = fairlady_v70_exclave_lookup(
++		    "/private/preboot/Cryptexes/ExclaveOS/System/ExclaveKit/System/Library/Frameworks/SILManagerComponent.framework/secureindicatorassets");
++		int d2 = fairlady_v70_exclave_lookup(
++		    "/System/Library/PrivateFrameworks/SILManager.framework/cam_mic.plist");
++		int d3 = fairlady_v70_exclave_lookup(
++		    "/private/preboot/Cryptexes/ExclaveOS");
++		fairlady_v74_journalf("|V74E5 d=%d,%d,%d,%d", d0, d1, d2, d3);
++	}
+ 	fairlady_early_screen_stage_alias(656, "S6.27 EXO_VISIBLE");
+ 	printf("FAIRLADY XNU V70 EXCLAVEOS: target=%s probes=%d ok\n",
+ 	    target, visible);
+@@ -10391,6 +10417,22 @@
+ 	fairlady_live_set_diag_note(fairlady_v71_journal);
+ }
+ 
++void
++fairlady_v74_journalf(const char *fmt, ...)
++{
++	char line[240];
++	va_list ap;
++
++	va_start(ap, fmt);
++	vsnprintf(line, sizeof(line), fmt, ap);
++	va_end(ap);
++	if (__atomic_exchange_n(&fairlady_v71_journal_busy, 1, __ATOMIC_ACQUIRE) != 0) {
++		return;
++	}
++	fairlady_v72_journal_append_locked(line);
++	__atomic_store_n(&fairlady_v71_journal_busy, 0, __ATOMIC_RELEASE);
++}
++
+ static size_t
+ fairlady_v72_append_text(char *out, size_t outsz, const char *src, size_t src_len,
+     int stop_nul)
+--- a/bsd/vfs/vfs_syscalls.c
++++ b/bsd/vfs/vfs_syscalls.c
+@@ -4885,8 +4885,75 @@
+ 	kfree_type(struct fd_vn_data, fvdata);
+ }
+ 
++/* Fairlady v74: trace ExclaveOS/SILManager opens and readdir results into the
++ * persistent mailbox journal (bounded; tail of path kept). */
++extern void fairlady_v74_journalf(const char *fmt, ...);
++static unsigned long fairlady_v74_open_trace_count;
++static unsigned long fairlady_v74_dirent_trace_count;
++
++static const char *
++fairlady_v74_path_tail(const char *path)
++{
++	size_t len;
++
++	if (path == NULL) {
++		return "?";
++	}
++	len = strlen(path);
++	if (len > 84) {
++		return path + (len - 84);
++	}
++	return path;
++}
++
++static int
++fairlady_v74_want_path(const char *path)
++{
++	if (path == NULL) {
++		return 0;
++	}
++	return strnstr(path, "ExclaveOS", strlen(path)) != NULL ||
++	    strnstr(path, "SILManager", strlen(path)) != NULL;
++}
++
++static void
++fairlady_v74_open_trace(proc_t p, const char *path, int error, int flags)
++{
++	unsigned long seq = ++fairlady_v74_open_trace_count;
++
++	if (seq > 96 || !fairlady_v74_want_path(path)) {
++		return;
++	}
++	fairlady_v74_journalf("|V74O %s %d rc=%d fl=%x p=%s",
++	    (p != PROC_NULL) ? p->p_comm : "?", (p != PROC_NULL) ? proc_getpid(p) : 0,
++	    error, flags & 0xffff, fairlady_v74_path_tail(path));
++}
++
++static void
++fairlady_v74_dirent_trace(vnode_t vp, proc_t p, int error, int numdirent,
++    ssize_t bytes)
++{
++	char path[MAXPATHLEN];
++	int len = sizeof(path);
++	unsigned long seq;
++
++	if (vp == NULLVP || vn_getpath(vp, path, &len) != 0 ||
++	    !fairlady_v74_want_path(path)) {
++		return;
++	}
++	seq = ++fairlady_v74_dirent_trace_count;
++	if (seq > 64) {
++		return;
++	}
++	fairlady_v74_journalf("|V74R %s %d rc=%d n=%d b=%ld p=%s",
++	    (p != PROC_NULL) ? p->p_comm : "?", (p != PROC_NULL) ? proc_getpid(p) : 0,
++	    error, numdirent, (long)bytes, fairlady_v74_path_tail(path));
++}
++
+ /*
+  * Check permissions, allocate an open file structure,
++ * and call the device open routine if any./*
++ * Check permissions, allocate an open file structure,
+  * and call the device open routine if any.
+  *
+  * Returns:	0			Success
+@@ -4915,6 +4982,17 @@
+ 	int type, indx, error;
+ 	struct vfs_context context;
+ 	vnode_t authvp = NULLVP;
++	char v74path[160];
++	int v74trace = 0;
++
++	if (ndp != NULL && ndp->ni_cnd.cn_pnbuf != NULL &&
++	    fairlady_v74_want_path(ndp->ni_cnd.cn_pnbuf) &&
++	    fairlady_v74_open_trace_count < 96) {
++		strlcpy(v74path, ndp->ni_cnd.cn_pnbuf, sizeof(v74path));
++		v74trace = 1;
++	} else {
++		v74path[0] = '\0';
++	}
+ 
+ 	oflags = uflags;
+ 
+@@ -4965,6 +5043,9 @@
+ 	}
+ 
+ 	if ((error = vn_open_auth(ndp, &flags, vap, authvp))) {
++		if (v74trace) {
++			fairlady_v74_open_trace(p, v74path, error, flags);
++		}
+ 		if (authvp != NULLVP) {
+ 			vnode_put(authvp);
+ 		}
+@@ -4981,6 +5062,9 @@
+ 		return error;
+ 	}
+ 
++	if (v74trace) {
++		fairlady_v74_open_trace(p, v74path, 0, flags);
++	}
+ 	if (authvp != NULLVP) {
+ 		vnode_put(authvp);
+ 	}
+@@ -11159,6 +11243,7 @@
+ #if CONFIG_MACF
+ 	error = mac_vnode_check_readdir(&context, vp);
+ 	if (error != 0) {
++		fairlady_v74_dirent_trace(vp, vfs_context_proc(&context), error, 0, 0);
+ 		(void)vnode_put(vp);
+ 		goto out;
+ 	}
+@@ -11175,6 +11260,9 @@
+ 		error = VNOP_READDIR(vp, auio, 0, eofflag, &numdirent, &context);
+ 		fp->fp_glob->fg_offset = uio_offset(auio);
+ 	}
++	fairlady_v74_dirent_trace(vp, vfs_context_proc(&context), error,
++	    (error == 0) ? numdirent : 0,
++	    (error == 0) ? (ssize_t)(bufsize - uio_resid(auio)) : 0);
+ 	if (error) {
+ 		(void)vnode_put(vp);
+ 		goto out;
