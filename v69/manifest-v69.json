@@ -1,0 +1,155 @@
+{
+  "version": "v69",
+  "date": "2026-12-23",
+  "status": "device_run_complete_work_interval_path_fixed_FBSDisplayMode_absent_SpringBoard_exited_on_CASecureIndicatorLayerInvalidName_Camera",
+  "device_runtime_tested": true,
+  "note": "v69 CI success (xnu run 51219514161, artifact fairlady-xnu-115; head 292c91c; patch 0030 grants PRIV_WORK_INTERVAL and soft-fails CA_CLIENT work interval creates) and official verified payload (3a761dc8...) RAM-only run completed: rc=0 elapsed=182.3s, 94 live-logs all panic=0, 8 BMP, oem reboot at 120.68s, Android ADB back at 133.45s. No FBSDisplayMode/V61BRK/preferredScale in 94 logs; chronod survived to +47.814s, backboardd exits +38.471/+41.289s; SpringBoard still exits with uncaught NSException CASecureIndicatorLayerInvalidName reason Invalid indicator name Camera (+37.698s); screen black + static white Apple logo (not lock screen/desktop; touch unverified). Incident: stale CDN payload 589c was actually booted first (20 live-log+2 BMP, +41.40s spontaneous Android return) and archived separately; official 3a76 booted second (108 files). No GPT/UFS/unixnu/NVRAM writes, no PE32/gate changes.",
+  "artifacts": [
+    {
+      "path": "docs/2026-12-23-v69-work-interval-unblock.zh.md",
+      "bytes": 16822,
+      "sha256": "70b9a524bb1b09d9afd2a9e87a09897756df4865b970b5600097ca8df958b13c"
+    },
+    {
+      "path": "porting.toml",
+      "bytes": 1166053,
+      "sha256": "c28f5c84fd6a5da056f3875785e871d2c74c53f9d29cfe134f0635d804d7a144"
+    },
+    {
+      "path": "HANDOFF.md",
+      "bytes": 12738,
+      "sha256": "c7baa352bdb75c18c5e9571a7790900988817650555606baecbfad436d34c9d1"
+    },
+    {
+      "path": "xnu12377/patches/0030-fairlady-v69-work-interval.patch",
+      "bytes": 4676,
+      "sha256": "659f4ce9c44ac0b325c0a992e43b45879028922c96747f3a95c1ca4440ef5cd3"
+    },
+    {
+      "path": "v69/kernel-v69.json",
+      "bytes": 15342,
+      "sha256": "2e8970b058fb8006a70e1988db065c72403375a1682517795712dc88e27653ce"
+    },
+    {
+      "path": "v69/payload-v69.json",
+      "bytes": 2093,
+      "sha256": "fcecb0984f1e76e7c61dd7c6b1ec7b93c4dfbc8b4ec789857905aed728f9098a"
+    },
+    {
+      "path": "v69/Mu-fairlady-v69.img",
+      "bytes": 3313664,
+      "sha256": "2de26c5dc4718cd7d1984b54c5b9244dde1f989ec7a087b533b67e10f80f13d0"
+    },
+    {
+      "path": "v69/run-v69.ps1",
+      "bytes": 11887,
+      "sha256": "80ebc8e7e6aa733176c35d315024d672adee1d3ffa7f24f3b63dc3d09484712d"
+    },
+    {
+      "path": "v69/static-checks.log",
+      "bytes": 1601,
+      "sha256": "ad37dfc635a3c75e9e256f4cf629e1ad19fa0997923851743f9ab3f4e188c71d"
+    },
+    {
+      "path": "v69/final-checks.log",
+      "bytes": 2666,
+      "sha256": "741e344beca0a1e7736a1cb0ff4c3b101e67557e8deae81523df8473b559fa75"
+    },
+    {
+      "path": "v69/verify-v69.log",
+      "bytes": 1432,
+      "sha256": "b76f862bcf4a1c569b0971be136ad663a9a93981f7385f828e67e4ef1b90e477"
+    },
+    {
+      "path": "v69/payload-build-v69.log",
+      "bytes": 5990,
+      "sha256": "c49a3b5bb9a72563321a3c5bc841853d21f4d93e65570237e5e9f6aded57b62c"
+    },
+    {
+      "path": "v69/ci/xnu-51219514161-success.json",
+      "bytes": 375,
+      "sha256": "6e8417fa5cd06f554188ef0c60fd257a12528c5e4f847762569d9fb6f849c750"
+    },
+    {
+      "path": "v69/ci/xnu-51219514161-jobs.json",
+      "bytes": 4591,
+      "sha256": "712a11a53c065993994c852e195d4c438b238a1ca90ce9ae599031172d316483"
+    },
+    {
+      "path": "v69/ci-51204604005-failed.log",
+      "bytes": 5910,
+      "sha256": "f06bdbb3d79dcb0376bfa03516558fd4d64b2c549c34e4adafe2fe8e93c0310c"
+    },
+    {
+      "path": "v69/evidence-v69/runtime/runtime_result.json",
+      "bytes": 12311,
+      "sha256": "b94286228453bbf6b82e1e11afc07cb6ef90cf5116bb6ee81d1db3dccc9668ae"
+    },
+    {
+      "path": "v69/evidence-v69/runtime/v69_screens_120s_contact.jpg",
+      "bytes": 94219,
+      "sha256": "fda5434afdc769656e7adad9ef51c01acaaa4e4bae725ca158d83bee2b719f18"
+    },
+    {
+      "path": "v69/evidence-v69/runtime/v69_screen_085_108p0s.jpg",
+      "bytes": 69543,
+      "sha256": "3d038f2cab74a9c0773bd9c8cf4a51bbb08b77c1fa3c5d47c61ec7bd75375993"
+    },
+    {
+      "path": "v69/evidence-v69/windows/v69/fastboot_v69.log",
+      "bytes": 49695,
+      "sha256": "7cac56a26fc57d1d6c2e021c5940710c735c8069caf28efa0383f15885f54bb6"
+    },
+    {
+      "path": "v69/evidence-v69/windows/v69/run-v69.out.txt",
+      "bytes": 49900,
+      "sha256": "dde4088f64eac78deca5783e75dd1ce2e78d58a09f5acc4b53f8aff97cfb0505"
+    },
+    {
+      "path": "v69/evidence-v69/windows/v69/run-v69.rc.txt",
+      "bytes": 29,
+      "sha256": "691c171a72c4d337707c40da4eff771169ae96791c4b5fbb6d66db5c02b99d33"
+    },
+    {
+      "path": "v69/evidence-v69/windows/v69/v69_live_log_001_2p0s.txt",
+      "bytes": 1672,
+      "sha256": "0fa0968e020f0b766f270d51ec2bb8e2170b266c23812e84c084c9fce2dba6d2"
+    },
+    {
+      "path": "v69/evidence-v69/windows/v69/v69_live_log_094_120p0s.txt",
+      "bytes": 4620,
+      "sha256": "c4b1845eefb4b8db758cd701c61967c1209071a726f24cb786c191970d86ff94"
+    },
+    {
+      "path": "v69/evidence-v69-windows-120s.zip",
+      "bytes": 379032,
+      "sha256": "a14103c9a88abcfa036c7143726622fd268c1c18736c286f6e57a46ba5f6d457"
+    },
+    {
+      "path": "v69/evidence-v69-windows.zip",
+      "bytes": 110335,
+      "sha256": "595f01db17358810f0ced90fc59cbda97e5bf9ae63cdf1dba6790ad8bd732c64"
+    },
+    {
+      "path": "v69/windows-sha256-v69.txt",
+      "bytes": 10100,
+      "sha256": "ee53d8a90634c18185f717cf74ce0c87839b278c80b1316b5cffd9bbba802110"
+    },
+    {
+      "path": "v69/windows-sha256-v69-firstrun.txt",
+      "bytes": 2386,
+      "sha256": "c253caf37664b52368f01a242fc135776ac3e199625fd5f6fe36417291b4e59f"
+    }
+  ],
+  "runtime_manifest_csv": {
+    "path": "v69/evidence-v69/runtime/v69-runtime-manifest.csv",
+    "bytes": 2843,
+    "sha256": "376806fe368bf3a8c17c9dda2d9dc6b51d518446d541b6a4a6ae4668bb789862"
+  },
+  "known_limitations": [
+    "official run sampling ring did not retain stage 669 WI lines (only stale first run captured two e0 k0)",
+    "stale CDN link hQUN2IF3Lu still serves 589c payload; do not rerun from it",
+    "actual boot count 2 this round due to stale CDN payload; timing difference unexplained",
+    "not lock screen/desktop; touch unverified"
+  ]
+}
