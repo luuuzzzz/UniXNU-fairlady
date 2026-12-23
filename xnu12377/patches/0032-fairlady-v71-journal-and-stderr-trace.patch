@@ -1,7 +1,7 @@
 diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
 --- a/bsd/kern/kern_exec.c
 +++ b/bsd/kern/kern_exec.c
-@@ -10035,7 +10035,162 @@
+@@ -10035,7 +10035,170 @@
   * v59: SpringBoard diagnostic capture.  When SpringBoard exits with SIGTRAP
   * (namespace 2 code 5), capture its stderr bytes and BRK exception PC/LR into
   * the existing live mailbox stage ring without changing the mailbox ABI.
@@ -75,9 +75,17 @@ diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
 +{
 +	struct fairlady_v71_msg_slot *slot = NULL;
 +	unsigned long oldest = ~0UL;
++	char fairlady_sanitized[FAIRLADY_V71_MSG];
 +	int i;
 +
 +	if (__atomic_exchange_n(&fairlady_v71_journal_busy, 1, __ATOMIC_ACQUIRE) != 0) {
++		return;
++	}
++	fairlady_v71_sanitize(fairlady_sanitized, sizeof(fairlady_sanitized), buf, len);
++	if (fairlady_sanitized[0] == '\0') {
++		/* writev often ends with a lone newline; do not erase the real
++		 * message that the earlier iovec just stored for this pid. */
++		__atomic_store_n(&fairlady_v71_journal_busy, 0, __ATOMIC_RELEASE);
 +		return;
 +	}
 +	for (i = 0; i < FAIRLADY_V71_SLOTS; i++) {
@@ -104,7 +112,7 @@ diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
 +	slot->seq = ++fairlady_v71_msg_seq;
 +	snprintf(slot->name, sizeof(slot->name), "%.15s",
 +	    (name != NULL) ? name : "?");
-+	fairlady_v71_sanitize(slot->msg, sizeof(slot->msg), buf, len);
++	snprintf(slot->msg, sizeof(slot->msg), "%s", fairlady_sanitized);
 +	__atomic_store_n(&fairlady_v71_journal_busy, 0, __ATOMIC_RELEASE);
 +}
 +
@@ -164,7 +172,7 @@ diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
  void
  fairlady_v59_trace_write(proc_t p, int fd, user_addr_t buf, user_size_t nbyte)
  {
-@@ -10044,6 +10199,7 @@
+@@ -10044,6 +10207,7 @@
  	char fairlady_safe[19];
  	const char *fairlady_name;
  	int fairlady_pid;
@@ -172,7 +180,7 @@ diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
  	size_t fairlady_want;
  	size_t fairlady_off;
  	unsigned int fairlady_seq;
-@@ -10052,7 +10208,7 @@
+@@ -10052,7 +10216,7 @@
  		return;
  	}
  	fairlady_name = proc_best_name(p);
@@ -181,7 +189,7 @@ diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
  		return;
  	}
  	fairlady_want = (nbyte > sizeof(fairlady_kbuf)) ? sizeof(fairlady_kbuf) : (size_t)nbyte;
-@@ -10060,6 +10216,20 @@
+@@ -10060,6 +10224,20 @@
  		return;
  	}
  	fairlady_pid = proc_getpid(p);
