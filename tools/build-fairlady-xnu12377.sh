@@ -445,6 +445,28 @@ if ! grep -q 'FairladyV68State' "$SRC/bsd/kern/kern_exec.c" ||
   echo "BLOCKED: v68 MG cache pre-seed payload/telemetry missing" >&2
   exit 1
 fi
+# v69 patch 0030: grant PRIV_WORK_INTERVAL before MAC policy evaluation and
+# soft-fail CA_CLIENT work-interval creates (non-app task or duplicate) so
+# UIKit/CoreAnimation does not abort with "Failed to create work interval".
+if ! grep -q 'fairlady_v69_wi_trace' "$SRC/bsd/kern/sys_work_interval.c"; then
+  if grep -q 'fairlady_v69_wi_trace' "$SRC/bsd/kern/sys_work_interval.c" ||
+     grep -qF 'Fairlady v69: iOS userland' "$SRC/bsd/kern/kern_priv.c" ||
+     grep -qF 'Fairlady v69: this is a uniprocessor' "$SRC/osfmk/kern/work_interval.c"; then
+    echo "BLOCKED: partial v69 patch 0030 state in $SRC" >&2
+    exit 1
+  fi
+  git -C "$SRC" apply --whitespace=nowarn "$REPO/xnu12377/patches/0030-fairlady-v69-work-interval.patch"
+fi
+if ! grep -qF 'Fairlady v69: iOS userland' "$SRC/bsd/kern/kern_priv.c" ||
+   ! grep -qF 'priv == PRIV_WORK_INTERVAL' "$SRC/bsd/kern/kern_priv.c" ||
+   ! grep -q 'fairlady_v69_wi_trace' "$SRC/bsd/kern/sys_work_interval.c" ||
+   ! grep -qF 'fairlady_early_log_event(669U' "$SRC/bsd/kern/sys_work_interval.c" ||
+   ! grep -qF 'Fairlady v69: this is a uniprocessor' "$SRC/osfmk/kern/work_interval.c" ||
+   ! grep -qF 'Fairlady v69: a second CA_CLIENT' "$SRC/osfmk/kern/work_interval.c" ||
+   [ "$(grep -c 'create_flags |= WORK_INTERVAL_FLAG_IGNORED' "$SRC/osfmk/kern/work_interval.c")" -lt 2 ]; then
+  echo "BLOCKED: v69 work-interval privilege/soft-fail patch missing" >&2
+  exit 1
+fi
 if ! grep -q 'FAIRLADY XNU V43 LIVE_OBSERVER MAILBOX' "$SRC/osfmk/console/fairlady_early_screen.c" ||
    ! grep -q 'fairlady_live_write_panic' "$SRC/osfmk/console/fairlady_early_screen.c" ||
    ! grep -q 'FAIRLADY_LIVE_MAGIC' "$SRC/osfmk/console/fairlady_live.h"; then

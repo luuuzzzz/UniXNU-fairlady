@@ -699,6 +699,24 @@ jobs:
                          'fairlady_v68_b64_48', 'V68=%u,%d,%u,%u,%u'):
               if marker not in build_script:
                   raise SystemExit(f'BLOCKED: build script must apply/check v68 MG cache pre-seed artifacts: {marker}')
+          patch30 = repo / 'xnu12377/patches/0030-fairlady-v69-work-interval.patch'
+          if not patch30.is_file():
+              raise SystemExit('BLOCKED: v69 work-interval patch 0030 missing')
+          p30 = patch30.read_text(encoding='utf-8')
+          for marker in ('Fairlady v69: iOS userland', 'priv == PRIV_WORK_INTERVAL',
+                         'fairlady_v69_wi_trace', 'fairlady_early_log_event(669U',
+                         'WI%c %.6s%u f%x e%d k%d',
+                         'Fairlady v69: this is a uniprocessor',
+                         'Fairlady v69: a second CA_CLIENT',
+                         'WORK_INTERVAL_FLAG_IGNORED'):
+              if marker not in p30:
+                  raise SystemExit(f'BLOCKED: v69 patch 0030 missing {marker}')
+          for marker in ('0030-fairlady-v69-work-interval.patch',
+                         'Fairlady v69: iOS userland', 'priv == PRIV_WORK_INTERVAL',
+                         'fairlady_v69_wi_trace', 'Fairlady v69: this is a uniprocessor',
+                         'Fairlady v69: a second CA_CLIENT'):
+              if marker not in build_script:
+                  raise SystemExit(f'BLOCKED: build script must apply/check v69 work-interval artifacts: {marker}')
           early_screen_overlay = (repo / 'xnu12377/files/osfmk/console/fairlady_early_screen.c').read_text(encoding='utf-8')
           for marker in ('fairlady_early_log_event', 'fairlady_live_add_log',
                          'fairlady_live_commit'):
@@ -1232,6 +1250,18 @@ jobs:
                          'V68=%u,%d,%u,%u,%u', 'fairlady_v68_format_extra',
                          'fairlady_v68_extra[64]', 'fairlady_early_log_event(6840U'):
               assert marker in built_exec, f'v68 MG cache pre-seed did not land in built kern_exec: {marker}'
+          built_priv = Path('out/fairlady/xnu12377/src/bsd/kern/kern_priv.c').read_text(encoding='utf-8')
+          for marker in ('Fairlady v69: iOS userland', 'priv == PRIV_WORK_INTERVAL'):
+              assert marker in built_priv, f'v69 PRIV_WORK_INTERVAL early grant did not land in built kern_priv: {marker}'
+          built_syswi = Path('out/fairlady/xnu12377/src/bsd/kern/sys_work_interval.c').read_text(encoding='utf-8')
+          for marker in ('fairlady_v69_wi_trace', 'fairlady_early_log_event(669U',
+                         'WI%c %.6s%u f%x e%d k%d'):
+              assert marker in built_syswi, f'v69 work-interval telemetry did not land in built sys_work_interval: {marker}'
+          built_wi = Path('out/fairlady/xnu12377/src/osfmk/kern/work_interval.c').read_text(encoding='utf-8')
+          for marker in ('Fairlady v69: this is a uniprocessor',
+                         'Fairlady v69: a second CA_CLIENT',
+                         'WORK_INTERVAL_FLAG_IGNORED'):
+              assert marker in built_wi, f'v69 work-interval soft-fail did not land in built work_interval: {marker}'
           built_exit = Path('out/fairlady/xnu12377/src/bsd/kern/kern_exit.c').read_text(encoding='utf-8')
           for marker in ('fairlady_live_trace_stage', 'S6.30 EX %d %x', 'S6.30 XR %d %d'):
               assert marker in built_exit, f'v58 exit trace did not land in built kern_exit: {marker}'

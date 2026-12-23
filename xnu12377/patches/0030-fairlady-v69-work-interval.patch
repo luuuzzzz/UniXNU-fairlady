@@ -1,0 +1,129 @@
+diff --git a/bsd/kern/kern_priv.c b/bsd/kern/kern_priv.c
+index 88adf2d..2e9d77e 100644
+--- a/bsd/kern/kern_priv.c
++++ b/bsd/kern/kern_priv.c
+@@ -82,6 +82,18 @@ priv_check_cred(kauth_cred_t cred, int priv, int flags)
+ #endif
+ 	int error;
+ 
++	/*
++	 * Fairlady v69: iOS userland (SpringBoard/CoreAnimation, backboardd,
++	 * chronod) treats PRIV_WORK_INTERVAL as an unconditional entitlement.
++	 * A refusal reaches work_interval_ctl(CREATE2) as EPERM and UIKit/CoreAnimation
++	 * aborts with "Failed to create work interval".  Grant this single privilege
++	 * before MAC policy evaluation, matching the proven native-PC bring-up fix;
++	 * all other privilege checks and policies stay unchanged.
++	 */
++	if (priv == PRIV_WORK_INTERVAL) {
++		return 0;
++	}
++
+ 	/*
+ 	 * We first evaluate policies that may deny the granting of
+ 	 * privilege unilaterally.
+diff --git a/bsd/kern/sys_work_interval.c b/bsd/kern/sys_work_interval.c
+index b544bf3..688e812 100644
+--- a/bsd/kern/sys_work_interval.c
++++ b/bsd/kern/sys_work_interval.c
+@@ -36,8 +36,42 @@
+ #include <kern/task.h>
+ #include <kern/work_interval.h>
+ 
++#include <sys/proc_internal.h>
++
+ #include <libkern/libkern.h>
+ 
++extern void fairlady_early_log_event(unsigned int stage, const char *label);
++
++/*
++ * Fairlady v69: log-only CREATE2 telemetry.  Record only the bring-up target
++ * processes or any error, so the 48-entry live-log ring is not flooded by
++ * unrelated image processes.  The label is intentionally <= 31 chars.
++ */
++static void
++fairlady_v69_wi_trace(char kind, uint32_t flags, int error,
++    kern_return_t kret)
++{
++	char label[32];
++	const char *name = "?";
++	proc_t cur = current_proc();
++
++	if (cur != PROC_NULL) {
++		const char *best = proc_best_name(cur);
++		if (best != NULL) {
++			name = best;
++		}
++	}
++	if (error == 0 && kret == KERN_SUCCESS &&
++	    strncmp(name, "SpringBoard", 11) != 0 &&
++	    strncmp(name, "backboardd", 10) != 0 &&
++	    strncmp(name, "chronod", 7) != 0) {
++		return;
++	}
++	snprintf(label, sizeof(label), "WI%c %.6s%u f%x e%d k%d",
++	    kind, name, proc_selfpid(), flags, error, (int)kret);
++	fairlady_early_log_event(669U, label);
++}
++
+ int
+ work_interval_ctl(__unused proc_t p, struct work_interval_ctl_args *uap,
+     __unused int32_t *retval)
+@@ -69,6 +103,8 @@ work_interval_ctl(__unused proc_t p, struct work_interval_ctl_args *uap,
+ 		}
+ 
+ 		if ((error = priv_check_cred(kauth_cred_get(), PRIV_WORK_INTERVAL, 0)) != 0) {
++			fairlady_v69_wi_trace('P', create_params.wicp_create_flags,
++			    error, KERN_SUCCESS);
+ 			return error;
+ 		}
+ 
+@@ -79,6 +115,7 @@ work_interval_ctl(__unused proc_t p, struct work_interval_ctl_args *uap,
+ 		};
+ 
+ 		kret = kern_work_interval_create(current_thread(), &create_args);
++		fairlady_v69_wi_trace('C', create_params.wicp_create_flags, 0, kret);
+ 
+ 		/* thread already has a work interval */
+ 		if (kret == KERN_FAILURE) {
+diff --git a/osfmk/kern/work_interval.c b/osfmk/kern/work_interval.c
+index 3829f5f..2230142 100644
+--- a/osfmk/kern/work_interval.c
++++ b/osfmk/kern/work_interval.c
+@@ -1125,23 +1125,25 @@ kern_work_interval_create(thread_t thread,
+ 			return KERN_FAILURE;
+ 		}
+ 		if (!task_is_app(creating_task)) {
+-#if XNU_TARGET_OS_OSX
+ 			/*
+-			 * Soft-fail the case of a non-app pretending to be an
+-			 * app, by allowing it to press the buttons, but they're
+-			 * not actually connected to anything.
++			 * Fairlady v69: this is a uniprocessor bring-up image where
++			 * daemons such as backboardd may create a CA_CLIENT work
++			 * interval before their task apptype matches a real iOS app.
++			 * Do not turn that into KERN_NOT_SUPPORTED (EINVAL/abort for
++			 * CoreAnimation); create an ignored work interval instead,
++			 * matching the OSX soft-fail path and the reference native-PC
++			 * work-interval soft-fail fix.
+ 			 */
+ 			create_flags |= WORK_INTERVAL_FLAG_IGNORED;
+-#else
+-			/*
+-			 * On iOS, it's a hard failure to get your apptype
+-			 * wrong and then try to render something.
+-			 */
+-			return KERN_NOT_SUPPORTED;
+-#endif /* XNU_TARGET_OS_OSX */
+ 		}
+ 		if (task_set_ca_client_wi(creating_task, true) == false) {
+-			return KERN_FAILURE;
++			/*
++			 * Fairlady v69: a second CA_CLIENT create on the same task must
++			 * also soft-fail as ignored instead of returning KERN_FAILURE,
++			 * which sys_work_interval.c converts to EALREADY and UIKit
++			 * treats as "Failed to create work interval".
++			 */
++			create_flags |= WORK_INTERVAL_FLAG_IGNORED;
+ 		}
+ 	}
+ 
