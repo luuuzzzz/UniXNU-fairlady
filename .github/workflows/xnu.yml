@@ -738,6 +738,30 @@ jobs:
                          '/System/Library/PrivateFrameworks/SILManager.framework'):
               if marker not in build_script:
                   raise SystemExit(f'BLOCKED: build script must apply/check v70 ExclaveOS artifacts: {marker}')
+          patch32 = repo / 'xnu12377/patches/0032-fairlady-v71-journal-and-stderr-trace.patch'
+          if not patch32.is_file():
+              raise SystemExit('BLOCKED: v71 journal/stderr trace patch 0032 missing')
+          p32 = patch32.read_text(encoding='utf-8')
+          for marker in ('fairlady_v71_journal_exit', 'fairlady_v71_is_key_name',
+                         'fairlady_v71_remember_msg', 'FAIRLADY_V71_SLOTS',
+                         '|EX %s %d rv%x ns%u c%llx f%llx', 'backboardd',
+                         'runningboardd', 'watchdogd', 'chronod',
+                         'fairlady_v71_journal_exit(p, rv);'):
+              if marker not in p32:
+                  raise SystemExit(f'BLOCKED: v71 patch 0032 missing {marker}')
+          for marker in ('0032-fairlady-v71-journal-and-stderr-trace.patch',
+                         'fairlady_v71_journal_exit', 'fairlady_v71_is_key_name',
+                         'fairlady_v71_remember_msg',
+                         'fairlady_v71_journal_exit(p, rv);',
+                         'FAIRLADY_V71_IOKIT_EVENT_BASE'):
+              if marker not in build_script:
+                  raise SystemExit(f'BLOCKED: build script must apply/check v71 journal/ring-filter artifacts: {marker}')
+          early_screen_v71 = (repo / 'xnu12377/files/osfmk/console/fairlady_early_screen.c').read_text(encoding='utf-8')
+          for marker in ('FAIRLADY_V71_IOKIT_EVENT_BASE', 'FAIRLADY_V71_IOKIT_EVENT_END',
+                         'stage >= FAIRLADY_V71_IOKIT_EVENT_BASE',
+                         'stage <= FAIRLADY_V71_IOKIT_EVENT_END'):
+              if marker not in early_screen_v71:
+                  raise SystemExit(f'BLOCKED: v71 IOKit ring filter missing from early-screen overlay: {marker}')
           early_screen_overlay = (repo / 'xnu12377/files/osfmk/console/fairlady_early_screen.c').read_text(encoding='utf-8')
           for marker in ('fairlady_early_log_event', 'fairlady_live_add_log',
                          'fairlady_live_commit'):
@@ -1117,6 +1141,7 @@ jobs:
                          b'com.apple.MobileGestalt.plist',
                          b'89FC2129-F3A9-4A89-A692-030004C25826',
                          b'V68=%u,%d,%u,%u,%u', b'V68 W68=%u e=%d p=%u b=%u s=%u r=%u',
+                         b'|EX %s %d rv%x ns%u c%llx f%llx',
                          b'UCCS_TMO', b'UIC_RC', b'UHXS_TMO', b'UPMCRS',
                          b'hib %s %x>%x i=%x a=%x', b'hostStepDetail',
                          b'AUTO RESET 30S PSCI', b'PSCI RESET RETURNED'):
@@ -1268,6 +1293,12 @@ jobs:
           for marker in ('fairlady_v65_format_extra(fairlady_v65_extra',
                          'fairlady_v65_extra[512]', 'fairlady_v65_len'):
               assert marker in built_exec, f'v65 MIG getter key telemetry did not land in built kern_exec: {marker}'
+          for marker in ('fairlady_v71_journal_exit', 'fairlady_v71_is_key_name',
+                         'fairlady_v71_remember_msg', 'FAIRLADY_V71_SLOTS',
+                         '|EX %s %d rv%x ns%u c%llx f%llx',
+                         'runningboardd', 'watchdogd', 'chronod',
+                         'fairlady_v71_sanitize'):
+              assert marker in built_exec, f'v71 persistent exit/stderr journal did not land in built kern_exec: {marker}'
           for marker in ('FairladyV67State', 'fairlady_v67_note_props_entry',
                          'fairlady_v67_note_props_result', 'fairlady_v67_note_lookup',
                          'fairlady_v67_format_extra', 'V67 ZT=%u ZC=%u ZS=%u',
@@ -1297,11 +1328,16 @@ jobs:
                          'WORK_INTERVAL_FLAG_IGNORED'):
               assert marker in built_wi, f'v69 work-interval soft-fail did not land in built work_interval: {marker}'
           built_exit = Path('out/fairlady/xnu12377/src/bsd/kern/kern_exit.c').read_text(encoding='utf-8')
-          for marker in ('fairlady_live_trace_stage', 'S6.30 EX %d %x', 'S6.30 XR %d %d'):
-              assert marker in built_exit, f'v58 exit trace did not land in built kern_exit: {marker}'
+          for marker in ('fairlady_live_trace_stage', 'S6.30 EX %d %x', 'S6.30 XR %d %d',
+                         'fairlady_v71_journal_exit(p, rv);'):
+              assert marker in built_exit, f'v58/v71 exit trace did not land in built kern_exit: {marker}'
           built_early_screen = Path('out/fairlady/xnu12377/src/osfmk/console/fairlady_early_screen.c').read_text(encoding='utf-8')
           for marker in ('fairlady_live_trace_stage', 'fairlady_live_set_substage_code'):
               assert marker in built_early_screen, f'v58 live helpers did not land in built early_screen: {marker}'
+          for marker in ('FAIRLADY_V71_IOKIT_EVENT_BASE', 'FAIRLADY_V71_IOKIT_EVENT_END',
+                         'stage >= FAIRLADY_V71_IOKIT_EVENT_BASE',
+                         'stage <= FAIRLADY_V71_IOKIT_EVENT_END'):
+              assert marker in built_early_screen, f'v71 IOKit ring filter did not land in built early_screen: {marker}'
           for marker in ('fairlady_live_set_diag_note',
                          'fairlady_live_copy_reason(m->panic_reason'):
               assert marker in built_early_screen, f'v61 diag note helper did not land in built early_screen: {marker}'

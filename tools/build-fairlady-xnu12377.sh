@@ -492,6 +492,25 @@ if ! grep -q 'fairlady_v70_prepare_exclaveos' "$SRC/bsd/kern/kern_exec.c" ||
   echo "BLOCKED: v70 ExclaveOS synthetic/graft patch missing" >&2
   exit 1
 fi
+# v71 patch 0032: keep v65-v67 IOKit getter counters but stop their 6500..6599
+# ring entries (overlay below), widen stderr tracing to backboardd/launch
+# services with a persistent 1024-byte exit journal in panic_reason.
+if ! grep -q 'fairlady_v71_journal_exit' "$SRC/bsd/kern/kern_exec.c"; then
+  if grep -q 'fairlady_v71_is_key_name' "$SRC/bsd/kern/kern_exec.c" ||
+     grep -q 'fairlady_v71_journal_exit' "$SRC/bsd/kern/kern_exit.c"; then
+    echo "BLOCKED: partial v71 patch 0032 state in $SRC" >&2
+    exit 1
+  fi
+  git -C "$SRC" apply --whitespace=nowarn "$REPO/xnu12377/patches/0032-fairlady-v71-journal-and-stderr-trace.patch"
+fi
+if ! grep -q 'fairlady_v71_journal_exit' "$SRC/bsd/kern/kern_exec.c" ||
+   ! grep -q 'fairlady_v71_is_key_name' "$SRC/bsd/kern/kern_exec.c" ||
+   ! grep -q 'fairlady_v71_remember_msg' "$SRC/bsd/kern/kern_exec.c" ||
+   ! grep -q 'fairlady_v71_journal_exit(p, rv);' "$SRC/bsd/kern/kern_exit.c" ||
+   ! grep -q 'FAIRLADY_V71_IOKIT_EVENT_BASE' "$SRC/osfmk/console/fairlady_early_screen.c"; then
+  echo "BLOCKED: v71 journal/stderr/ring-filter patch missing" >&2
+  exit 1
+fi
 if ! grep -q 'FAIRLADY XNU V43 LIVE_OBSERVER MAILBOX' "$SRC/osfmk/console/fairlady_early_screen.c" ||
    ! grep -q 'fairlady_live_write_panic' "$SRC/osfmk/console/fairlady_early_screen.c" ||
    ! grep -q 'FAIRLADY_LIVE_MAGIC' "$SRC/osfmk/console/fairlady_live.h"; then

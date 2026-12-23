@@ -1,0 +1,223 @@
+diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -10035,7 +10035,162 @@
+  * v59: SpringBoard diagnostic capture.  When SpringBoard exits with SIGTRAP
+  * (namespace 2 code 5), capture its stderr bytes and BRK exception PC/LR into
+  * the existing live mailbox stage ring without changing the mailbox ABI.
++ *
++ * v71: the first v70 RAM-only run showed backboardd exiting SIGABRT while its
++ * stderr was untraced, and v65 IOKit getter telemetry kept replacing the
++ * 48-entry ring.  Keep the v65 counters but stop emitting its ring entries
++ * (fairlady_early_screen.c), widen stderr capture to the display/launch
++ * services, and keep a 1024-byte persistent exit journal in the mailbox
++ * panic_reason slot so key exits plus their last stderr write survive ring
++ * churn.  Telemetry only: no return value, signal, or scheduling is changed.
+  */
++#define FAIRLADY_V71_SLOTS 8
++#define FAIRLADY_V71_MSG   192
++
++struct fairlady_v71_msg_slot {
++	int          pid;
++	unsigned long seq;
++	char         name[16];
++	char         msg[FAIRLADY_V71_MSG];
++};
++
++static struct fairlady_v71_msg_slot fairlady_v71_msgs[FAIRLADY_V71_SLOTS];
++static unsigned long fairlady_v71_msg_seq;
++static char fairlady_v71_journal[1024];
++static size_t fairlady_v71_journal_len;
++static volatile int fairlady_v71_journal_busy;
++
++static int
++fairlady_v71_is_key_name(const char *name)
++{
++	if (name == NULL) {
++		return 0;
++	}
++	return (strncmp(name, "SpringBoard", 11) == 0) ||
++	    (strncmp(name, "backboardd", 10) == 0) ||
++	    (strncmp(name, "runningboardd", 13) == 0) ||
++	    (strncmp(name, "launchd", 7) == 0) ||
++	    (strncmp(name, "watchdogd", 9) == 0) ||
++	    (strncmp(name, "chronod", 7) == 0) ||
++	    (strncmp(name, "ReportCrash", 11) == 0);
++}
++
++static void
++fairlady_v71_sanitize(char *dst, size_t dst_size, const char *src, size_t src_len)
++{
++	size_t i;
++	size_t n = 0;
++
++	if (dst == NULL || dst_size == 0) {
++		return;
++	}
++	for (i = 0; i < src_len && n + 1 < dst_size; i++) {
++		unsigned char c = (unsigned char)src[i];
++		if (c == '\n' || c == '\r' || c == '\t') {
++			c = ' ';
++		}
++		if (c < 0x20 || c > 0x7e) {
++			c = '.';
++		}
++		dst[n++] = (char)c;
++	}
++	while (n > 0 && dst[n - 1] == ' ') {
++		n--;
++	}
++	dst[n] = '\0';
++}
++
++static void
++fairlady_v71_remember_msg(int pid, const char *name, const char *buf, size_t len)
++{
++	struct fairlady_v71_msg_slot *slot = NULL;
++	unsigned long oldest = ~0UL;
++	int i;
++
++	if (__atomic_exchange_n(&fairlady_v71_journal_busy, 1, __ATOMIC_ACQUIRE) != 0) {
++		return;
++	}
++	for (i = 0; i < FAIRLADY_V71_SLOTS; i++) {
++		if (fairlady_v71_msgs[i].pid == pid) {
++			slot = &fairlady_v71_msgs[i];
++			break;
++		}
++		if (fairlady_v71_msgs[i].pid == 0 && slot == NULL) {
++			slot = &fairlady_v71_msgs[i];
++		}
++		if (fairlady_v71_msgs[i].seq < oldest) {
++			oldest = fairlady_v71_msgs[i].seq;
++		}
++	}
++	if (slot == NULL) {
++		slot = &fairlady_v71_msgs[0];
++		for (i = 1; i < FAIRLADY_V71_SLOTS; i++) {
++			if (fairlady_v71_msgs[i].seq < slot->seq) {
++				slot = &fairlady_v71_msgs[i];
++			}
++		}
++	}
++	slot->pid = pid;
++	slot->seq = ++fairlady_v71_msg_seq;
++	snprintf(slot->name, sizeof(slot->name), "%.15s",
++	    (name != NULL) ? name : "?");
++	fairlady_v71_sanitize(slot->msg, sizeof(slot->msg), buf, len);
++	__atomic_store_n(&fairlady_v71_journal_busy, 0, __ATOMIC_RELEASE);
++}
++
++void
++fairlady_v71_journal_exit(proc_t p, int rv)
++{
++	char line[384];
++	char name[16];
++	const char *src_name;
++	const char *msg = NULL;
++	unsigned int ns = 0;
++	unsigned long long code = 0;
++	unsigned long long flags = 0;
++	int pid;
++	int i;
++	int n;
++
++	if (p == NULL) {
++		return;
++	}
++	src_name = proc_best_name(p);
++	if (!fairlady_v71_is_key_name(src_name)) {
++		return;
++	}
++	if (__atomic_exchange_n(&fairlady_v71_journal_busy, 1, __ATOMIC_ACQUIRE) != 0) {
++		return;
++	}
++	pid = proc_getpid(p);
++	snprintf(name, sizeof(name), "%.15s", src_name);
++	if (PROC_HAS_EXITREASON(p)) {
++		ns = p->p_exit_reason->osr_namespace;
++		code = (unsigned long long)p->p_exit_reason->osr_code;
++		flags = (unsigned long long)p->p_exit_reason->osr_flags;
++	}
++	for (i = 0; i < FAIRLADY_V71_SLOTS; i++) {
++		if (fairlady_v71_msgs[i].pid == pid &&
++		    fairlady_v71_msgs[i].msg[0] != '\0') {
++			msg = fairlady_v71_msgs[i].msg;
++			break;
++		}
++	}
++	n = snprintf(line, sizeof(line), "|EX %s %d rv%x ns%u c%llx f%llx",
++	    name, pid, rv, ns, code, flags);
++	if (n > 0 && (size_t)n < sizeof(line) && msg != NULL) {
++		snprintf(line + n, sizeof(line) - (size_t)n, " [%s]", msg);
++	}
++	if (fairlady_v71_journal_len + strlen(line) + 1 < sizeof(fairlady_v71_journal)) {
++		memcpy(fairlady_v71_journal + fairlady_v71_journal_len, line,
++		    strlen(line));
++		fairlady_v71_journal_len += strlen(line);
++		fairlady_v71_journal[fairlady_v71_journal_len] = '\0';
++		fairlady_live_set_diag_note(fairlady_v71_journal);
++	}
++	__atomic_store_n(&fairlady_v71_journal_busy, 0, __ATOMIC_RELEASE);
++}
++
+ void
+ fairlady_v59_trace_write(proc_t p, int fd, user_addr_t buf, user_size_t nbyte)
+ {
+@@ -10044,6 +10199,7 @@
+ 	char fairlady_safe[19];
+ 	const char *fairlady_name;
+ 	int fairlady_pid;
++	int fairlady_ring;
+ 	size_t fairlady_want;
+ 	size_t fairlady_off;
+ 	unsigned int fairlady_seq;
+@@ -10052,7 +10208,7 @@
+ 		return;
+ 	}
+ 	fairlady_name = proc_best_name(p);
+-	if (fairlady_name == NULL || strncmp(fairlady_name, "SpringBoard", 11) != 0) {
++	if (!fairlady_v71_is_key_name(fairlady_name)) {
+ 		return;
+ 	}
+ 	fairlady_want = (nbyte > sizeof(fairlady_kbuf)) ? sizeof(fairlady_kbuf) : (size_t)nbyte;
+@@ -10060,6 +10216,20 @@
+ 		return;
+ 	}
+ 	fairlady_pid = proc_getpid(p);
++	fairlady_v71_remember_msg(fairlady_pid, fairlady_name, fairlady_kbuf,
++	    fairlady_want);
++	/* Only the display-critical processes write to the live ring; the
++	 * other launch services stay in the persistent per-pid slot above.
++	 * Drop the duplicate-class objc chatter that filled the v70 ring. */
++	fairlady_ring = (strncmp(fairlady_name, "SpringBoard", 11) == 0) ||
++	    (strncmp(fairlady_name, "backboardd", 10) == 0);
++	if (fairlady_ring && fairlady_want >= 5 &&
++	    strncmp(fairlady_kbuf, "objc[", 5) == 0) {
++		fairlady_ring = 0;
++	}
++	if (!fairlady_ring) {
++		return;
++	}
+ 	fairlady_seq = 0;
+ 	for (fairlady_off = 0; fairlady_off < fairlady_want; fairlady_off += 18) {
+ 		size_t fairlady_chunk = fairlady_want - fairlady_off;
+diff --git a/bsd/kern/kern_exit.c b/bsd/kern/kern_exit.c
+--- a/bsd/kern/kern_exit.c
++++ b/bsd/kern/kern_exit.c
+@@ -77,7 +77,8 @@
+ #include <machine/psl.h>
+ #include <stdatomic.h>
+ 
+ extern void fairlady_live_trace_stage(unsigned int stage, const char *label);
++extern void fairlady_v71_journal_exit(proc_t p, int rv);
+ 
+ #include <sys/param.h>
+ #include <sys/systm.h>
+@@ -2050,5 +2051,6 @@ proc_prepareexit(proc_t p, int rv, boolean_t perf_notify)
+ 			fairlady_live_trace_stage(663U, fairlady_label);
+ 		}
++		fairlady_v71_journal_exit(p, rv);
+ 	}
+ 
+ 	if (p->p_crash_behavior != 0 || p == initproc) {

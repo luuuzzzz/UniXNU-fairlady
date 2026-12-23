@@ -535,13 +535,24 @@ fairlady_live_trace_stage(f_u32 stage, const char *label)
 
 /* v65: append one entry to the 48-entry mailbox stage ring without touching
  * stage / stage_count / stage_label / last_label / heartbeat, so high-frequency
- * IOKit MIG getter telemetry cannot overwrite the boot stage diagnostics. */
+ * IOKit MIG getter telemetry cannot overwrite the boot stage diagnostics.
+ *
+ * v71: v65-v67 IOKit getter events (6500..6599) are counters only now.  In the
+ * v70 run they emitted >10 entries per second and constantly replaced the
+ * 48-entry ring, hiding backboardd/SpringBoard stderr and exit ordering.
+ * Their counters and fairlady_v65/v67_format_extra() summaries stay intact. */
+#define FAIRLADY_V71_IOKIT_EVENT_BASE 6500U
+#define FAIRLADY_V71_IOKIT_EVENT_END  6599U
 void
 fairlady_early_log_event(f_u32 stage, const char *label)
 {
 	volatile FAIRLADY_LIVE_MAILBOX *m = fairlady_live_ptr();
 
 	if (m == (volatile FAIRLADY_LIVE_MAILBOX *)0) {
+		return;
+	}
+	if (stage >= FAIRLADY_V71_IOKIT_EVENT_BASE &&
+	    stage <= FAIRLADY_V71_IOKIT_EVENT_END) {
 		return;
 	}
 	fairlady_live_add_log(m, stage, label, fairlady_live_now());
