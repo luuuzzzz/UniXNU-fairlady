@@ -1,10 +1,10 @@
 diff --git a/bsd/kern/kern_priv.c b/bsd/kern/kern_priv.c
-index 88adf2d..2e9d77e 100644
+index 30a0c99..7e17e41 100644
 --- a/bsd/kern/kern_priv.c
 +++ b/bsd/kern/kern_priv.c
-@@ -82,6 +82,18 @@ priv_check_cred(kauth_cred_t cred, int priv, int flags)
- #endif
- 	int error;
+@@ -95,6 +95,18 @@ priv_check_cred(kauth_cred_t cred, int priv, int flags)
+ 		return 0;
+ 	}
  
 +	/*
 +	 * Fairlady v69: iOS userland (SpringBoard/CoreAnimation, backboardd,
@@ -22,20 +22,25 @@ index 88adf2d..2e9d77e 100644
  	 * We first evaluate policies that may deny the granting of
  	 * privilege unilaterally.
 diff --git a/bsd/kern/sys_work_interval.c b/bsd/kern/sys_work_interval.c
-index b544bf3..9b2858a 100644
+index 9d9533d..edce63e 100644
 --- a/bsd/kern/sys_work_interval.c
 +++ b/bsd/kern/sys_work_interval.c
-@@ -36,8 +36,43 @@
- #include <kern/task.h>
- #include <kern/work_interval.h>
+@@ -39,6 +39,11 @@
+ #include <libkern/libkern.h>
+ #include <os/atomic_private.h>
  
 +#include <sys/proc_internal.h>
 +#include <sys/vm.h>
 +
- #include <libkern/libkern.h>
- 
 +extern void fairlady_early_log_event(unsigned int stage, const char *label);
 +
+ extern void annibale_perfctl_work_interval(uint32_t op, uint32_t wi_type,
+     uint64_t start, uint64_t finish, uint64_t deadline);
+ 
+@@ -56,6 +61,36 @@ struct annibale_wi_instance {
+ 
+ static _Atomic uint64_t wi_next_instance_id = 0;
+ 
 +/*
 + * Fairlady v69: log-only CREATE2 telemetry.  Record only the bring-up target
 + * processes or any error, so the 48-entry live-log ring is not flooded by
@@ -69,7 +74,7 @@ index b544bf3..9b2858a 100644
  int
  work_interval_ctl(__unused proc_t p, struct work_interval_ctl_args *uap,
      __unused int32_t *retval)
-@@ -69,6 +104,8 @@ work_interval_ctl(__unused proc_t p, struct work_interval_ctl_args *uap,
+@@ -87,6 +122,8 @@ work_interval_ctl(__unused proc_t p, struct work_interval_ctl_args *uap,
  		}
  
  		if ((error = priv_check_cred(kauth_cred_get(), PRIV_WORK_INTERVAL, 0)) != 0) {
@@ -78,7 +83,7 @@ index b544bf3..9b2858a 100644
  			return error;
  		}
  
-@@ -79,6 +116,7 @@ work_interval_ctl(__unused proc_t p, struct work_interval_ctl_args *uap,
+@@ -97,6 +134,7 @@ work_interval_ctl(__unused proc_t p, struct work_interval_ctl_args *uap,
  		};
  
  		kret = kern_work_interval_create(current_thread(), &create_args);
@@ -87,10 +92,10 @@ index b544bf3..9b2858a 100644
  		/* thread already has a work interval */
  		if (kret == KERN_FAILURE) {
 diff --git a/osfmk/kern/work_interval.c b/osfmk/kern/work_interval.c
-index 3829f5f..2230142 100644
+index 4f85924..dfe87ae 100644
 --- a/osfmk/kern/work_interval.c
 +++ b/osfmk/kern/work_interval.c
-@@ -1125,23 +1125,25 @@ kern_work_interval_create(thread_t thread,
+@@ -1153,23 +1153,25 @@ kern_work_interval_create(thread_t thread,
  			return KERN_FAILURE;
  		}
  		if (!task_is_app(creating_task)) {
