@@ -511,6 +511,20 @@ if ! grep -q 'fairlady_v71_journal_exit' "$SRC/bsd/kern/kern_exec.c" ||
   echo "BLOCKED: v71 journal/stderr/ring-filter patch missing" >&2
   exit 1
 fi
+# v71 patch 0033: trace every iovec slot of writev (max 8), not just iov[0].
+if ! grep -q 'fairlady_n = (iovcnt > 8) ? 8 : iovcnt' "$SRC/bsd/kern/sys_generic.c"; then
+  if grep -q 'fairlady_i < fairlady_n' "$SRC/bsd/kern/sys_generic.c" ||
+     grep -q 'fairlady_iov[0]' "$SRC/bsd/kern/sys_generic.c"; then
+    echo "BLOCKED: partial v71 patch 0033 state in $SRC" >&2
+    exit 1
+  fi
+  git -C "$SRC" apply --whitespace=nowarn "$REPO/xnu12377/patches/0033-fairlady-v71-writev-all-iov.patch"
+fi
+if ! grep -q 'fairlady_n = (iovcnt > 8) ? 8 : iovcnt' "$SRC/bsd/kern/sys_generic.c" ||
+   ! grep -q 'fairlady_v59_trace_write(p, fd,' "$SRC/bsd/kern/sys_generic.c"; then
+  echo "BLOCKED: v71 writev all-iov trace patch missing" >&2
+  exit 1
+fi
 if ! grep -q 'FAIRLADY XNU V43 LIVE_OBSERVER MAILBOX' "$SRC/osfmk/console/fairlady_early_screen.c" ||
    ! grep -q 'fairlady_live_write_panic' "$SRC/osfmk/console/fairlady_early_screen.c" ||
    ! grep -q 'FAIRLADY_LIVE_MAGIC' "$SRC/osfmk/console/fairlady_live.h"; then

@@ -756,6 +756,19 @@ jobs:
                          'FAIRLADY_V71_IOKIT_EVENT_BASE'):
               if marker not in build_script:
                   raise SystemExit(f'BLOCKED: build script must apply/check v71 journal/ring-filter artifacts: {marker}')
+          patch33 = repo / 'xnu12377/patches/0033-fairlady-v71-writev-all-iov.patch'
+          if not patch33.is_file():
+              raise SystemExit('BLOCKED: v71 writev all-iov patch 0033 missing')
+          p33 = patch33.read_text(encoding='utf-8')
+          for marker in ('fairlady_n = (iovcnt > 8) ? 8 : iovcnt',
+                         'fairlady_i < fairlady_n', 'fairlady_v59_trace_write(p, fd,'):
+              if marker not in p33:
+                  raise SystemExit(f'BLOCKED: v71 patch 0033 missing {marker}')
+          for marker in ('0033-fairlady-v71-writev-all-iov.patch',
+                         'fairlady_n = (iovcnt > 8) ? 8 : iovcnt',
+                         'fairlady_v59_trace_write(p, fd,'):
+              if marker not in build_script:
+                  raise SystemExit(f'BLOCKED: build script must apply/check v71 writev artifacts: {marker}')
           early_screen_v71 = (repo / 'xnu12377/files/osfmk/console/fairlady_early_screen.c').read_text(encoding='utf-8')
           for marker in ('FAIRLADY_V71_IOKIT_EVENT_BASE', 'FAIRLADY_V71_IOKIT_EVENT_END',
                          'stage >= FAIRLADY_V71_IOKIT_EVENT_BASE',
@@ -1331,6 +1344,10 @@ jobs:
           for marker in ('fairlady_live_trace_stage', 'S6.30 EX %d %x', 'S6.30 XR %d %d',
                          'fairlady_v71_journal_exit(p, rv);'):
               assert marker in built_exit, f'v58/v71 exit trace did not land in built kern_exit: {marker}'
+          built_sysgen = Path('out/fairlady/xnu12377/src/bsd/kern/sys_generic.c').read_text(encoding='utf-8')
+          for marker in ('fairlady_n = (iovcnt > 8) ? 8 : iovcnt',
+                         'fairlady_i < fairlady_n', 'fairlady_v59_trace_write(p, fd,'):
+              assert marker in built_sysgen, f'v71 writev all-iov trace did not land in built sys_generic: {marker}'
           built_early_screen = Path('out/fairlady/xnu12377/src/osfmk/console/fairlady_early_screen.c').read_text(encoding='utf-8')
           for marker in ('fairlady_live_trace_stage', 'fairlady_live_set_substage_code'):
               assert marker in built_early_screen, f'v58 live helpers did not land in built early_screen: {marker}'

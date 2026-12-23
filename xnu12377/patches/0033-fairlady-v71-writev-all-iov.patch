@@ -1,0 +1,25 @@
+diff --git a/bsd/kern/sys_generic.c b/bsd/kern/sys_generic.c
+--- a/bsd/kern/sys_generic.c
++++ b/bsd/kern/sys_generic.c
+@@ -791,8 +791,20 @@
+ 	if (error) {
+ 		goto out;
+ 	}
++	/* v71: os_log/NSLog use writev with the timestamp prefix in iov[0] and
++	 * the actual message later in the vector.  Trace every slot (max 8)
++	 * so the v70 timestamp-only SpringBoard writes do not hide the error. */
+ 	if (iovcnt > 0) {
+-		fairlady_v59_trace_write(p, fd, iovp[0].iov_base, iovp[0].iov_len);
++		int fairlady_i;
++		int fairlady_n = (iovcnt > 8) ? 8 : iovcnt;
++		for (fairlady_i = 0; fairlady_i < fairlady_n; fairlady_i++) {
++			if (iovp[fairlady_i].iov_base != 0 &&
++			    iovp[fairlady_i].iov_len != 0) {
++				fairlady_v59_trace_write(p, fd,
++				    iovp[fairlady_i].iov_base,
++				    iovp[fairlady_i].iov_len);
++			}
++		}
+ 	}
+ 
+ 	error = writev_internal(p, fd, uio, flags, puguard, retval);
