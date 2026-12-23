@@ -1379,8 +1379,9 @@ jobs:
           for marker in ('S6.27 PREAD_OK_%lld', 'S6.27 PREAD_ERR_%d'):
               assert marker in built_sysgeneric, f'v52 pread probe did not land in built sys_generic: {marker}'
           for marker in ('fairlady_v59_trace_write(p, fd, buf, nbyte);',
-                         'fairlady_v59_trace_write(p, fd, iovp[0].iov_base'):
-              assert marker in built_sysgeneric, f'v59 SpringBoard stderr hook did not land in built sys_generic: {marker}'
+                         'fairlady_v59_trace_write(p, fd,',
+                         'iovp[fairlady_i].iov_base'):
+              assert marker in built_sysgeneric, f'v59/v71 SpringBoard stderr hook did not land in built sys_generic: {marker}'
           built_sleh = Path('out/fairlady/xnu12377/src/osfmk/arm64/sleh.c').read_text(encoding='utf-8')
           for marker in ('fairlady_v59_trace_brk(fairlady_p', 'get_saved_state_lr(state)'):
               assert marker in built_sleh, f'v59 user BRK hook did not land in built sleh: {marker}'
