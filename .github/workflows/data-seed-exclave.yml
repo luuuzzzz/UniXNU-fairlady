@@ -1,0 +1,99 @@
+name: Fairlady APFS Data Seed + ExclaveOS Assets (44 GiB, v70)
+
+on:
+  workflow_dispatch:
+    inputs:
+      base_dbr_url:
+        description: URL of the v37 packed owner-data-44gib.dbr
+        required: true
+        type: string
+      base_dbr_sha256:
+        description: Expected SHA-256 of the base seed
+        required: true
+        default: de31befd12830db2f712dd5a7b6ffefb4f52795bd7588ce90c16dfe04bc1f6ed
+        type: string
+      assets_tar_url:
+        description: URL of fairlady-exclave-assets-v70.tar.gz
+        required: true
+        type: string
+      assets_tar_sha256:
+        description: Expected SHA-256 of the ExclaveOS assets tar
+        required: true
+        default: d1d21424c4ed800b582fa1db70ec84c2864176ae4149e9b436ec5fa03ce47f9a
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fairlady-data-seed-exclave
+  cancel-in-progress: false
+
+jobs:
+  build-exclave-data-seed:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - name: Check out fairlady configuration
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Download and verify base seed and ExclaveOS assets
+        env:
+          BASE_URL: ${{ inputs.base_dbr_url }}
+          BASE_SHA: ${{ inputs.base_dbr_sha256 }}
+          ASSETS_URL: ${{ inputs.assets_tar_url }}
+          ASSETS_SHA: ${{ inputs.assets_tar_sha256 }}
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 "$BASE_URL" -o "$RUNNER_TEMP/owner-data-44gib.dbr"
+          actual="$(shasum -a 256 "$RUNNER_TEMP/owner-data-44gib.dbr" | awk '{print $1}')"
+          echo "base dbr sha256: $actual"
+          test "$actual" = "$BASE_SHA"
+          curl -fL --retry 3 "$ASSETS_URL" -o "$RUNNER_TEMP/fairlady-exclave-assets-v70.tar.gz"
+          actual="$(shasum -a 256 "$RUNNER_TEMP/fairlady-exclave-assets-v70.tar.gz" | awk '{print $1}')"
+          echo "assets tar sha256: $actual"
+          test "$actual" = "$ASSETS_SHA"
+
+      - name: Augment packed Data seed with real ExclaveOS SILManager assets
+        run: |
+          set -euo pipefail
+          sudo "$(command -v python3)" scripts/augment-fairlady-data-seed.py \
+            --base-dbr "$RUNNER_TEMP/owner-data-44gib.dbr" \
+            --base-sha256 "${{ inputs.base_dbr_sha256 }}" \
+            --assets-tar "$RUNNER_TEMP/fairlady-exclave-assets-v70.tar.gz" \
+            --assets-sha256 "${{ inputs.assets_tar_sha256 }}" \
+            --output-dir "$PWD/build/fairlady-data-seed-exclave"
+
+      - name: Verify augmented seed
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, sys
+          from pathlib import Path
+          sys.path.insert(0, 'tools')
+          import packed_ramdisk
+          report = json.load(open('build/fairlady-data-seed-exclave/seed-44gib-exclave-v70.json'))
+          path = Path('build/fairlady-data-seed-exclave/owner-data-44gib-exclave-v70.dbr')
+          meta, header = packed_ramdisk.inspect(path)
+          assert meta['packed'] is True and meta['bytes'] == 44 * 1024**3, meta
+          assert header[32:36] == b'NXSB'
+          assert report['volume_uuid_preserved'] == '84B04338-2588-44B8-BDA2-55C4059A3D60'
+          assert len(report['asset_files']) == 16
+          print(json.dumps({'packed': meta, 'volume_uuid': report['volume_uuid_preserved'], 'files': len(report['asset_files'])}, indent=2))
+          PY
+
+      - name: Upload augmented Data seed
+        uses: actions/upload-artifact@v4
+        with:
+          name: fairlady-data-seed-exclave-v70
+          path: |
+            build/fairlady-data-seed-exclave/owner-data-44gib-exclave-v70.dbr
+            build/fairlady-data-seed-exclave/seed-44gib-exclave-v70.json
+          if-no-files-found: error
+          retention-days: 7

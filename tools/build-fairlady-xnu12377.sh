@@ -467,6 +467,31 @@ if ! grep -qF 'Fairlady v69: iOS userland' "$SRC/bsd/kern/kern_priv.c" ||
   echo "BLOCKED: v69 work-interval privilege/soft-fail patch missing" >&2
   exit 1
 fi
+
+# v70 patch 0031: synthetic /private/preboot/Cryptexes/ExclaveOS tree + read-only
+# graft of the already-mounted RAM-only Data seed after /private/var mounts.  The
+# rebuilt Data seed carries the real ExclaveOS SILManagerAssets/secureindicatorassets
+# files at its root under System/ExclaveKit/..., so SILManager finds Camera with a
+# real manifest type instead of returning -1 and aborting SpringBoard/chronod.
+if ! grep -q 'fairlady_v70_prepare_exclaveos' "$SRC/bsd/kern/kern_exec.c"; then
+  if grep -q 'fairlady_v70_exclave_lookup' "$SRC/bsd/kern/kern_exec.c" ||
+     grep -qF 'FAIRLADY XNU V70 EXCLAVEOS' "$SRC/bsd/kern/kern_exec.c"; then
+    echo "BLOCKED: partial v70 patch 0031 state in $SRC" >&2
+    exit 1
+  fi
+  git -C "$SRC" apply --whitespace=nowarn "$REPO/xnu12377/patches/0031-fairlady-v70-exclaveos-graft.patch"
+fi
+if ! grep -q 'fairlady_v70_prepare_exclaveos' "$SRC/bsd/kern/kern_exec.c" ||
+   ! grep -q 'fairlady_v70_exclave_lookup' "$SRC/bsd/kern/kern_exec.c" ||
+   ! grep -qF 'FAIRLADY XNU V70 EXCLAVEOS' "$SRC/bsd/kern/kern_exec.c" ||
+   ! grep -qF 'S6.27 EXO_SYNTH_OK' "$SRC/bsd/kern/kern_exec.c" ||
+   ! grep -qF 'S6.27 EXO_GRAFT_OK' "$SRC/bsd/kern/kern_exec.c" ||
+   ! grep -qF 'S6.27 EXO_VISIBLE' "$SRC/bsd/kern/kern_exec.c" ||
+   ! grep -qF '/private/preboot/Cryptexes/ExclaveOS' "$SRC/bsd/kern/kern_exec.c" ||
+   ! grep -qF 'FAIRLADY_V70_APFS_IOC_GRAFT' "$SRC/bsd/kern/kern_exec.c"; then
+  echo "BLOCKED: v70 ExclaveOS synthetic/graft patch missing" >&2
+  exit 1
+fi
 if ! grep -q 'FAIRLADY XNU V43 LIVE_OBSERVER MAILBOX' "$SRC/osfmk/console/fairlady_early_screen.c" ||
    ! grep -q 'fairlady_live_write_panic' "$SRC/osfmk/console/fairlady_early_screen.c" ||
    ! grep -q 'FAIRLADY_LIVE_MAGIC' "$SRC/osfmk/console/fairlady_live.h"; then
