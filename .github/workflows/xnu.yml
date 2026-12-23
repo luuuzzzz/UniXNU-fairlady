@@ -2,6 +2,12 @@ name: Fairlady SM8850 XNU (OnePlus 15T)
 
 on:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: Hosted macOS runner label (macos-15-intel or macos-26-intel)
+        required: false
+        default: macos-15-intel
+        type: string
 
 permissions:
   contents: read
@@ -12,9 +18,10 @@ concurrency:
 
 jobs:
   build:
-    # GitHub's arm64 macos-15 pool is heavily capacity-constrained; the Intel macOS 15
-    # image still ships Xcode 16 and cross-compiles the arm64 iOS kernel.
-    runs-on: macos-15-intel
+    # GitHub's arm64 macOS pools are heavily capacity-constrained. Both Intel images ship
+    # Xcode and cross-compile the arm64 iOS kernel; allow selecting the fallback label
+    # explicitly without changing any build gate.
+    runs-on: ${{ inputs.runner || 'macos-15-intel' }}
     timeout-minutes: 360
     defaults:
       run:
