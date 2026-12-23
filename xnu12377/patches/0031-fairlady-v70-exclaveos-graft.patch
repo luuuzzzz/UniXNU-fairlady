@@ -1,33 +1,48 @@
 --- a/bsd/kern/kern_exec.c
 +++ b/bsd/kern/kern_exec.c
-@@ -106,6 +106,7 @@
- #include <sys/lockdown_mode.h>
- #include <sys/sysproto.h>
- #include <sys/sysctl.h>
-+#include <sys/ioccom.h>
- #include <sys/persona.h>
- #include <sys/reason.h>
- #if SYSV_SHM
-@@ -8658,6 +8659,104 @@
+@@ -8658,6 +8658,118 @@
  }
  
  /*
-+ * Fairlady v70: SILManager resolves its secure-indicator manifests only under
-+ * /private/preboot/Cryptexes/ExclaveOS/System/ExclaveKit/... .  The real
-+ * ExclaveOS asset tree is carried at the root of the RAM-only OwnerData seed
-+ * (written there by the rebuild workflow, never to UFS).  After /private/var
-+ * is mounted on that seed, make a synthetic ExclaveOS directory tree on the OS
-+ * root and graft the already-open Data device read-only beneath it.  This is
-+ * the same kernel-owned APFS synthetic + graft mechanism used for OS/App in
-+ * v48; it adds no writable UFS path and never touches vendor PE32 or gates.
++ * Fairlady v70: SILManager resolves its secure-indicator manifests from two
++ * hard-coded ExclaveOS paths under /private/preboot/Cryptexes/ExclaveOS.
++ * This bring-up root has no separate ExclaveOS volume, but the real iOS 26.6.2
++ * OS volume (root APFS mount) still carries the same SILManager.framework
++ * resources (cam_mic.plist/bin and cursor.plist/bin, verified against the
++ * ExclaveOS volume by blobmd5 and identical bin SHA-256).  Build the synthetic
++ * ExclaveOS directory chain on the root APFS mount and alias both framework
++ * directories to /System/Library/PrivateFrameworks/SILManager.framework, then
++ * probe the four files before launchd runs.  No persisted state is touched.
 + */
-+struct fairlady_v70_graft_req {
-+	char spec[128];
-+};
-+#define FAIRLADY_V70_APFS_IOC_GRAFT _IOW('J', 250, struct fairlady_v70_graft_req)
-+
 +extern int kernel_sysctlbyname(const char *name, void *oldp, size_t *oldlenp,
 +    void *newp, size_t newlen);
++
++struct fairlady_v70_exclave_entry {
++	const char *path;
++	const char *target;	/* NULL: empty synthetic directory; else same-volume alias */
++};
++
++static const struct fairlady_v70_exclave_entry fairlady_v70_exclave_entries[] = {
++	{ "/private/preboot/Cryptexes/ExclaveOS", NULL },
++	{ "/private/preboot/Cryptexes/ExclaveOS/System", NULL },
++	{ "/private/preboot/Cryptexes/ExclaveOS/System/ExclaveKit", NULL },
++	{ "/private/preboot/Cryptexes/ExclaveOS/System/ExclaveKit/System", NULL },
++	{ "/private/preboot/Cryptexes/ExclaveOS/System/ExclaveKit/System/Library", NULL },
++	{ "/private/preboot/Cryptexes/ExclaveOS/System/ExclaveKit/System/Library/PrivateFrameworks", NULL },
++	{ "/private/preboot/Cryptexes/ExclaveOS/System/ExclaveKit/System/Library/PrivateFrameworks/SILManagerAssets.framework",
++	  "/System/Library/PrivateFrameworks/SILManager.framework" },
++	{ "/private/preboot/Cryptexes/ExclaveOS/System/ExclaveKit/System/Library/Frameworks", NULL },
++	{ "/private/preboot/Cryptexes/ExclaveOS/System/ExclaveKit/System/Library/Frameworks/SILManagerComponent.framework", NULL },
++	{ "/private/preboot/Cryptexes/ExclaveOS/System/ExclaveKit/System/Library/Frameworks/SILManagerComponent.framework/secureindicatorassets",
++	  "/System/Library/PrivateFrameworks/SILManager.framework" },
++};
++
++static const char *const fairlady_v70_exclave_probes[] = {
++	"/private/preboot/Cryptexes/ExclaveOS/System/ExclaveKit/System/Library/PrivateFrameworks/SILManagerAssets.framework/cam_mic.plist",
++	"/private/preboot/Cryptexes/ExclaveOS/System/ExclaveKit/System/Library/PrivateFrameworks/SILManagerAssets.framework/cam_mic.bin",
++	"/private/preboot/Cryptexes/ExclaveOS/System/ExclaveKit/System/Library/PrivateFrameworks/SILManagerComponent.framework/secureindicatorassets/cursor.plist",
++	"/private/preboot/Cryptexes/ExclaveOS/System/ExclaveKit/System/Library/PrivateFrameworks/SILManagerComponent.framework/secureindicatorassets/cursor.bin",
++};
 +
 +static int
 +fairlady_v70_exclave_lookup(const char *path)
@@ -42,70 +57,61 @@
 +}
 +
 +static int
-+fairlady_v70_prepare_exclaveos(const char *device_path)
++fairlady_v70_prepare_exclaveos(void)
 +{
-+	static const char *const dirs[] = {
-+		"/private/preboot/Cryptexes/ExclaveOS",
-+		"/private/preboot/Cryptexes/ExclaveOS/System",
-+		"/private/preboot/Cryptexes/ExclaveOS/System/ExclaveKit",
-+		"/private/preboot/Cryptexes/ExclaveOS/System/ExclaveKit/System",
-+		"/private/preboot/Cryptexes/ExclaveOS/System/ExclaveKit/System/Library",
-+		"/private/preboot/Cryptexes/ExclaveOS/System/ExclaveKit/System/Library/PrivateFrameworks",
-+		"/private/preboot/Cryptexes/ExclaveOS/System/ExclaveKit/System/Library/PrivateFrameworks/SILManagerAssets.framework",
-+		"/private/preboot/Cryptexes/ExclaveOS/System/ExclaveKit/System/Library/Frameworks",
-+		"/private/preboot/Cryptexes/ExclaveOS/System/ExclaveKit/System/Library/Frameworks/SILManagerComponent.framework",
-+		"/private/preboot/Cryptexes/ExclaveOS/System/ExclaveKit/System/Library/Frameworks/SILManagerComponent.framework/secureindicatorassets",
-+	};
-+	static const char *const asset_probes[] = {
-+		"/private/preboot/Cryptexes/ExclaveOS/System/ExclaveKit/System/Library/PrivateFrameworks/SILManagerAssets.framework/cam_mic.plist",
-+		"/private/preboot/Cryptexes/ExclaveOS/System/ExclaveKit/System/Library/Frameworks/SILManagerComponent.framework/secureindicatorassets/cursor.plist",
-+	};
-+	vnode_t vp = NULLVP;
-+	struct fairlady_v70_graft_req req;
++	static const char *const target =
++	    "/System/Library/PrivateFrameworks/SILManager.framework";
++	char request[MAXPATHLEN];
 +	char label[64];
 +	int error = 0;
++	int visible = 0;
 +
-+	for (size_t i = 0; i < sizeof(dirs) / sizeof(dirs[0]); i++) {
++	printf("FAIRLADY XNU V70 EXCLAVEOS: synthetic tree + SILManager.framework aliases\n");
++	error = fairlady_v70_exclave_lookup(target);
++	if (error != 0) {
++		snprintf(label, sizeof(label), "S6.27 EXO_SYNTH_%d", error);
++		fairlady_early_screen_stage_alias(653, label);
++		printf("FAIRLADY XNU V70 EXCLAVEOS: target %s missing errno=%d\n",
++		    target, error);
++		return error;
++	}
++	for (size_t i = 0; i < sizeof(fairlady_v70_exclave_entries) /
++	    sizeof(fairlady_v70_exclave_entries[0]); i++) {
++		const struct fairlady_v70_exclave_entry *e =
++		    &fairlady_v70_exclave_entries[i];
++		if (e->target != NULL) {
++			snprintf(request, sizeof(request), "%s=%s", e->path,
++			    e->target);
++		} else {
++			strlcpy(request, e->path, sizeof(request));
++		}
 +		error = kernel_sysctlbyname("kern.apfs_synthetic", NULL, NULL,
-+		    __DECONST(void *, dirs[i]), strlen(dirs[i]));
++		    request, strlen(request));
 +		if (error != 0) {
 +			snprintf(label, sizeof(label), "S6.27 EXO_SYNTH_%d", error);
 +			fairlady_early_screen_stage_alias(653, label);
 +			printf("FAIRLADY XNU V70 EXCLAVEOS: synthetic %s failed errno=%d\n",
-+			    dirs[i], error);
++			    e->path, error);
 +			return error;
 +		}
 +	}
 +	fairlady_early_screen_stage_alias(652, "S6.27 EXO_SYNTH_OK");
-+	error = vnode_lookup("/private/preboot/Cryptexes/ExclaveOS", 0, &vp, vfs_context_kernel());
-+	if (error == 0) {
-+		bzero(&req, sizeof(req));
-+		strlcpy(req.spec, device_path, sizeof(req.spec));
-+		error = VNOP_IOCTL(vp, FAIRLADY_V70_APFS_IOC_GRAFT, (caddr_t)&req, 0,
-+		    vfs_context_kernel());
-+		vnode_put(vp);
-+	}
-+	if (error != 0) {
-+		snprintf(label, sizeof(label), "S6.27 EXO_GRAFT_%d", error);
-+		fairlady_early_screen_stage_alias(655, label);
-+		printf("FAIRLADY XNU V70 EXCLAVEOS: graft %s failed errno=%d\n",
-+		    device_path, error);
-+		return error;
-+	}
-+	fairlady_early_screen_stage_alias(654, "S6.27 EXO_GRAFT_OK");
-+	for (size_t i = 0; i < sizeof(asset_probes) / sizeof(asset_probes[0]); i++) {
-+		error = fairlady_v70_exclave_lookup(asset_probes[i]);
-+		if (error != 0) {
-+			snprintf(label, sizeof(label), "S6.27 EXO_LOOKUP_%d", error);
++	for (size_t i = 0; i < sizeof(fairlady_v70_exclave_probes) /
++	    sizeof(fairlady_v70_exclave_probes[0]); i++) {
++		int probe_error = fairlady_v70_exclave_lookup(
++		    fairlady_v70_exclave_probes[i]);
++		if (probe_error != 0) {
++			snprintf(label, sizeof(label), "S6.27 EXO_LOOKUP_%d", probe_error);
 +			fairlady_early_screen_stage_alias(657, label);
 +			printf("FAIRLADY XNU V70 EXCLAVEOS: probe %s failed errno=%d\n",
-+			    asset_probes[i], error);
-+			return error;
++			    fairlady_v70_exclave_probes[i], probe_error);
++			return probe_error;
 +		}
++		visible++;
 +	}
 +	fairlady_early_screen_stage_alias(656, "S6.27 EXO_VISIBLE");
-+	printf("FAIRLADY XNU V70 EXCLAVEOS: graft %s at /private/preboot/Cryptexes/ExclaveOS ok\n",
-+	    device_path);
++	printf("FAIRLADY XNU V70 EXCLAVEOS: target=%s probes=%d ok\n",
++	    target, visible);
 +	return 0;
 +}
 +
@@ -113,14 +119,14 @@
   * Fairlady v54: launchd's first critical child (tzinit) requires a writable
   * /private/var.  Bring up NativeRamBlock's owned 44 GiB packed Data seed and
   * mount the APFS OwnerData volume on /private/var before exec'ing launchd.
-@@ -8708,6 +8807,10 @@
- 			vnode_put(vp);
- 		}
+@@ -8714,6 +8826,10 @@
+ 	if (error == 0) {
+ 		fairlady_early_screen_stage_alias(651, "S6.27 DATA_READY");
  	}
 +	if (error == 0) {
-+		int exclave_error = fairlady_v70_prepare_exclaveos(device_path);
-+		printf("FAIRLADY XNU V70 EXCLAVEOS: graft error=%d\n", exclave_error);
++		int exclave_error = fairlady_v70_prepare_exclaveos();
++		printf("FAIRLADY XNU V70 EXCLAVEOS: alias error=%d\n", exclave_error);
 +	}
- out:
- 	snprintf(label, sizeof(label), "S6.27 DATA_MOUNT_%d", error);
- 	fairlady_early_screen_stage_alias(650, label);
+ 	fairlady_live_set_substage_code((error == 0) ? 1U : (2U + (unsigned int)error));
+ 	printf("FAIRLADY XNU V54 DATA_MOUNT: path=%s base=%llu size=%llu errno=%d\n",
+ 	    device_path, (unsigned long long)base, (unsigned long long)size, error);

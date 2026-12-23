@@ -485,10 +485,10 @@ if ! grep -q 'fairlady_v70_prepare_exclaveos' "$SRC/bsd/kern/kern_exec.c" ||
    ! grep -q 'fairlady_v70_exclave_lookup' "$SRC/bsd/kern/kern_exec.c" ||
    ! grep -qF 'FAIRLADY XNU V70 EXCLAVEOS' "$SRC/bsd/kern/kern_exec.c" ||
    ! grep -qF 'S6.27 EXO_SYNTH_OK' "$SRC/bsd/kern/kern_exec.c" ||
-   ! grep -qF 'S6.27 EXO_GRAFT_OK' "$SRC/bsd/kern/kern_exec.c" ||
    ! grep -qF 'S6.27 EXO_VISIBLE' "$SRC/bsd/kern/kern_exec.c" ||
    ! grep -qF '/private/preboot/Cryptexes/ExclaveOS' "$SRC/bsd/kern/kern_exec.c" ||
-   ! grep -qF 'FAIRLADY_V70_APFS_IOC_GRAFT' "$SRC/bsd/kern/kern_exec.c"; then
+   ! grep -qF '/System/Library/PrivateFrameworks/SILManager.framework' "$SRC/bsd/kern/kern_exec.c" ||
+   ! grep -q 'fairlady_v70_exclave_entries' "$SRC/bsd/kern/kern_exec.c"; then
   echo "BLOCKED: v70 ExclaveOS synthetic/graft patch missing" >&2
   exit 1
 fi

@@ -724,17 +724,18 @@ jobs:
           for marker in ('Fairlady v70: SILManager resolves its secure-indicator manifests',
                          'fairlady_v70_prepare_exclaveos', 'fairlady_v70_exclave_lookup',
                          'FAIRLADY XNU V70 EXCLAVEOS', 'S6.27 EXO_SYNTH_OK',
-                         'S6.27 EXO_GRAFT_OK', 'S6.27 EXO_VISIBLE',
-                         '/private/preboot/Cryptexes/ExclaveOS',
-                         'SILManagerAssets.framework/cam_mic.plist',
-                         'secureindicatorassets/cursor.plist',
-                         'FAIRLADY_V70_APFS_IOC_GRAFT'):
+                         'S6.27 EXO_VISIBLE', '/private/preboot/Cryptexes/ExclaveOS',
+                         'SILManagerAssets.framework',
+                         'SILManagerComponent.framework/secureindicatorassets',
+                         '/System/Library/PrivateFrameworks/SILManager.framework',
+                         'fairlady_v70_exclave_entries',
+                         'kern.apfs_synthetic'):
               if marker not in p31:
                   raise SystemExit(f'BLOCKED: v70 patch 0031 missing {marker}')
           for marker in ('0031-fairlady-v70-exclaveos-graft.patch',
                          'fairlady_v70_prepare_exclaveos', 'FAIRLADY XNU V70 EXCLAVEOS',
-                         'S6.27 EXO_SYNTH_OK', 'S6.27 EXO_GRAFT_OK',
-                         'S6.27 EXO_VISIBLE', 'FAIRLADY_V70_APFS_IOC_GRAFT'):
+                         'S6.27 EXO_SYNTH_OK', 'S6.27 EXO_VISIBLE',
+                         '/System/Library/PrivateFrameworks/SILManager.framework'):
               if marker not in build_script:
                   raise SystemExit(f'BLOCKED: build script must apply/check v70 ExclaveOS artifacts: {marker}')
           early_screen_overlay = (repo / 'xnu12377/files/osfmk/console/fairlady_early_screen.c').read_text(encoding='utf-8')
@@ -1106,9 +1107,10 @@ jobs:
                          b'FAIRLADY XNU V53 INIT_STDIO_RESERVE', b'S6.27 INIT_STDIO_%d',
                          b'FAIRLADY XNU V54 DATA_MOUNT', b'S6.27 DATA_MOUNT_%d',
                          b'FAIRLADY XNU V70 EXCLAVEOS', b'S6.27 EXO_SYNTH_%d',
-                         b'S6.27 EXO_SYNTH_OK', b'S6.27 EXO_GRAFT_OK',
-                         b'S6.27 EXO_VISIBLE', b'S6.27 EXO_LOOKUP_%d',
+                         b'S6.27 EXO_SYNTH_OK', b'S6.27 EXO_VISIBLE',
+                         b'S6.27 EXO_LOOKUP_%d',
                          b'/private/preboot/Cryptexes/ExclaveOS',
+                         b'/System/Library/PrivateFrameworks/SILManager.framework',
                          b'FAIRLADY XNU V54 NATIVERAMBLOCK_READY',
                          b'FAIRLADY XNU V54 NATIVERAMBLOCK_MEDIA', b'FAIRLADY XNU V54 DATA_STORE',
                          b'FAIRLADY XNU V68 MG_CACHE',
@@ -1224,9 +1226,9 @@ jobs:
               assert marker in built_exec, f'v54 owner Data mount did not land in built kern_exec: {marker}'
           for marker in ('fairlady_v70_prepare_exclaveos', 'fairlady_v70_exclave_lookup',
                          'FAIRLADY XNU V70 EXCLAVEOS', 'S6.27 EXO_SYNTH_OK',
-                         'S6.27 EXO_GRAFT_OK', 'S6.27 EXO_VISIBLE',
-                         '/private/preboot/Cryptexes/ExclaveOS',
-                         'FAIRLADY_V70_APFS_IOC_GRAFT',
+                         'S6.27 EXO_VISIBLE', '/private/preboot/Cryptexes/ExclaveOS',
+                         '/System/Library/PrivateFrameworks/SILManager.framework',
+                         'fairlady_v70_exclave_entries',
                          'SILManagerAssets.framework/cam_mic.plist',
                          'secureindicatorassets/cursor.plist'):
               assert marker in built_exec, f'v70 ExclaveOS graft did not land in built kern_exec: {marker}'
