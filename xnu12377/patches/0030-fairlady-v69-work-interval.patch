@@ -22,14 +22,15 @@ index 88adf2d..2e9d77e 100644
  	 * We first evaluate policies that may deny the granting of
  	 * privilege unilaterally.
 diff --git a/bsd/kern/sys_work_interval.c b/bsd/kern/sys_work_interval.c
-index b544bf3..688e812 100644
+index b544bf3..9b2858a 100644
 --- a/bsd/kern/sys_work_interval.c
 +++ b/bsd/kern/sys_work_interval.c
-@@ -36,8 +36,42 @@
+@@ -36,8 +36,43 @@
  #include <kern/task.h>
  #include <kern/work_interval.h>
  
 +#include <sys/proc_internal.h>
++#include <sys/vm.h>
 +
  #include <libkern/libkern.h>
  
@@ -68,7 +69,7 @@ index b544bf3..688e812 100644
  int
  work_interval_ctl(__unused proc_t p, struct work_interval_ctl_args *uap,
      __unused int32_t *retval)
-@@ -69,6 +103,8 @@ work_interval_ctl(__unused proc_t p, struct work_interval_ctl_args *uap,
+@@ -69,6 +104,8 @@ work_interval_ctl(__unused proc_t p, struct work_interval_ctl_args *uap,
  		}
  
  		if ((error = priv_check_cred(kauth_cred_get(), PRIV_WORK_INTERVAL, 0)) != 0) {
@@ -77,7 +78,7 @@ index b544bf3..688e812 100644
  			return error;
  		}
  
-@@ -79,6 +115,7 @@ work_interval_ctl(__unused proc_t p, struct work_interval_ctl_args *uap,
+@@ -79,6 +116,7 @@ work_interval_ctl(__unused proc_t p, struct work_interval_ctl_args *uap,
  		};
  
  		kret = kern_work_interval_create(current_thread(), &create_args);
