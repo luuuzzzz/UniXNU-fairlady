@@ -1,0 +1,104 @@
+{
+  "version": "v73",
+  "date": "2026-12-23/24",
+  "device": "OnePlus 15T fairlady (PLZ110 / SM8850, 16GB, AA616_P_7_A0020 1216x2640, synaptics-s3910, Flyme 12.7 baseline)",
+  "mode": "RAM-only: fastboot boot Mu-fairlady-v73.img -> fairlady-uefi -> fastboot stage payload-v73 -> oem ramdisk (resident CPU0 loader, XNU on CPU4)",
+  "device_runtime_tested": true,
+  "status": "device_run_complete_single_v73_ram_only_backboardd_self_SIGABRT_symbolized_SILManager_failed_and_invalid_runloop_launchd_SIGTERM_at_60s_static_spinner_no_lock_screen",
+  "firmware": {
+    "path": "v73/Mu-fairlady-v73.img",
+    "bytes": 3313664,
+    "sha256": "2de26c5dc4718cd7d1984b54c5b9244dde1f989ec7a087b533b67e10f80f13d0",
+    "note": "byte-identical to v72/v71/v70"
+  },
+  "kernel": {
+    "path": "v73/kernel-v73.macho",
+    "bytes": 139157656,
+    "sha256": "afce8d4e277fc8bf8d49be7b5af7799716eecadb7df3d7d67a90ff1033b3c160",
+    "json_sha256": "574e1cca7e0f3e1beb362fbc642d00973f50bed46c14cfac1a1ff38df4ab0e2e",
+    "loadable": true,
+    "instruction_relocation_complete": true,
+    "runtime_qualified": true,
+    "device_runtime_tested_from_json": false,
+    "transfer": "cloud Mac local build -> bsdiff.gz 411KB sha 819b072a...c4e -> VM local reconstruct from v72 kernel; no 167MB payload upload",
+    "built_where": "cloud Mac fairlady-m4 (M4 16GB, macOS 27.2.1, Xcode 27.2, /opt/homebrew), local build, no GitHub Actions"
+  },
+  "payload": {
+    "path": "v73/Mu-fairlady-payload-v73.img",
+    "bytes": 167772160,
+    "sha256": "bd68195807d15c32cb008c76e3537f708b8a1ad5546196e712ecedaf6e260a8a",
+    "manifest": "v73/payload-v73.json",
+    "manifest_sha256": "0334e6828f36a2a759da1a0538d6887fe6fff23cc763448fe2fd3b990d18b5a5",
+    "adt_bytes": 16644,
+    "adt_sha256": "0214341a1dd93f526c5fd7c92bf3ed1fa5fc99050947d024868cced6366672",
+    "root_matching_xml_sha256": "47c220290784500c25f0105884a3dd435aef40926c82d454c6721a4dae72d7ad",
+    "trustcache_bytes": 89080,
+    "trustcache_sha256": "ff0ed48a9c18276919faa745dff17f01e4874f083f460a06fdc0aec47492ee1c",
+    "ramdisk_bytes": 1085568,
+    "ramdisk_sha256": "de31befd12830db2f712dd5a7b6ffefb4f52795bd7588ce90c16dfe04bc1f6ed",
+    "verify": true,
+    "verify_log_sha256": "3402b5378c68cacbe28663eeb3ade501250e82e8891bc3d588c0a0271254a930",
+    "assembled_where": "VM local: same kernel + payload-root/ADT/FAT/Data seed; no vendor PE32 change; no qualification field hand-edit"
+  },
+  "changes": [
+    "xnu12377/patches/0035-fairlady-v73-prefs-and-abort-stack.patch SHA-256 7e9e512ffecff6dfd331fdfc7603e755766e5236f91e48f126cf4415658b68a0: first-boot CA prefs (CAEnableDeepFramebuffer=False etc) + fairlady_v73_note_abort_stack() SIGABRT user backtrace (PC/LR/SP/FP + 16-frame FP walk via copyin((user_addr_t)fp, pair, sizeof(pair))) into persistent journal",
+    "tools/build-fairlady-xnu12377.sh SHA-256 f287ec4f9f00ac539d98754fe9b7f5075b2061c00a6b5c726cc6a3e31c15a3b2: 0035 apply/source/built marker gates, fail-closed",
+    "v73 prefs did not stop backboardd abort; no vendor PE32 modified; kernel.json/payload.json qualification untouched; no GitHub Actions triggered"
+  ],
+  "static_checks": {
+    "dyld_cache_slide": "0x1b908000 (confirmed via PC->libsystem_kernel, LR->libsystem_pthread pthread_kill, frame2->libsystem_c abort)",
+    "backboardd_pid62_pid238": "SIGABRT from QuartzCore sil_mgr_instance 0x1840f31dc -> abort; log string 0x18428aa73 'CoreAnimation: Failed to create SILManager, aborting...'; SILManagerCreate 0x26d407cf0 returns NULL when [[SILManifest manifest] indicators].count == 0; manifest resolves hard-coded ExclaveOS framework dirs populated by v70 synthetic aliases",
+    "backboardd_pid279": "SIGABRT from CA::IOSAManager::create_new_iosa_manager(__CFRunLoop*) 0x18407ac44 with x21(runloop)==NULL; log string 0x184287757 'CoreAnimation: Invalid runloop'; stack Display::copy_iosa_manager <- IOSurface::copy_iosurface <- IOMFBDisplay::copy_surface <- IOMFBDisplay::finish_update; stderr slot had IOServiceMatching failed for: AppleM2ScalerParavirtDriver",
+    "local_build": "cloud Mac M4 local build success; verify-v38-final-payload.py RC=0 verified:true; panic-entry PASS; static-checks markers present"
+  },
+  "run_script": {
+    "path": "v73/run-v73.ps1 (Windows v73 dir, 11886 B)",
+    "payload_sha256": "bd68195807d15c32cb008c76e3537f708b8a1ad5546196e712ecedaf6e260a8a",
+    "firmware_sha256": "2de26c5dc4718cd7d1984b54c5b9244dde1f989ec7a087b533b67e10f80f13d0",
+    "note": "derived from v72 script by version string/payload guard replacement; payload guard verified before stage; Windows SHA equals VM"
+  },
+  "run": {
+    "performed": true,
+    "official_run_count": 1,
+    "actual_boot_count": 1,
+    "aborted_preflight_count": 1,
+    "abort_reason": "first invocation exited 12 ABORT: phone neither in adb nor in bootloader fastboot (transient ADB list empty); no bootloader/stage/ramdisk issued",
+    "rc": 0,
+    "observe_window_s": 120,
+    "observed_s": 120.25,
+    "panic": 0,
+    "fault": 10986,
+    "oem_reboot_sent": true,
+    "oem_reboot_s": 120.25,
+    "android_adb_back_s": 133.12,
+    "android_build_after": "Flyme 12.7.0.0A / PLZ110",
+    "live_logs": 93,
+    "screenshots_bmp": 8,
+    "ram_only": true,
+    "ufs_gpt_writes": false,
+    "flash_erase": false,
+    "set_active_persisted": false,
+    "final_header": "panic=0 fault=10986 stage=479 stage_count=1851 banner=0 last_label=S6.30 XR 38 2 9 substage=1 sub_count=0 label=S6.28 AMFI Q6 launchd_cache_loader 1 screen_ready=1 fb=1216x2640 row=4864 elapsed=118.432s"
+  },
+  "exit_chain": {
+    "backboardd_pid62": "+27.617s self-SIGABRT (EX 62 6); |BT top frames: 0x24e81c1d0 -> 0x1fe7a17dc pthread_kill -> 0x1aa9e2fcc abort -> 0x19f9fb1e0 QuartzCore 0x1840f31e0 sil_mgr_instance",
+    "runningboard_kills_springboard": "runningboardd pid28 explanation:/usr/libexec/backboardd respawn SIGKILL SpringBoard pid27 (TM TSpringBoard 27 Crunningboardd 28 sg9 ns15 c0 f5)",
+    "backboardd_pid238": "+35.222s spawn, +36.988s self-SIGABRT (EX 238 6); same QuartzCore sil_mgr_instance abort frame",
+    "springboard_pid242": "+36.402s spawn, +46.490s EX 242 9",
+    "backboardd_pid279": "+46.262s spawn, +58.704s EX 279 6; |BT frame3 QuartzCore 0x18407ac48 create_new_iosa_manager NULL runloop abort; stderr slot [st56:IOServiceMatching failed for: AppleM2ScalerParavirtDriver]",
+    "springboard_pid283": "+46.782s spawn; +60.779s launchd pid1 SIGTERM (EX SpringBoard 283 rvf xh0 ns2 cf f0 sp1 sn=launchd)",
+    "runningboardd_pid28_sigterm": "+60.703s launchd pid1 SIGTERM (EX runningboardd 28 rvf xh0 ns2 cf f0 sp1 sn=launchd), no new runningboardd afterwards",
+    "teardown": "~60.5s+ many daemons code 9/0/f exit; chronod pid102 / ReportCrash pid173 / PosterBoard pid285 etc; no pane or lock screen"
+  },
+  "screen": {
+    "17.1s": "Apple logo", "32.1s": "Apple logo", "47.2s": "Apple logo",
+    "62.2s": "main area black, only bottom 20px diagnostic strip (nonblack_bbox [0,2514,1216,2534]); Apple logo disappeared bbox [493,1111,731,1405] between 47.2s/62.2s",
+    "62.2_to_107.6s": "main area max diff 0; only bottom strip 260-892 px changes",
+    "lock_screen_or_desktop": false,
+    "touch_verified": false
+  },
+  "next_blocker": "SILManagerCreate returns NULL because SILManifest indicators count == 0 (why manifest is empty: alias visibility vs readdir vs sandbox vs bundle parse needs runtime telemetry); next blocker already visible: create_new_iosa_manager(NULL) / AppleM2ScalerParavirtDriver / IOSurfaceAccelerator display render path; launchd SIGTERM at ~60.7s after repeated backboardd crashes",
+  "constraints_held": {
+    "ram_only": true, "ufs_gpt_written": false, "unixnu_nvram_rewritten": false, "flash_erase": false, "vendor_pe32_modified": false, "qualification_hand_edited": false, "github_actions_triggered": false
+  }
+}

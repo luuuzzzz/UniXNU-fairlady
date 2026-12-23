@@ -1,0 +1,91 @@
+{
+  "schema": 1,
+  "version": "v73",
+  "created": "2026-12-24",
+  "stage": "A",
+  "state": "v73_ram_only_run_completed_archived",
+  "device": "fairlady (OnePlus 15T PLZ110, SM8850, 16GB)",
+  "boot_mode": "RAM-only",
+  "kernel_macho_sha256": "afce8d4e277fc8bf8d49be7b5af7799716eecadb7df3d7d67a90ff1033b3c160",
+  "kernel_json_sha256": "574e1cca7e0f3e1beb362fbc642d00973f50bed46c14cfac1a1ff38df4ab0e2e",
+  "payload_img_sha256": "bd68195807d15c32cb008c76e3537f708b8a1ad5546196e712ecedaf6e260a8a",
+  "payload_img_bytes": 167772160,
+  "payload_json_sha256": "0334e6828f36a2a759da1a0538d6887fe6fff23cc763448fe2fd3b990d18b5a5",
+  "verify_log_sha256": "3402b5378c68cacbe28663eeb3ade501250e82e8891bc3d588c0a0271254a930",
+  "firmware": "Mu-fairlady-v73.img",
+  "firmware_bytes": 3313664,
+  "firmware_sha256": "2de26c5dc4718cd7d1984b54c5b9244dde1f989ec7a087b533b67e10f80f13d0",
+  "patch": "xnu12377/patches/0035-fairlady-v73-prefs-and-abort-stack.patch",
+  "patch_sha256": "7e9e512ffecff6dfd331fdfc7603e755766e5236f91e48f126cf4415658b68a0",
+  "transfer": "cloud-mac bsdiff 411KB -> VM rebuild kernel -> VM assemble payload (no 167MB upload)",
+  "runtime_result": "v73/evidence-v73/runtime/runtime_result.json",
+  "windows_evidence": "Windows v73\\ (93 live-log, fastboot log, 8 BMP, contact sheet JPG, analysis json, zip); not yet uploaded to VM",
+  "verification": "verify-v38-final-payload.py RC=0 verified:true; static + cloud Mac local build (no GitHub Actions); one valid RAM-only run",
+  "files": [
+    {
+      "path": "v73/0035-fairlady-v73-prefs-and-abort-stack.patch",
+      "bytes": 12713,
+      "sha256": "7e9e512ffecff6dfd331fdfc7603e755766e5236f91e48f126cf4415658b68a0"
+    },
+    {
+      "path": "v73/Mu-fairlady-payload-v73.img",
+      "bytes": 167772160,
+      "sha256": "bd68195807d15c32cb008c76e3537f708b8a1ad5546196e712ecedaf6e260a8a"
+    },
+    {
+      "path": "v73/build-fairlady-xnu12377.sh",
+      "bytes": 48663,
+      "sha256": "f287ec4f9f00ac539d98754fe9b7f5075b2061c00a6b5c726cc6a3e31c15a3b2"
+    },
+    {
+      "path": "v73/build-v73.log.xz",
+      "bytes": 33636,
+      "sha256": "30190d7b6df6542995209781b90cb87d6bd788b316820a90bcab53b8cfc8abb4"
+    },
+    {
+      "path": "v73/evidence-v73/kernel-v73.bsdiff.gz",
+      "bytes": 420204,
+      "sha256": "819b072ad71bf63594245678651e40142475ac3f29e9d16de5e0fbc692835c4e"
+    },
+    {
+      "path": "v73/evidence-v73/runtime/runtime_result.json",
+      "bytes": 7784,
+      "sha256": "7de68171e7ad8ab7e5453f054cee49553489567b1a77355bf84b63803c92e46b"
+    },
+    {
+      "path": "v73/kernel-v73.bsdiff.gz",
+      "bytes": 420204,
+      "sha256": "819b072ad71bf63594245678651e40142475ac3f29e9d16de5e0fbc692835c4e"
+    },
+    {
+      "path": "v73/kernel-v73.json",
+      "bytes": 15310,
+      "sha256": "574e1cca7e0f3e1beb362fbc642d00973f50bed46c14cfac1a1ff38df4ab0e2e"
+    },
+    {
+      "path": "v73/kernel-v73.macho",
+      "bytes": 139157656,
+      "sha256": "afce8d4e277fc8bf8d49be7b5af7799716eecadb7df3d7d67a90ff1033b3c160"
+    },
+    {
+      "path": "v73/payload-build.log",
+      "bytes": 6080,
+      "sha256": "9d6820c18e12fcebdc42bd640b614161879773e61086a71ca636e2fe01ee2fbc"
+    },
+    {
+      "path": "v73/payload-v73.json",
+      "bytes": 2138,
+      "sha256": "0334e6828f36a2a759da1a0538d6887fe6fff23cc763448fe2fd3b990d18b5a5"
+    },
+    {
+      "path": "v73/v73-minimal.tar.gz",
+      "bytes": 474272,
+      "sha256": "8f59bfd2e162bb7100ac52817d8608a6109a27595869e55e2d150b21727ab38c"
+    },
+    {
+      "path": "v73/verify-v73.log",
+      "bytes": 1432,
+      "sha256": "3402b5378c68cacbe28663eeb3ade501250e82e8891bc3d588c0a0271254a930"
+    }
+  ]
+}
