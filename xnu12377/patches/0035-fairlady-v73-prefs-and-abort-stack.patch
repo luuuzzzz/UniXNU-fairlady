@@ -1,0 +1,369 @@
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -333,10 +333,12 @@
+ extern void fairlady_early_screen_stage_alias(unsigned int stage, const char *label);
+ extern void fairlady_live_trace_stage(unsigned int stage, const char *label);
+ extern void fairlady_live_set_substage_code(unsigned int code);
++extern void fairlady_live_set_substage_label(const char *label);
+ extern void fairlady_live_set_diag_note(const char *label);
+ extern void fairlady_early_log_event(unsigned int stage, const char *label);
+ extern void fairlady_v59_trace_write(proc_t p, int fd, user_addr_t buf, user_size_t nbyte);
+ extern unsigned long long fairlady_v72_user_lr(thread_t thread);
++extern int fairlady_v73_user_frame(thread_t thread, unsigned long long out[4]);
+ extern mach_vm_address_t machine_thread_pc(thread_t thread);
+ extern void fairlady_v59_trace_brk(proc_t p, unsigned int esr, unsigned long long pc, unsigned long long lr);
+ extern void fairlady_v60_trace_brk(proc_t p, unsigned int esr, unsigned long long pc,
+@@ -8660,6 +8662,235 @@
+ }
+ 
+ /*
++ * Fairlady v73: first-boot compatibility preferences, written only into the
++ * RAM-backed APFS Data volume before launchd starts (never persisted).
++ * Upstream sheng/ios-sweet established that the installer needs the skip-setup
++ * preferences and that the render server reads its framebuffer preferences
++ * before spawning any GPU plugin; without a Metal device backboardd must not
++ * request the 10-bit deep or compressed IOSurface paths.  These are plain
++ * XML plist domains in mobile's and root's Preferences directories.
++ */
++struct FairladyV73State {
++	unsigned int ok;
++	unsigned int files;
++	unsigned int readback;
++	int err;
++};
++
++static struct FairladyV73State fairlady_v73_state;
++static char fairlady_v73_note[64];
++
++struct fairlady_v73_pref {
++	const char *dir;
++	const char *name;
++	uid_t uid;
++	gid_t gid;
++	const char *xml;
++};
++
++#define FAIRLADY_V73_XML_HEAD \
++	"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" \
++	"<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" " \
++	"\"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n" \
++	"<plist version=\"1.0\">\n<dict>"
++#define FAIRLADY_V73_XML_TAIL "</dict>\n</plist>\n"
++
++static const char fairlady_v73_springboard_xml[] =
++    FAIRLADY_V73_XML_HEAD
++    "<key>BKNoWatchdogs</key><true/>"
++    "<key>FBLaunchWatchdogExceptions</key><dict>"
++    "<key>com.apple.purplebuddy</key><real>100</real></dict>"
++    "<key>MCForceShowCloudConfigurationUI</key><false/>"
++    FAIRLADY_V73_XML_TAIL;
++
++static const char fairlady_v73_purplebuddy_xml[] =
++    FAIRLADY_V73_XML_HEAD
++    "<key>SetupDone</key><true/>"
++    "<key>SetupFinishedAllSteps</key><true/>"
++    "<key>SetupVersion</key><integer>11</integer>"
++    "<key>daemonizeNeedsToRun</key><false/>"
++    FAIRLADY_V73_XML_TAIL;
++
++static const char fairlady_v73_purplebuddy_nb_xml[] =
++    FAIRLADY_V73_XML_HEAD
++    "<key>ShouldRunDiagnosticsMiniBuddy</key><false/>"
++    "<key>ShouldRunHSA2MiniBuddy</key><false/>"
++    "<key>ShouldRunKeychainSyncMiniBuddy</key><false/>"
++    "<key>ShouldRunMesaMiniBuddy</key><false/>"
++    "<key>ShouldRunPaymentMiniBuddy</key><false/>"
++    "<key>ShouldRunStandardMiniBuddy</key><false/>"
++    "<key>SilentICDPUpgrade</key><false/>"
++    FAIRLADY_V73_XML_TAIL;
++
++static const char fairlady_v73_mc_nb_xml[] =
++    FAIRLADY_V73_XML_HEAD
++    "<key>LockdownActivationIndicatesCloudConfigurationAvailable</key><false/>"
++    FAIRLADY_V73_XML_TAIL;
++
++static const char fairlady_v73_migration_xml[] =
++    FAIRLADY_V73_XML_HEAD
++    "<key>LastSystemVersion</key><string>23G90</string>"
++    "<key>DMUserDataDisposition</key><dict>"
++    "<key>SyntheticDidUpgrade</key><false/>"
++    "<key>buildVersion</key><string>23G90</string></dict>"
++    FAIRLADY_V73_XML_TAIL;
++
++static const char fairlady_v73_ca_xml[] =
++    FAIRLADY_V73_XML_HEAD
++    "<key>CAEnableDeepFramebuffer</key><false/>"
++    "<key>CAEnableFramebufferCompression</key><false/>"
++    "<key>CAEnableIOSurfaceCompression</key><false/>"
++    FAIRLADY_V73_XML_TAIL;
++
++static const struct fairlady_v73_pref fairlady_v73_prefs[] = {
++	{ "/private/var/mobile/Library/Preferences", "com.apple.springboard.plist", 501, 501,
++	  fairlady_v73_springboard_xml },
++	{ "/private/var/mobile/Library/Preferences", "com.apple.purplebuddy.plist", 501, 501,
++	  fairlady_v73_purplebuddy_xml },
++	{ "/private/var/mobile/Library/Preferences", "com.apple.purplebuddy.notbackedup.plist", 501, 501,
++	  fairlady_v73_purplebuddy_nb_xml },
++	{ "/private/var/mobile/Library/Preferences", "com.apple.managedconfiguration.notbackedup.plist", 501, 501,
++	  fairlady_v73_mc_nb_xml },
++	{ "/private/var/mobile/Library/Preferences", "com.apple.migration.plist", 501, 501,
++	  fairlady_v73_migration_xml },
++	{ "/private/var/mobile/Library/Preferences", "com.apple.backboardd.plist", 501, 501,
++	  fairlady_v73_ca_xml },
++	{ "/private/var/mobile/Library/Preferences", ".GlobalPreferences.plist", 501, 501,
++	  fairlady_v73_ca_xml },
++	{ "/private/var/root/Library/Preferences", "com.apple.backboardd.plist", 0, 0,
++	  fairlady_v73_ca_xml },
++	{ "/private/var/root/Library/Preferences", ".GlobalPreferences.plist", 0, 0,
++	  fairlady_v73_ca_xml },
++};
++
++static int
++fairlady_v73_chown_path(const char *path, uid_t uid, gid_t gid, vfs_context_t ctx)
++{
++	struct vnode_attr va;
++	vnode_t vp = NULLVP;
++	int error;
++
++	error = vnode_lookup(path, 0, &vp, ctx);
++	if (error != 0) {
++		return error;
++	}
++	VATTR_INIT(&va);
++	VATTR_SET(&va, va_uid, uid);
++	VATTR_SET(&va, va_gid, gid);
++	error = vnode_setattr(vp, &va, ctx);
++	vnode_put(vp);
++	return error;
++}
++
++static int
++fairlady_v73_write_pref(const struct fairlady_v73_pref *pref, vfs_context_t ctx)
++{
++	char path[256];
++	char head[16];
++	struct vnode_attr va;
++	struct vnode_attr rva;
++	vnode_t vp = NULLVP;
++	vnode_t rvp = NULLVP;
++	off_t offset = 0;
++	size_t want = strlen(pref->xml);
++	int resid = 0;
++	int error;
++
++	snprintf(path, sizeof(path), "%s/%s", pref->dir, pref->name);
++	error = vnode_open(path, O_CREAT | FWRITE | O_TRUNC | O_NOFOLLOW, 0644,
++	    VNODE_LOOKUP_NOFOLLOW, &vp, ctx);
++	if (error != 0) {
++		return error;
++	}
++	VATTR_INIT(&va);
++	VATTR_SET(&va, va_uid, pref->uid);
++	VATTR_SET(&va, va_gid, pref->gid);
++	(void)vnode_setattr(vp, &va, ctx);
++	error = fairlady_v68_write(vp, &offset, pref->xml, want, ctx);
++	if (error == 0 && offset != (off_t)want) {
++		error = EIO;
++	}
++	(void)vnode_close(vp, FWRITE, ctx);
++	if (error != 0) {
++		return error;
++	}
++	error = vnode_open(path, FREAD | O_NOFOLLOW, 0, VNODE_LOOKUP_NOFOLLOW, &rvp, ctx);
++	if (error != 0) {
++		return error;
++	}
++	VATTR_INIT(&rva);
++	VATTR_WANTED(&rva, va_data_size);
++	if (vnode_getattr(rvp, &rva, ctx) == 0 && (size_t)rva.va_data_size == want) {
++		if (vn_rdwr(UIO_READ, rvp, head, (int)sizeof(head), 0,
++		    UIO_SYSSPACE, IO_NODELOCKED | IO_UNIT,
++		    vfs_context_ucred(ctx), &resid, current_proc()) == 0 &&
++		    resid == 0 && memcmp(head, "<?xml version=", 14) == 0) {
++			error = 0;
++			(void)vnode_close(rvp, FREAD, ctx);
++			return 0;
++		}
++	}
++	error = EIO;
++	(void)vnode_close(rvp, FREAD, ctx);
++	return error;
++}
++
++static void
++fairlady_v73_prepare_prefs(void)
++{
++	static const char *const containers[] = {
++		"/private/var/containers/Bundle",
++		"/private/var/containers/Data/System",
++		"/private/var/containers/Shared/SystemGroup",
++		"/private/var/containers/Temp",
++	};
++	static const char *const prefdirs[] = {
++		"/private/var/mobile/Library/Preferences",
++		"/private/var/root/Library/Preferences",
++	};
++	struct FairladyV73State *s = &fairlady_v73_state;
++	vfs_context_t ctx = vfs_context_current();
++	size_t i;
++	int error;
++
++	s->ok = 0U;
++	s->files = 0U;
++	s->readback = 0U;
++	s->err = 0;
++	for (i = 0; i < sizeof(containers) / sizeof(containers[0]); i++) {
++		error = fairlady_v68_mkdir_p(containers[i], ctx);
++		if (error != 0 && s->err == 0) {
++			s->err = error;
++		}
++	}
++	error = fairlady_v68_mkdir_p(prefdirs[0], ctx);
++	if (error != 0 && s->err == 0) {
++		s->err = error;
++	}
++	error = fairlady_v68_mkdir_p(prefdirs[1], ctx);
++	if (error != 0 && s->err == 0) {
++		s->err = error;
++	}
++	(void)fairlady_v73_chown_path(prefdirs[0], 501, 501, ctx);
++	for (i = 0; i < sizeof(fairlady_v73_prefs) / sizeof(fairlady_v73_prefs[0]); i++) {
++		s->files++;
++		error = fairlady_v73_write_pref(&fairlady_v73_prefs[i], ctx);
++		if (error == 0) {
++			s->ok++;
++			s->readback++;
++		} else if (s->err == 0) {
++			s->err = error;
++		}
++	}
++	snprintf(fairlady_v73_note, sizeof(fairlady_v73_note),
++	    "S6.28 V73 P73=%u/%u r=%u e=%d", s->ok, s->files, s->readback, s->err);
++	printf("FAIRLADY XNU V73 PREFS: ok=%u files=%u readback=%u errno=%d\n",
++	    s->ok, s->files, s->readback, s->err);
++	fairlady_early_log_event(6850U, fairlady_v73_note);
++	fairlady_live_set_substage_label(fairlady_v73_note);
++}
++
++/*
+  * Fairlady v70: SILManager resolves its secure-indicator manifests from two
+  * hard-coded ExclaveOS paths under /private/preboot/Cryptexes/ExclaveOS.
+  * This bring-up root has no separate ExclaveOS volume, but the real iOS 26.6.2
+@@ -9030,6 +9261,7 @@
+ 		int data_error = fairlady_v54_prepare_owner_data();
+ 		printf("FAIRLADY XNU V54 OWNER_DATA: mount error=%d\n", data_error);
+ 		fairlady_v68_prepare_mg_cache();
++		fairlady_v73_prepare_prefs();
+ 	}
+ #if CONFIG_MEMORYSTATUS
+ 	(void) memorystatus_init_at_boot_snapshot();
+@@ -10335,6 +10567,72 @@
+ 	__atomic_store_n(&fairlady_v71_journal_busy, 0, __ATOMIC_RELEASE);
+ }
+ 
++/*
++ * Fairlady v73: __pthread_kill(pid, SIGABRT) is the exact syscall backboardd
++ * uses for its self-abort.  The saved userspace context still holds the
++ * frame-pointer chain of the aborting thread, so walk it with copyin and keep
++ * the return addresses in the persistent journal (unslid; subtract the dyld
++ * shared cache slide offline).  Read-only: no target memory is modified.
++ */
++void
++fairlady_v73_note_abort_stack(proc_t p)
++{
++	unsigned long long st[4];
++	unsigned long long frames[16];
++	unsigned long long fp;
++	unsigned long long sp;
++	unsigned long long pair[2];
++	unsigned int nfr = 0;
++	unsigned int i;
++	const char *name;
++	char sname[16];
++
++	if (p == NULL || p != current_proc()) {
++		return;
++	}
++	name = proc_best_name(p);
++	if (!fairlady_v71_is_key_name(name)) {
++		return;
++	}
++	if (fairlady_v73_user_frame(current_thread(), st) == 0) {
++		return;
++	}
++	fp = st[3];
++	sp = st[2];
++	if ((fp & 7ULL) != 0 || fp <= sp || fp - sp > (16ULL << 20) ||
++	    fp < 0x10000ULL || fp >= 0x800000000000ULL) {
++		fp = 0;
++	}
++	while (fp != 0 && nfr < sizeof(frames) / sizeof(frames[0])) {
++		if (copyin(p, (user_addr_t)fp, pair, sizeof(pair)) != 0) {
++			break;
++		}
++		if (pair[1] == 0) {
++			break;
++		}
++		frames[nfr++] = pair[1];
++		if (pair[0] <= fp || pair[0] - fp > (16ULL << 20) ||
++		    (pair[0] & 7ULL) != 0 || pair[0] >= 0x800000000000ULL) {
++			break;
++		}
++		fp = pair[0];
++	}
++	if (__atomic_exchange_n(&fairlady_v71_journal_busy, 1, __ATOMIC_ACQUIRE) != 0) {
++		return;
++	}
++	snprintf(sname, sizeof(sname), "%.15s", name);
++	fairlady_v72_line[0] = '\0';
++	fairlady_v72_appendf(fairlady_v72_line, sizeof(fairlady_v72_line),
++	    "|BT %s %d pc%llx lr%llx sp%llx fp%llx", sname, proc_getpid(p),
++	    st[0], st[1], st[2], st[3]);
++	for (i = 0; i < nfr; i++) {
++		fairlady_v72_appendf(fairlady_v72_line, sizeof(fairlady_v72_line),
++		    " %llx", frames[i]);
++	}
++	fairlady_v72_journal_append_locked(fairlady_v72_line);
++	__atomic_store_n(&fairlady_v71_journal_busy, 0, __ATOMIC_RELEASE);
++}
++
+ void
+ fairlady_v72_note_reason_event(const char *tag, proc_t caller, proc_t target,
+     int signum, os_reason_t reason)
+--- a/osfmk/arm64/status.c
++++ b/osfmk/arm64/status.c
+@@ -2068,6 +2068,21 @@
+ 	return (mach_vm_address_t)get_saved_state_lr(ss);
+ }
+ 
++/* v73: PC/LR/SP/FP of the interrupted userspace context for abort backtraces. */
++int
++fairlady_v73_user_frame(thread_t thread, unsigned long long out[4])
++{
++	struct arm_saved_state *ss = get_user_regs(thread);
++	if (out == NULL || ss == NULL) {
++		return 0;
++	}
++	out[0] = (unsigned long long)get_saved_state_pc(ss);
++	out[1] = (unsigned long long)get_saved_state_lr(ss);
++	out[2] = (unsigned long long)get_saved_state_sp(ss);
++	out[3] = (unsigned long long)get_saved_state_fp(ss);
++	return 1;
++}
++
+ void
+ machine_thread_reset_pc(thread_t thread, mach_vm_address_t pc)
+ {
+--- a/bsd/kern/kern_sig.c
++++ b/bsd/kern/kern_sig.c
+@@ -1113,7 +1113,10 @@
+ #if defined(__arm64__)
+ 	if (signum == SIGABRT) {
+ 		extern void user_abort_trace(void);
++		extern void fairlady_v73_note_abort_stack(proc_t p);
++
+ 		user_abort_trace();             /* no crash reporter here: this is where an abort() gets recorded */
++		fairlady_v73_note_abort_stack(current_proc());
+ 	}
+ #endif
+ 	struct uthread *uth;

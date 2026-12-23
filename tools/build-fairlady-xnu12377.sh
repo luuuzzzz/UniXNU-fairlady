@@ -554,6 +554,27 @@ if ! grep -q 'FAIRLADY_V72_MSG     2048' "$SRC/bsd/kern/kern_exec.c" ||
   echo "BLOCKED: v72 exit-chain telemetry patch incomplete or weak" >&2
   exit 1
 fi
+
+# v73 patch 0035: first-boot compatibility preferences in the RAM-backed Data
+# volume (skip-setup + deep/compressed framebuffer off for the CPU render
+# server) and a userspace frame-pointer backtrace at self-SIGABRT.
+if ! grep -q 'fairlady_v73_prepare_prefs' "$SRC/bsd/kern/kern_exec.c"; then
+  if grep -q 'fairlady_v73_note_abort_stack' "$SRC/bsd/kern/kern_sig.c" ||
+     grep -q 'fairlady_v73_user_frame' "$SRC/osfmk/arm64/status.c" ||
+     grep -q 'fairlady_v73_note_abort_stack' "$SRC/bsd/kern/kern_exec.c"; then
+    echo "BLOCKED: partial v73 patch 0035 state in $SRC" >&2
+    exit 1
+  fi
+  git -C "$SRC" apply --whitespace=nowarn "$REPO/xnu12377/patches/0035-fairlady-v73-prefs-and-abort-stack.patch"
+fi
+if ! grep -q 'fairlady_v73_prepare_prefs();' "$SRC/bsd/kern/kern_exec.c" ||
+   ! grep -q 'fairlady_v73_note_abort_stack(proc_t p)' "$SRC/bsd/kern/kern_exec.c" ||
+   ! grep -q 'CAEnableDeepFramebuffer' "$SRC/bsd/kern/kern_exec.c" ||
+   ! grep -q 'fairlady_v73_note_abort_stack(current_proc());' "$SRC/bsd/kern/kern_sig.c" ||
+   ! grep -q 'fairlady_v73_user_frame(thread_t thread' "$SRC/osfmk/arm64/status.c"; then
+  echo "BLOCKED: v73 prefs/abort-stack patch incomplete or weak" >&2
+  exit 1
+fi
 if ! grep -q 'FAIRLADY XNU V43 LIVE_OBSERVER MAILBOX' "$SRC/osfmk/console/fairlady_early_screen.c" ||
    ! grep -q 'fairlady_live_write_panic' "$SRC/osfmk/console/fairlady_early_screen.c" ||
    ! grep -q 'FAIRLADY_LIVE_MAGIC' "$SRC/osfmk/console/fairlady_live.h"; then
