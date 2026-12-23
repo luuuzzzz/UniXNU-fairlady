@@ -298,7 +298,7 @@
 +		fp = 0;
 +	}
 +	while (fp != 0 && nfr < sizeof(frames) / sizeof(frames[0])) {
-+		if (copyin(p, (user_addr_t)fp, pair, sizeof(pair)) != 0) {
++		if (copyin((user_addr_t)fp, pair, sizeof(pair)) != 0) {
 +			break;
 +		}
 +		if (pair[1] == 0) {
