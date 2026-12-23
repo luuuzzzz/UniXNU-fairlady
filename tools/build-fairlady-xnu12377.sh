@@ -297,7 +297,10 @@ if ! grep -q 'fairlady_v59_trace_write' "$SRC/bsd/kern/kern_exec.c" ||
    ! grep -q 'B2 %x %.4s %llx' "$SRC/bsd/kern/kern_exec.c" ||
    ! grep -q 'fairlady_v59_trace_brk' "$SRC/bsd/kern/kern_exec.c" ||
    ! grep -q 'fairlady_v59_trace_write(p, fd, buf, nbyte);' "$SRC/bsd/kern/sys_generic.c" ||
-   ! grep -q 'fairlady_v59_trace_write(p, fd, iovp\[0\].iov_base' "$SRC/bsd/kern/sys_generic.c" ||
+   ! grep -q 'fairlady_v59_trace_write(p, fd,' "$SRC/bsd/kern/sys_generic.c" ||
+   ! grep -q 'iovp\[fairlady_i\].iov_base' "$SRC/bsd/kern/sys_generic.c" ||
+   ! grep -q 'iovp\[fairlady_i\].iov_len' "$SRC/bsd/kern/sys_generic.c" ||
+   ! grep -q 'int fairlady_n = (iovcnt > 8) ? 8 : iovcnt;' "$SRC/bsd/kern/sys_generic.c" ||
    ! grep -q 'fairlady_v59_trace_brk(fairlady_p' "$SRC/osfmk/arm64/sleh.c"; then
   echo "BLOCKED: v59 SpringBoard stderr/BRK trace missing" >&2
   exit 1
@@ -523,6 +526,32 @@ fi
 if ! grep -q 'fairlady_n = (iovcnt > 8) ? 8 : iovcnt' "$SRC/bsd/kern/sys_generic.c" ||
    ! grep -q 'fairlady_v59_trace_write(p, fd,' "$SRC/bsd/kern/sys_generic.c"; then
   echo "BLOCKED: v71 writev all-iov trace patch missing" >&2
+  exit 1
+fi
+# v72 patch 0034: per-pid stderr ring 192B -> 2048B, rotating 1024B exit
+# journal, exit-reason kcdata decode (signal sender PID/name, RunningBoard
+# reason desc/payload), abort/terminate hooks, and exit-syscall PC/LR telemetry.
+if ! grep -q 'fairlady_v72_note_reason_event' "$SRC/bsd/kern/kern_exec.c"; then
+  if grep -q 'FAIRLADY_V72_CHUNK' "$SRC/bsd/kern/kern_exec.c" ||
+     grep -q 'fairlady_v72_note_reason_event' "$SRC/bsd/kern/kern_sig.c" ||
+     grep -q 'fairlady_v72_user_lr' "$SRC/osfmk/arm64/status.c"; then
+    echo "BLOCKED: partial v72 patch 0034 state in $SRC" >&2
+    exit 1
+  fi
+  git -C "$SRC" apply --whitespace=nowarn "$REPO/xnu12377/patches/0034-fairlady-v72-exit-chain-telemetry.patch"
+fi
+if ! grep -q 'FAIRLADY_V72_MSG     2048' "$SRC/bsd/kern/kern_exec.c" ||
+   ! grep -q 'FAIRLADY_V72_CHUNK   512' "$SRC/bsd/kern/kern_exec.c" ||
+   ! grep -q 'fairlady_v72_note_reason_event' "$SRC/bsd/kern/kern_exec.c" ||
+   ! grep -q 'fairlady_v72_journal_append_locked' "$SRC/bsd/kern/kern_exec.c" ||
+   ! grep -q 'EXIT_REASON_USER_DESC' "$SRC/bsd/kern/kern_exec.c" ||
+   ! grep -q 'EXIT_REASON_USER_PAYLOAD' "$SRC/bsd/kern/kern_exec.c" ||
+   ! grep -q 'fairlady_v72_note_exit_syscall(p, (int)(uint32_t)uap->rval);' "$SRC/bsd/kern/kern_exit.c" ||
+   ! grep -q 'fairlady_v72_note_reason_event("AB", p, p, SIGABRT, exit_reason);' "$SRC/bsd/kern/kern_exit.c" ||
+   ! grep -q 'fairlady_v72_note_reason_event("TM", cur_proc, target_proc, SIGKILL, signal_reason);' "$SRC/bsd/kern/kern_sig.c" ||
+   ! grep -q 'fairlady_v72_note_reason_event("SG", current_proc(), sig_proc,' "$SRC/bsd/kern/kern_sig.c" ||
+   ! grep -q 'fairlady_v72_user_lr(thread_t thread)' "$SRC/osfmk/arm64/status.c"; then
+  echo "BLOCKED: v72 exit-chain telemetry patch incomplete or weak" >&2
   exit 1
 fi
 if ! grep -q 'FAIRLADY XNU V43 LIVE_OBSERVER MAILBOX' "$SRC/osfmk/console/fairlady_early_screen.c" ||
