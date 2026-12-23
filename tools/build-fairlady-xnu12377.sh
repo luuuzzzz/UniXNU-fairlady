@@ -595,6 +595,26 @@ if ! grep -q 'fairlady_v74_journalf("|V74E0 t=%d"' "$SRC/bsd/kern/kern_exec.c" |
   echo "BLOCKED: v74 ExclaveOS open/readdir telemetry patch incomplete or weak" >&2
   exit 1
 fi
+
+# v75 patch 0037: create the fallback cursor alias before SILManagerAssets so the
+# last (default) alias owns the shared vnode identity, fix the probe 2/3 paths,
+# and trace exact openat() paths + vn_getpath() canonical paths for SILManager.
+if ! grep -q 'fairlady_v75_canon_trace' "$SRC/bsd/vfs/vfs_syscalls.c"; then
+  if grep -q 'V75O %s %d rc=' "$SRC/bsd/vfs/vfs_syscalls.c" ||
+     grep -q 'fairlady_v75_open_trace' "$SRC/bsd/vfs/vfs_syscalls.c" ||
+     grep -q 'V75A rc=%d p=%s' "$SRC/bsd/kern/kern_exec.c"; then
+    echo "BLOCKED: partial v75 patch 0037 state in $SRC" >&2
+    exit 1
+  fi
+  git -C "$SRC" apply --whitespace=nowarn "$REPO/xnu12377/patches/0037-fairlady-v75-silmanager-identity-and-open-trace.patch"
+fi
+if ! grep -q 'fairlady_v75_canon_trace(p, ndp->ni_vp, 0, flags);' "$SRC/bsd/vfs/vfs_syscalls.c" ||
+   ! grep -q 'fairlady_v75_open_trace(fairlady_p, fairlady_v75path, error, flags,' "$SRC/bsd/vfs/vfs_syscalls.c" ||
+   ! grep -q 'fairlady_v74_journalf("|V75A rc=%d p=%s", aerr, apath);' "$SRC/bsd/kern/kern_exec.c" ||
+   ! grep -q 'System/Library/Frameworks/SILManagerComponent.framework/secureindicatorassets/cursor.plist' "$SRC/bsd/kern/kern_exec.c"; then
+  echo "BLOCKED: v75 SILManager alias identity/open trace patch incomplete or weak" >&2
+  exit 1
+fi
 if ! grep -q 'FAIRLADY XNU V43 LIVE_OBSERVER MAILBOX' "$SRC/osfmk/console/fairlady_early_screen.c" ||
    ! grep -q 'fairlady_live_write_panic' "$SRC/osfmk/console/fairlady_early_screen.c" ||
    ! grep -q 'FAIRLADY_LIVE_MAGIC' "$SRC/osfmk/console/fairlady_live.h"; then

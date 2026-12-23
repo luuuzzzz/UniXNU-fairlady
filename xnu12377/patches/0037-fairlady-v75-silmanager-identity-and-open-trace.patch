@@ -1,0 +1,208 @@
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -8915,20 +8915,24 @@
+ 	{ "/private/preboot/Cryptexes/ExclaveOS/System/ExclaveKit", NULL },
+ 	{ "/private/preboot/Cryptexes/ExclaveOS/System/ExclaveKit/System", NULL },
+ 	{ "/private/preboot/Cryptexes/ExclaveOS/System/ExclaveKit/System/Library", NULL },
+-	{ "/private/preboot/Cryptexes/ExclaveOS/System/ExclaveKit/System/Library/PrivateFrameworks", NULL },
+-	{ "/private/preboot/Cryptexes/ExclaveOS/System/ExclaveKit/System/Library/PrivateFrameworks/SILManagerAssets.framework",
+-	  "/System/Library/PrivateFrameworks/SILManager.framework" },
++	/* Keep the cursor/fallback alias first and the SILManagerAssets alias last:
++	 * kern.apfs_synthetic shares one vnode for both aliases and reparents its
++	 * identity each time, so the default manifest directory must be the last
++	 * alias for vn_getpath()/sandbox checks to see SILManagerAssets.framework. */
+ 	{ "/private/preboot/Cryptexes/ExclaveOS/System/ExclaveKit/System/Library/Frameworks", NULL },
+ 	{ "/private/preboot/Cryptexes/ExclaveOS/System/ExclaveKit/System/Library/Frameworks/SILManagerComponent.framework", NULL },
+ 	{ "/private/preboot/Cryptexes/ExclaveOS/System/ExclaveKit/System/Library/Frameworks/SILManagerComponent.framework/secureindicatorassets",
+ 	  "/System/Library/PrivateFrameworks/SILManager.framework" },
++	{ "/private/preboot/Cryptexes/ExclaveOS/System/ExclaveKit/System/Library/PrivateFrameworks", NULL },
++	{ "/private/preboot/Cryptexes/ExclaveOS/System/ExclaveKit/System/Library/PrivateFrameworks/SILManagerAssets.framework",
++	  "/System/Library/PrivateFrameworks/SILManager.framework" },
+ };
+ 
+ static const char *const fairlady_v70_exclave_probes[] = {
+ 	"/private/preboot/Cryptexes/ExclaveOS/System/ExclaveKit/System/Library/PrivateFrameworks/SILManagerAssets.framework/cam_mic.plist",
+ 	"/private/preboot/Cryptexes/ExclaveOS/System/ExclaveKit/System/Library/PrivateFrameworks/SILManagerAssets.framework/cam_mic.bin",
+-	"/private/preboot/Cryptexes/ExclaveOS/System/ExclaveKit/System/Library/PrivateFrameworks/SILManagerComponent.framework/secureindicatorassets/cursor.plist",
+-	"/private/preboot/Cryptexes/ExclaveOS/System/ExclaveKit/System/Library/PrivateFrameworks/SILManagerComponent.framework/secureindicatorassets/cursor.bin",
++	"/private/preboot/Cryptexes/ExclaveOS/System/ExclaveKit/System/Library/Frameworks/SILManagerComponent.framework/secureindicatorassets/cursor.plist",
++	"/private/preboot/Cryptexes/ExclaveOS/System/ExclaveKit/System/Library/Frameworks/SILManagerComponent.framework/secureindicatorassets/cursor.bin",
+ };
+ 
+ /* Fairlady v74: compact persistent ExclaveOS/open/readdir telemetry. */
+@@ -9023,6 +9027,19 @@
+ 		fairlady_v74_journalf("|V74E5 d=%d,%d,%d,%d", d0, d1, d2, d3);
+ 	}
+ 	fairlady_early_screen_stage_alias(656, "S6.27 EXO_VISIBLE");
++	{
++		vnode_t avp = NULLVP;
++		char apath[160];
++		int alen = sizeof(apath);
++		int aerr = vnode_lookup(fairlady_v70_exclave_probes[0], 0, &avp,
++		    vfs_context_kernel());
++		if (aerr == 0) {
++			apath[0] = '\0';
++			(void)vn_getpath(avp, apath, &alen);
++			vnode_put(avp);
++		}
++		fairlady_v74_journalf("|V75A rc=%d p=%s", aerr, apath);
++	}
+ 	printf("FAIRLADY XNU V70 EXCLAVEOS: target=%s probes=%d ok\n",
+ 	    target, visible);
+ 	return 0;
+--- a/bsd/vfs/vfs_syscalls.c
++++ b/bsd/vfs/vfs_syscalls.c
+@@ -4950,6 +4950,102 @@
+ 	    error, numdirent, (long)bytes, fairlady_v74_path_tail(path));
+ }
+ 
++/* Fairlady v75: trace exact openat() paths (raw input path, not cn_pnbuf which
++ * open1 never sees before namei) and the canonical vn_getpath() actually used
++ * by backboardd/SpringBoard, so SILManager manifest loads can be explained. */
++static unsigned long fairlady_v75_open_trace_count;
++static unsigned long fairlady_v75_canon_trace_count;
++
++static const char *
++fairlady_v75_path_tail(const char *path)
++{
++	size_t len;
++
++	if (path == NULL) {
++		return "?";
++	}
++	len = strlen(path);
++	if (len > 96) {
++		return path + (len - 96);
++	}
++	return path;
++}
++
++static int
++fairlady_v75_proc_want(proc_t p)
++{
++	if (p == PROC_NULL || p->p_comm == NULL) {
++		return 0;
++	}
++	return strcmp(p->p_comm, "backboardd") == 0 ||
++	    strcmp(p->p_comm, "SpringBoard") == 0;
++}
++
++static int
++fairlady_v75_want_path(const char *path)
++{
++	size_t len;
++
++	if (path == NULL) {
++		return 0;
++	}
++	len = strlen(path);
++	if (strstr(path, "ExclaveOS") != NULL ||
++	    strstr(path, "SILManager") != NULL ||
++	    strstr(path, "cam_mic") != NULL ||
++	    strstr(path, "cursor.plist") != NULL ||
++	    strstr(path, "cursor.bin") != NULL) {
++		return 1;
++	}
++	if (len >= 6 && strcmp(path + len - 6, ".plist") == 0) {
++		return 1;
++	}
++	return 0;
++}
++
++static void
++fairlady_v75_open_trace(proc_t p, const char *path, int error, int flags,
++    int fd, int segflg)
++{
++	char want[192];
++	unsigned long seq;
++
++	if (p == PROC_NULL || path == NULL || !fairlady_v75_proc_want(p) ||
++	    !fairlady_v75_want_path(path)) {
++		return;
++	}
++	seq = ++fairlady_v75_open_trace_count;
++	if (seq > 160) {
++		return;
++	}
++	strlcpy(want, path, sizeof(want));
++	fairlady_v74_journalf("|V75O %s %d rc=%d fl=%x fd=%d sg=%d p=%s",
++	    p->p_comm, proc_getpid(p), error, flags & 0xffff, fd, segflg,
++	    fairlady_v75_path_tail(want));
++}
++
++static void
++fairlady_v75_canon_trace(proc_t p, vnode_t vp, int error, int flags)
++{
++	char path[MAXPATHLEN];
++	int len = sizeof(path);
++	unsigned long seq;
++
++	if (p == PROC_NULL || vp == NULLVP || !fairlady_v75_proc_want(p)) {
++		return;
++	}
++	if (vn_getpath(vp, path, &len) != 0 || !fairlady_v75_want_path(path)) {
++		return;
++	}
++	seq = ++fairlady_v75_canon_trace_count;
++	if (seq > 96) {
++		return;
++	}
++	fairlady_v74_journalf("|V75C %s %d rc=%d fl=%x p=%s",
++	    p->p_comm, proc_getpid(p), error, flags & 0xffff,
++	    fairlady_v75_path_tail(path));
++}
++
+ /*
+  * Check permissions, allocate an open file structure,
+  * and call the device open routine if any./*
+@@ -5065,6 +5161,7 @@
+ 	if (v74trace) {
+ 		fairlady_v74_open_trace(p, v74path, 0, flags);
+ 	}
++	fairlady_v75_canon_trace(p, ndp->ni_vp, 0, flags);
+ 	if (authvp != NULLVP) {
+ 		vnode_put(authvp);
+ 	}
+@@ -5562,11 +5659,31 @@
+ 	int cmode;
+ 	int error;
+ 	int fairlady_tag = 0;
++	int fairlady_v75trace = 0;
++	char fairlady_v75path[192];
+ 	proc_t fairlady_p = vfs_context_proc(ctx);
+ 
+ 	if (fairlady_p != PROC_NULL && fairlady_p->p_pid == 1) {
+ 		fairlady_tag = fairlady_v52_open_tag(path, segflg);
+ 	}
++	if (fairlady_p != PROC_NULL && fairlady_v75_proc_want(fairlady_p)) {
++		fairlady_v75path[0] = '\0';
++		if (segflg == UIO_USERSPACE) {
++			size_t v75copied = 0;
++			int v75err = copyinstr(path, fairlady_v75path,
++			    sizeof(fairlady_v75path), &v75copied);
++			if (v75err == 0 &&
++			    fairlady_v75_want_path(fairlady_v75path)) {
++				fairlady_v75trace = 1;
++			}
++		} else if (path != 0) {
++			strlcpy(fairlady_v75path, (const char *)path,
++			    sizeof(fairlady_v75path));
++			if (fairlady_v75_want_path(fairlady_v75path)) {
++				fairlady_v75trace = 1;
++			}
++		}
++	}
+ 
+ 	__open_data = kalloc_type(typeof(*__open_data), Z_WAITOK);
+ 	vap = &__open_data->va;
+@@ -5592,6 +5709,10 @@
+ 	    segflg, path, ctx);
+ 
+ 	error = open1at(ctx, ndp, flags, vap, NULL, NULL, retval, fd, AUTH_OPEN_NOAUTHFD);
++	if (fairlady_v75trace) {
++		fairlady_v75_open_trace(fairlady_p, fairlady_v75path, error, flags,
++		    (error == 0 && retval != NULL) ? *retval : -1, (int)segflg);
++	}
+ 	if (fairlady_tag != 0) {
+ 		fairlady_v52_log_open(fairlady_tag, error, (error == 0 && retval != NULL) ? *retval : -1);
+ 	}
