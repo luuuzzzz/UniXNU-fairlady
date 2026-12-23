@@ -53,7 +53,7 @@
 
 - VM 归档：`docs/2026-12-23-v70-exclaveos-silmanager.zh.md`、`porting.toml`（device.summary + firmware findings/completion/limits/next_action/evidence）、`HANDOFF.md`、`v70/evidence-v70/runtime/runtime_result.json`、`v70-runtime-manifest.csv`、8 JPG、`v70_screens_contact.jpg`（92,066 B SHA `ad0ce287b6ce7062c2c19ecadfccd2db0fe6c20169d3181de7cd86e525eeed0c`）、末帧 `v70_screen_087_107p7s.jpg`（63,370 B SHA `22fad374782dc5585770d7663c08b3cb66ee36b517a345d1dc6f2234e07fc7ae`）、`v70/manifest-v70.json`、`v70/SHA256SUMS-v70.txt`、`v70/static-checks.log`、`v70/final-checks.log`。
 - Git：VM 为唯一真源；大文件（img/macho/zip/bmp/jpg/evidence）不入 Git；Windows 无 git 为已知环境限制。
-- Windows 同步：待执行（见交付回执最终记录）。
+- 首版归档 commit `a42e986` 已 push fork；`v70/sync-v70-text.tar.gz` 551,968 B SHA `74128cf1...cf831a`（CDN `https://aka.doubaocdn.com/s/nlIPj97PCI`）解包到 Windows `...\new-chat-2\v70\sync\`：21/21 项文本 SHA MATCH、原始运行目录 108/108 项证据 MATCH（回执 `SYNC_SUMMARY ok=21 bad=0`、`RUN_108_SUMMARY ok=108 bad=0`）；追加本记录后重生成 manifest/SHA 并做最终同步。
 
 ## 6. 下一步 v71
 

@@ -87,7 +87,8 @@
 - VM 归档：`docs/2026-12-23-v70-exclaveos-silmanager.zh.md`、`porting.toml`、`HANDOFF.md`、`v70/evidence-v70/runtime/runtime_result.json`、`v70-runtime-manifest.csv`、8 张 JPG、`v70_screens_contact.jpg`（92,066 B，SHA-256 `ad0ce287b6ce7062c2c19ecadfccd2db0fe6c20169d3181de7cd86e525eeed0c`）、末帧 `v70_screen_087_107p7s.jpg`（63,370 B，SHA-256 `22fad374782dc5585770d7663c08b3cb66ee36b517a345d1dc6f2234e07fc7ae`）、`v70/manifest-v70.json`、`v70/SHA256SUMS-v70.txt`、`v70/static-checks.log`、`v70/final-checks.log`。
 - Git：真源 VM `/home/user/build/unixnu-fairlady`，branch `bringup/m0-build-chain`；大文件（img/macho/zip/bmp/jpg/evidence）不入 Git；Windows 无 git 属已知环境限制，以 VM/CI 为准。
 - Windows 原始运行目录：`C:\Users\Administrator\Doubao\chats\2026-12-17\new-chat-2\v70\`（108 文件，含 96 live-log + 8 BMP；zip `v70-evidence-windows-120s.zip` 343,402 B）。
-- 双端同步：待执行（见交付报告最终回执）。
+- 首版归档 Git：VM commit `a42e986`（archive CI, single RAM-only run, and ExclaveOS graft evidence），已推送 fork `bringup/m0-build-chain`（`c0a6435..a42e986`）。
+- 双端同步（2026-12-23）：VM 生成 `v70/sync-v70-text.tar.gz`（551,968 B，SHA-256 `74128cf192c6be5727f8b944e6c1dd8f52d548a05495a0e6a08cae4518cf831a`）与 `v70/sync-v70-sha256.txt`（2,033 B，SHA-256 `65cd590c9042df1da9a64cd089eeac3dc60d9c32700bc653a1b29c6b7615f838`）并上传 CDN（tar `https://aka.doubaocdn.com/s/nlIPj97PCI`、sha 列表 `https://aka.doubaocdn.com/s/dI61C3HzlC`）；Windows 下载到 `C:\Users\Administrator\Doubao\chats\2026-12-17\new-chat-2\v70\sync\` 解包，tar/sha 列表哈希一致，21/21 项文本 SHA-256 MATCH（含 docs/porting/HANDOFF/patch 0031/CI JSON/runtime_result/CSV/contact sheet/末帧 JPG 等）；Windows 原始运行目录 108/108 项证据按 `v70/windows-sha256-v70.txt` 复算全部 MATCH；回执 `v70-sync-sha256.txt` 记录 `SYNC_SUMMARY ok=21 bad=0`、`RUN_108_SUMMARY ok=108 bad=0`。追加本同步记录后重新生成 runtime CSV/manifest/SHA256SUMS 并重跑 final-checks，随后最终提交并再次同步更新后的文本包。
 
 ## 8. 结论与下一最小动作
 

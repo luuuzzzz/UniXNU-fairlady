@@ -2587,6 +2587,12 @@ reference = "v70 RAM-only 实机与证据归档（2026-12-23，VM/Windows）。"
 command = "Windows C:\\\\Users\\\\Administrator\\\\Doubao\\\\chats\\\\2026-12-17\\\\new-chat-2\\\\v70\\\\run-v70.ps1 唯一一次；13:08:05.020 CST 开始，bootloader 8.8s，fairlady-uefi 27.2s，stage 13:08:52.893 exit0，oem ramdisk 13:08:52.953 exit0，8 BMP（2.01..107.7s），13:10:53.400 oem reboot exit0，13:11:06.139 ADB 3B164G01TZH00000 回连，captures=104，elapsed 181.1s；zip 343,402 B SHA 636365ebd22c185e3f8552e78d038de59639dc78405749061c4b843e759c69be；96 live-log+8 BMP 转 JPG；生成 runtime_result.json、v70-runtime-manifest.csv、contact sheet 92,066 B SHA ad0ce287b6ce7062c2c19ecadfccd2db0fe6c20169d3181de7cd86e525eeed0c 与末帧 JPG 63,370 B SHA 22fad374782dc5585770d7663c08b3cb66ee36b517a345d1dc6f2234e07fc7ae；更新 docs/2026-12-23-v70-exclaveos-silmanager.zh.md、porting.toml、HANDOFF.md、v70/manifest-v70.json、v70/SHA256SUMS-v70.txt。"
 result = "96/96 live-log panic=0；末份 elapsed=118.132s heartbeat=26474 stage=479 stage_count=1628 fault=8281 stage_label=S6.30 XR 38 2 9 substage=1 label=S6.28 AMFI Q6 launchd_cache_loader 1 panic_reason=V68 W68=1 e=0 p=5 b=8806 s=8806 r=1；FBSDisplayMode/CASecureIndicatorLayerInvalidName/Camera/preferredScale hits=0。屏幕 47.7s 出现电池/红填充/home indicator/info 图标（nonblack 14,763），62.1-107.7s 中心静态 62x62 spinner + 底部 stats（y<2500 四帧 max diff=0），NOT 完整锁屏/桌面，触控未验证。SpringBoard SP186 +20.577s→EX186 rv9 +49.996s，SP234 +51.944s 活到 118.132s；backboardd EX181 rv6 +48.930s；chronod EX107 rv9 +59.396s；ExclaveOS 直接 marker 未留存（0.921s→2.639s ring 覆盖），仅有行为支持证据。RAM-only 无 GPT/UFS/unixnu/NVRAM 写、无 flash/erase、无 PE32/门禁改动。"
 
+[[area.evidence]]
+kind = "host"
+reference = "v70 双端同步与最终归档（2026-12-23，VM/Windows）。"
+command = "VM commit a42e986 归档 CI/单次 RAM-only 运行/ExclaveOS graft 证据并 push fork bringup/m0-build-chain；v70/sync-v70-text.tar.gz 551,968 B SHA 74128cf192c6be5727f8b944e6c1dd8f52d548a05495a0e6a08cae4518cf831a、v70/sync-v70-sha256.txt 2,033 B SHA 65cd590c9042df1da9a64cd089eeac3dc60d9c32700bc653a1b29c6b7615f838 上传 CDN（tar nlIPj97PCI、sha dI61C3HzlC）；Windows v70/sync 下载解包，21/21 项文本与原始运行目录 108/108 项证据逐一 SHA-256 MATCH；追加同步记录后重生成 runtime CSV/manifest/SHA256SUMS 并重跑 final-checks。"
+result = "同步成功：SYNC_SUMMARY ok=21 bad=0、RUN_108_SUMMARY ok=108 bad=0；Windows 无 git 为已知环境限制，以 VM/CI 为准；无失败归档。追加同步记录后需重新生成 v70/evidence-v70/runtime/v70-runtime-manifest.csv、v70/manifest-v70.json、v70/SHA256SUMS-v70.txt 并做最终同步。"
+
 [[area]]
 id = "cpu"
 status = "not_started"

@@ -4,21 +4,30 @@
   "status": "CI_success_device_run_complete_ExclaveOS_SILManager_graft_FBSDisplayMode_and_Camera_exception_absent_SpringBoard_real_UI_chrome_once_then_static_spinner_not_lock_screen",
   "device_runtime_tested": true,
   "note": "RAM-only single boot completed 120.45s observation with 96 live-log + 8 BMP, all panic=0, oem reboot exit0 at 120.45s, Android ADB back at +133.17s; no GPT/UFS/unixnu/NVRAM writes; ExclaveOS direct S6.27 markers overwritten in last-48 stage ring (behavioral evidence only); real lock screen/desktop not reached, touch unverified.",
+  "windows_sync": {
+    "initial_archive_commit": "a42e986",
+    "tar_sha256": "74128cf192c6be5727f8b944e6c1dd8f52d548a05495a0e6a08cae4518cf831a",
+    "sha_list_sha256": "65cd590c9042df1da9a64cd089eeac3dc60d9c32700bc653a1b29c6b7615f838",
+    "windows_text_match": "21/21",
+    "windows_run_evidence_match": "108/108",
+    "windows_receipt": "v70-sync-sha256.txt (SYNC_SUMMARY ok=21 bad=0; RUN_108_SUMMARY ok=108 bad=0)",
+    "note": "initial sync verified on Windows 2026-12-23; docs/HANDOFF/porting sync record appended afterward and manifest/SHA regenerated; final text package resynced after final commit"
+  },
   "artifacts": [
     {
       "path": "docs/2026-12-23-v70-exclaveos-silmanager.zh.md",
-      "bytes": 21923,
-      "sha256": "9816b7b9a36c34193b4e1475f8a78e1716e57d6e16ad379d85ee0525afbe947c"
+      "bytes": 23040,
+      "sha256": "3de03e27864898d5d2a1fe613bb9ea29f475b7b969d4c58b3d738a75ff9a1bcf"
     },
     {
       "path": "porting.toml",
-      "bytes": 1176404,
-      "sha256": "4fcf37d57ce8bace17c1449996ab937907e9269ab697321cae2931665cfef7ad"
+      "bytes": 1177413,
+      "sha256": "d2c88e9983255f1ad5d3339899e01cf135adb2517edc9d3782212aed9e96b688"
     },
     {
       "path": "HANDOFF.md",
-      "bytes": 13118,
-      "sha256": "cc895fd91e393d0c450c468f821821ef8f6a2d4f58ea8692c0486757c98b22ab"
+      "bytes": 13466,
+      "sha256": "f9cd139be1372eb4ca445083cfe40f0e1d5bc1a91803b27c8c899ada1d650dd4"
     },
     {
       "path": "xnu12377/patches/0031-fairlady-v70-exclaveos-graft.patch",
@@ -53,7 +62,7 @@
     {
       "path": "v70/final-checks.log",
       "bytes": 4165,
-      "sha256": "647658b8775dbead6ab64659e9ed246d8dd768c8e6f783941e17650192562962"
+      "sha256": "03860eb78d0f89b495270063981bf652f062b7809079f445e5db5a25199177c2"
     },
     {
       "path": "v70/verify-v70.log",
@@ -134,7 +143,7 @@
   "runtime_manifest_csv": {
     "path": "v70/evidence-v70/runtime/v70-runtime-manifest.csv",
     "bytes": 2667,
-    "sha256": "482537193317981ca4eb7cf68179072df0e5ec5cb822829b15ecb5f924e16d8b"
+    "sha256": "41da5852cc2d545148e5f33ef96ec0915ac4a191c71185936cfdf079873d4d8a"
   },
   "known_limitations": [
     "not full lock screen/desktop; 62.1-107.7s center spinner static and main area pixel-identical across 4 frames; touch unverified; bottom V31 diagnostic stats row still overlays frames",
