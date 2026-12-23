@@ -69,6 +69,7 @@ python3 tools/verify-v38-final-payload.py --payload v69/Mu-fairlady-payload-v69.
 
 - 官方运行证据：`v69/evidence-v69/windows/v69/`（108 文件；逐文件 SHA-256 见 `v69/windows-sha256-v69.txt` 与 `v69/evidence-v69/runtime/v69-runtime-manifest.csv`）；压缩包 `v69/evidence-v69-windows-120s.zip`。
 - 运行归档：`v69/evidence-v69/runtime/runtime_result.json`、`v69-runtime-manifest.csv`、8 张 JPG、`v69_screens_120s_contact.jpg`（8 帧拼图，94,219 B，SHA-256 `fda5434afdc769656e7adad9ef51c01acaaa4e4bae725ca158d83bee2b719f18`）、末帧 `v69_screen_085_108p0s.jpg`（SHA-256 `3d038f2cab74a9c0773bd9c8cf4a51bbb08b77c1fa3c5d47c61ec7bd75375993`）。
+- Windows 最终同步：`C:\Users\Administrator\Doubao\chats\2026-12-17\new-chat-2\v69\sync\` 已解包 `sync-v69-text.tar.gz`（SHA-256 `be536b466fcc52cddb3e87f6b824324ad310b5468c0b3d29a40239708441d4c2`），21/21 文件逐项 SHA-256 MATCH；原始官方运行目录 108/108 文件逐项 MATCH；回执 `v69-sync-sha256.txt`。VM 归档提交 `9037052` 已推送 fork；Windows 无 git 环境限制以 VM/CI 为准。
 - 旧载荷偏差证据：`v69/evidence-v69-windows.zip`（26 文件，含两张 BMP）与 `v69/evidence-v69/first-run-stale-payload/`（小文本 + 两张 JPG，JPG SHA-256：`b7e2932064f865d43f855c3e3887d673e54cda1eceafd0e6e2f06abd450a4854`、`3af3aa3669e8724b4f206d8c049a40bd657906a6bbf652480bc1a560a3d342a9`）。`v69/windows-sha256-v69-firstrun.txt` 保留第一次 26 文件旧清单。
 - 归档限制：`https://aka.doubaocdn.com/s/hQUN2IF3Lu` 仍指向旧 589c 载荷，**不可用于重跑 v69**；当前权威文件为 VM `v69/` 内已验证的 3a76 payload 与 `80eb...` 脚本，Windows 最终同步以 VM 清单为准。由于本轮实际启动两次（先旧载荷、后官方载荷），已超出预设“最多一次”；后续轮次不在旧工作目录重发脚本，且不因归档再启动设备。
 

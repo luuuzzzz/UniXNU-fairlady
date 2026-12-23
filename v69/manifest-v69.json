@@ -7,18 +7,18 @@
   "artifacts": [
     {
       "path": "docs/2026-12-23-v69-work-interval-unblock.zh.md",
-      "bytes": 16822,
-      "sha256": "70b9a524bb1b09d9afd2a9e87a09897756df4865b970b5600097ca8df958b13c"
+      "bytes": 17243,
+      "sha256": "9a3955bb0c25c7337ca68f122fbf76d784e72654f896b2de05b89a1ebec2dea0"
     },
     {
       "path": "porting.toml",
-      "bytes": 1166053,
-      "sha256": "c28f5c84fd6a5da056f3875785e871d2c74c53f9d29cfe134f0635d804d7a144"
+      "bytes": 1166327,
+      "sha256": "0fd0cc732338718c48fdd59f292ece921c51113f79ab9e7ab6b55c9b7d02eda6"
     },
     {
       "path": "HANDOFF.md",
-      "bytes": 12738,
-      "sha256": "c7baa352bdb75c18c5e9571a7790900988817650555606baecbfad436d34c9d1"
+      "bytes": 13087,
+      "sha256": "7a52af0293255f57b91b3281fc1b62a772ad4ee2d5cee21c05c54c74e5a6b0fb"
     },
     {
       "path": "xnu12377/patches/0030-fairlady-v69-work-interval.patch",
@@ -144,7 +144,7 @@
   "runtime_manifest_csv": {
     "path": "v69/evidence-v69/runtime/v69-runtime-manifest.csv",
     "bytes": 2843,
-    "sha256": "376806fe368bf3a8c17c9dda2d9dc6b51d518446d541b6a4a6ae4668bb789862"
+    "sha256": "198e517544fb2fc238077bbe21e0afe3749b0cad376ed8da0f390f810cb7e6e7"
   },
   "known_limitations": [
     "official run sampling ring did not retain stage 669 WI lines (only stale first run captured two e0 k0)",

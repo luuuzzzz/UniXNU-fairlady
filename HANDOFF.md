@@ -49,7 +49,7 @@
 
 - VM 归档：`docs/2026-12-23-v69-work-interval-unblock.zh.md`、`porting.toml`（firmware findings/completion/limits/next_action/evidence + device.summary）、`HANDOFF.md`、`v69/evidence-v69/runtime/runtime_result.json`、`v69-runtime-manifest.csv`、`v69_screens_120s_contact.jpg`、8 JPG、`v69/manifest-v69.json`、`v69/SHA256SUMS-v69.txt`、`v69/static-checks.log`、`v69/final-checks.log`。
 - Git：VM 为唯一真源；大文件（img/macho/zip/bmp/jpg/evidence）不入 Git；Windows 无 git 为已知环境限制。
-- Windows 最终同步：待执行（完成后在 `C:\Users\Administrator\Doubao\chats\2026-12-17\new-chat-2\v69\sync\` 生成逐文件 SHA-256 MATCH 回执并补记本文件）。
+- Windows 最终同步：已完成。`C:\Users\Administrator\Doubao\chats\2026-12-17\new-chat-2\v69\sync\` 接收 `sync-v69-text.tar.gz`（SHA-256 `be536b466fcc52cddb3e87f6b824324ad310b5468c0b3d29a40239708441d4c2`），同步集 21/21 文件逐项 SHA-256 MATCH；官方原始运行目录 108/108 文件逐项 MATCH；Windows 回执 `v69-sync-sha256.txt` 记 `SYNC_SUMMARY ok=21 bad=0`，控制台记 `RUN_108_SUMMARY ok=108 bad=0`。VM commit `9037052` 已 push fork；Windows 无 git 为已知环境限制，以 VM/CI 为准。
 
 ## 6. 下一步 v70
 
