@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       runner:
-        description: Hosted macOS runner label (macos-15-intel or macos-26-intel)
+        description: Hosted macOS runner label (macos-26-intel or macos-15-intel)
         required: false
-        default: macos-15-intel
+        default: macos-26-intel
         type: string
 
 permissions:
@@ -21,7 +21,7 @@ jobs:
     # GitHub's arm64 macOS pools are heavily capacity-constrained. Both Intel images ship
     # Xcode and cross-compile the arm64 iOS kernel; allow selecting the fallback label
     # explicitly without changing any build gate.
-    runs-on: ${{ inputs.runner || 'macos-15-intel' }}
+    runs-on: ${{ inputs.runner || 'macos-26-intel' }}
     timeout-minutes: 360
     defaults:
       run:
@@ -175,7 +175,10 @@ jobs:
             export PATH="$RUNNER_TEMP/mtools-local/bin:$PATH"
             mformat --version | head -1
           fi
-          # The image ships keg-only llvm@18; build-boot-progress.py needs llvm-objdump.
+          # build-boot-progress.py needs llvm-objdump. Prefer an already-installed keg-only
+          # Homebrew llvm; otherwise use Xcode's bundled real llvm-objdump via symlink. Never
+          # run "brew install llvm" on Intel images: Homebrew dropped Intel bottles and brew
+          # tries to bootstrap cmake + llvm from source for hours.
           llvm_prefix=""
           for candidate in llvm@18 llvm; do
             prefix=$(brew --prefix "$candidate" 2>/dev/null || true)
@@ -185,8 +188,22 @@ jobs:
             fi
           done
           if [ -z "$llvm_prefix" ]; then
-            HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install llvm
-            llvm_prefix=$(brew --prefix llvm)
+            xcode_objdump=$(xcrun --find llvm-objdump 2>/dev/null || true)
+            if [ -z "$xcode_objdump" ] || [ ! -x "$xcode_objdump" ]; then
+              xcode_objdump=$(find /Applications/Xcode.app -name llvm-objdump -type f 2>/dev/null | head -1 || true)
+            fi
+            if [ -z "$xcode_objdump" ] || [ ! -x "$xcode_objdump" ]; then
+              echo "FATAL: llvm-objdump not found in Xcode toolchain" >&2
+              exit 1
+            fi
+            llvm_prefix="$RUNNER_TEMP/xnu-llvm"
+            mkdir -p "$llvm_prefix/bin"
+            ln -sf "$xcode_objdump" "$llvm_prefix/bin/llvm-objdump"
+            brew_llvm_prefix=$(brew --prefix llvm 2>/dev/null || true)
+            if [ -n "$brew_llvm_prefix" ] && [ "$brew_llvm_prefix" != "$llvm_prefix" ]; then
+              mkdir -p "$brew_llvm_prefix/bin"
+              ln -sf "$xcode_objdump" "$brew_llvm_prefix/bin/llvm-objdump"
+            fi
           fi
           echo "$llvm_prefix/bin" >> "$GITHUB_PATH"
           if brew --prefix make >/dev/null 2>&1; then
