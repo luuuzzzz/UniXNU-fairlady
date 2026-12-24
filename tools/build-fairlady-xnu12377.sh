@@ -615,6 +615,88 @@ if ! grep -q 'fairlady_v75_canon_trace(p, ndp->ni_vp, 0, flags);' "$SRC/bsd/vfs/
   echo "BLOCKED: v75 SILManager alias identity/open trace patch incomplete or weak" >&2
   exit 1
 fi
+
+# v76 patch 0038: sticky detail tracer for the first backboardd access window
+# after SILManagerAssets.framework readdir (open/stat rc for the plists) plus
+# journal eviction that protects |V76 lines from the later BT/SG/EX flood.
+if ! grep -q 'fairlady_v76_note_open' "$SRC/bsd/vfs/vfs_syscalls.c"; then
+  if grep -q 'V76R p=%d' "$SRC/bsd/vfs/vfs_syscalls.c" ||
+     grep -q 'fairlady_v76_detail_pid' "$SRC/bsd/vfs/vfs_syscalls.c" ||
+     grep -q 'Fairlady v76: evict the first non-protected line' "$SRC/bsd/kern/kern_exec.c"; then
+    echo "BLOCKED: partial v76 patch 0038 state in $SRC" >&2
+    exit 1
+  fi
+  git -C "$SRC" apply --whitespace=nowarn "$REPO/xnu12377/patches/0038-fairlady-v76-sticky-silmanager-access-window-trace.patch"
+fi
+if ! grep -q 'fairlady_v76_note_open(p, path, error, flags, fd);' "$SRC/bsd/vfs/vfs_syscalls.c" ||
+   ! grep -q 'fairlady_v76_note_stat(vfs_context_proc(ctx), path, segflg, error);' "$SRC/bsd/vfs/vfs_syscalls.c" ||
+   ! grep -q 'fairlady_v76_dirent_arm(p);' "$SRC/bsd/vfs/vfs_syscalls.c" ||
+   ! grep -q 'fairlady_v74_journalf("|V76R p=%d", fairlady_v76_detail_pid);' "$SRC/bsd/vfs/vfs_syscalls.c" ||
+   ! grep -q 'memcmp(fairlady_v71_journal + pos, "|V76", 4)' "$SRC/bsd/kern/kern_exec.c"; then
+  echo "BLOCKED: v76 sticky SILManager access-window trace patch incomplete or weak" >&2
+  exit 1
+fi
+
+# v77 patch 0039: syscall-level trace (fstat size, lseek request/result,
+# read/pread return + first 8 bytes) for the sticky backboardd SILManager
+# detail pid, with journal eviction protecting |V77 then |V76.
+if ! grep -q 'fairlady_v77_note_read' "$SRC/bsd/kern/sys_generic.c"; then
+  if grep -q 'fairlady_v77_note_fstat' "$SRC/bsd/kern/kern_descrip.c" ||
+     grep -q 'fairlady_v77_note_read' "$SRC/bsd/vfs/vfs_syscalls.c" ||
+     grep -q 'Fairlady v77: protect |V77' "$SRC/bsd/kern/kern_exec.c"; then
+    echo "BLOCKED: partial v77 patch 0039 state in $SRC" >&2
+    exit 1
+  fi
+  git -C "$SRC" apply --whitespace=nowarn "$REPO/xnu12377/patches/0039-fairlady-v77-silmanager-syscall-trace.patch"
+fi
+if ! grep -q 'fairlady_v77_note_read(p, fd, buf, (long long)nbyte,' "$SRC/bsd/kern/sys_generic.c" ||
+   ! grep -q 'fairlady_v77_note_fstat(p, fd, error, fairlady_v77_sz);' "$SRC/bsd/kern/kern_descrip.c" ||
+   ! grep -q 'fairlady_v77_note_lseek(p, uap->fd, uap->whence, (long long)uap->offset,' "$SRC/bsd/vfs/vfs_syscalls.c" ||
+   ! grep -q 'fairlady_v74_journalf("|V77D f=%d n=%lld o=%lld fl=%x e=%d r=%lld b=%016llx",' "$SRC/bsd/vfs/vfs_syscalls.c" ||
+   ! grep -q 'memcmp(fairlady_v71_journal + pos, "|V77", 4)' "$SRC/bsd/kern/kern_exec.c"; then
+  echo "BLOCKED: v77 SILManager syscall trace patch incomplete or weak" >&2
+  exit 1
+fi
+
+# v78 patch 0040: restrict V77 syscall tracing to the actual SILManager plist
+# fds armed by V76O (SILManager path filter + fd bitmask) and cut per-type
+# quotas (F=4,L=4,D=4) so the protected V77 lines stay inside the 1024-byte
+# live mailbox journal.
+if ! grep -q 'fairlady_v77_fd_mask' "$SRC/bsd/vfs/vfs_syscalls.c" &&
+   ! grep -q 'fairlady_v79_fd_mask' "$SRC/bsd/vfs/vfs_syscalls.c"; then
+  if grep -q 'Opening anything else (VoiceOver, Accessibility, etc.) must not' "$SRC/bsd/vfs/vfs_syscalls.c"; then
+    echo "BLOCKED: partial v78 patch 0040 state in $SRC" >&2
+    exit 1
+  fi
+  git -C "$SRC" apply --whitespace=nowarn "$REPO/xnu12377/patches/0040-fairlady-v78-silmanager-fd-mask-tight-trace.patch"
+fi
+if grep -q 'fairlady_v79_fd_mask' "$SRC/bsd/vfs/vfs_syscalls.c"; then
+  : # v79 patch 0041 supersedes the v78 fd-mask anchors
+elif ! grep -q 'fairlady_v77_fd_mask |= (1U << fd);' "$SRC/bsd/vfs/vfs_syscalls.c" ||
+   ! grep -q '(fairlady_v77_fd_mask & (1U << fd)) != 0;' "$SRC/bsd/vfs/vfs_syscalls.c" ||
+   ! grep -q 'fairlady_v77_match(p, fd) || fairlady_v77_d_n >= 4' "$SRC/bsd/vfs/vfs_syscalls.c" ||
+   ! grep -q 'Opening anything else (VoiceOver, Accessibility, etc.) must not' "$SRC/bsd/vfs/vfs_syscalls.c"; then
+  echo "BLOCKED: v78 SILManager fd-mask tight trace patch incomplete or weak" >&2
+  exit 1
+fi
+
+# v79 patch 0041: complete SILManager manifest access tracer.  Every open1()
+# success for the six manifest basenames arms a 32-bit fd mask and emits a
+# protected |V79O line (covers open/openat/open_extended/open_dprotected_np/
+# openbyid_np), failed wrapper opens emit |V79E, fstat/lseek/read emit
+# |V79F/|V79L/|V79D, readv emits |V79V and mmap emits |V79M.  The journal
+# evictor protects |V79 lines; retired v76/v77 lines are no longer logged.
+if ! grep -q 'fairlady_v79_fd_mask' "$SRC/bsd/vfs/vfs_syscalls.c"; then
+  git -C "$SRC" apply --whitespace=nowarn "$REPO/xnu12377/patches/0041-fairlady-v79-silmanager-open1-readv-mmap-trace.patch"
+fi
+if ! grep -q 'fairlady_v79_note_open_ok(p, ndp->ni_vp, flags, indx);' "$SRC/bsd/vfs/vfs_syscalls.c" ||
+   ! grep -q 'fairlady_v79_note_readv(p, fd, iovcnt, (long long)offset, flags, error,' "$SRC/bsd/kern/sys_generic.c" ||
+   ! grep -q 'fairlady_v79_note_mmap(p, fd, (long long)user_size, prot, error);' "$SRC/bsd/kern/kern_mman.c" ||
+   ! grep -q 'memcmp(fairlady_v71_journal + pos, "|V79", 4)' "$SRC/bsd/kern/kern_exec.c" ||
+   ! grep -q '|V79D f=%d n=%lld o=%lld fl=%x e=%d r=%lld b=%016llx' "$SRC/bsd/vfs/vfs_syscalls.c"; then
+  echo "BLOCKED: v79 SILManager open1/readv/mmap trace patch incomplete or weak" >&2
+  exit 1
+fi
 if ! grep -q 'FAIRLADY XNU V43 LIVE_OBSERVER MAILBOX' "$SRC/osfmk/console/fairlady_early_screen.c" ||
    ! grep -q 'fairlady_live_write_panic' "$SRC/osfmk/console/fairlady_early_screen.c" ||
    ! grep -q 'FAIRLADY_LIVE_MAGIC' "$SRC/osfmk/console/fairlady_live.h"; then

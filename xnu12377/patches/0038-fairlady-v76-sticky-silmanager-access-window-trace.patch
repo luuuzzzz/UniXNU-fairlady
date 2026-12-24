@@ -1,0 +1,203 @@
+--- a/bsd/vfs/vfs_syscalls.c
++++ b/bsd/vfs/vfs_syscalls.c
+@@ -4891,6 +4891,14 @@
+ static unsigned long fairlady_v74_open_trace_count;
+ static unsigned long fairlady_v74_dirent_trace_count;
+ 
++/* Fairlady v76: sticky detail tracer for the first backboardd SILManager
++ * access window (armed immediately after SILManagerAssets readdir). */
++static void fairlady_v76_dirent_arm(proc_t p);
++static void fairlady_v76_note_open(proc_t p, const char *path, int error,
++    int flags, int fd);
++static void fairlady_v76_note_stat(proc_t p, user_addr_t path,
++    enum uio_seg segflg, int error);
++
+ static const char *
+ fairlady_v74_path_tail(const char *path)
+ {
+@@ -4948,6 +4956,10 @@
+ 	fairlady_v74_journalf("|V74R %s %d rc=%d n=%d b=%ld p=%s",
+ 	    (p != PROC_NULL) ? p->p_comm : "?", (p != PROC_NULL) ? proc_getpid(p) : 0,
+ 	    error, numdirent, (long)bytes, fairlady_v74_path_tail(path));
++	if (error == 0 && numdirent > 0 && p != PROC_NULL &&
++	    strnstr(path, "SILManagerAssets.framework", len) != NULL) {
++		fairlady_v76_dirent_arm(p);
++	}
+ }
+ 
+ /* Fairlady v75: trace exact openat() paths (raw input path, not cn_pnbuf which
+@@ -5014,6 +5026,7 @@
+ 	    !fairlady_v75_want_path(path)) {
+ 		return;
+ 	}
++	fairlady_v76_note_open(p, path, error, flags, fd);
+ 	seq = ++fairlady_v75_open_trace_count;
+ 	if (seq > 160) {
+ 		return;
+@@ -5046,6 +5059,111 @@
+ 	    fairlady_v75_path_tail(path));
+ }
+ 
++/* Fairlady v76: sticky trace of what the first backboardd does with the
++ * SILManagerAssets directory entries.  Every |V76 line is preserved by the
++ * persistent journal eviction policy in kern_exec.c, so the open/stat rc for
++ * the four plists survives later |BT/|SG/|EX line pressure. */
++static int fairlady_v76_detail_pid;
++static unsigned int fairlady_v76_pre_n;
++static unsigned int fairlady_v76_open_n;
++static unsigned int fairlady_v76_stat_n;
++
++static const char *
++fairlady_v76_basename(const char *path)
++{
++	const char *base;
++
++	if (path == NULL) {
++		return "?";
++	}
++	base = strrchr(path, '/');
++	return (base != NULL) ? base + 1 : path;
++}
++
++static void
++fairlady_v76_dirent_arm(proc_t p)
++{
++	if (p == PROC_NULL || p->p_comm == NULL ||
++	    strcmp(p->p_comm, "backboardd") != 0 ||
++	    fairlady_v76_detail_pid != 0) {
++		return;
++	}
++	fairlady_v76_detail_pid = proc_getpid(p);
++	fairlady_v74_journalf("|V76R p=%d", fairlady_v76_detail_pid);
++}
++
++static int
++fairlady_v76_path_mentions(const char *path)
++{
++	size_t len;
++
++	if (path == NULL) {
++		return 0;
++	}
++	len = strlen(path);
++	return strnstr(path, "SILManager", len) != NULL ||
++	    strnstr(path, "ExclaveOS", len) != NULL ||
++	    strnstr(path, "cam_mic", len) != NULL ||
++	    strnstr(path, "cursor", len) != NULL ||
++	    (len >= 6 && strcmp(path + len - 6, ".plist") == 0);
++}
++
++static void
++fairlady_v76_note_open(proc_t p, const char *path, int error, int flags, int fd)
++{
++	if (p == PROC_NULL || path == NULL) {
++		return;
++	}
++	if (fairlady_v76_detail_pid == 0) {
++		if (fairlady_v76_pre_n < 3 && fairlady_v76_path_mentions(path)) {
++			fairlady_v76_pre_n++;
++			fairlady_v74_journalf("|V76P %s %d rc=%d fl=%x %s",
++			    p->p_comm, proc_getpid(p), error, flags & 0xffff,
++			    fairlady_v76_basename(path));
++		}
++		return;
++	}
++	if (proc_getpid(p) != fairlady_v76_detail_pid) {
++		return;
++	}
++	if (fairlady_v76_open_n >= 8) {
++		return;
++	}
++	fairlady_v76_open_n++;
++	fairlady_v74_journalf("|V76O rc=%d fl=%x f=%d %s", error,
++	    flags & 0xffff, fd, fairlady_v76_basename(path));
++}
++
++static void
++fairlady_v76_note_stat(proc_t p, user_addr_t path, enum uio_seg segflg,
++    int error)
++{
++	char buf[96];
++	size_t copied = 0;
++
++	if (p == PROC_NULL || fairlady_v76_detail_pid == 0 ||
++	    proc_getpid(p) != fairlady_v76_detail_pid ||
++	    fairlady_v76_stat_n >= 4) {
++		return;
++	}
++	buf[0] = '\0';
++	if (path != USER_ADDR_NULL) {
++		if (segflg == UIO_USERSPACE) {
++			if (copyinstr(path, buf, sizeof(buf), &copied) != 0) {
++				strlcpy(buf, "?", sizeof(buf));
++			}
++		} else if ((const char *)path != NULL) {
++			strlcpy(buf, (const char *)path, sizeof(buf));
++		}
++	}
++	if (buf[0] == '\0') {
++		strlcpy(buf, "?", sizeof(buf));
++	}
++	fairlady_v76_stat_n++;
++	fairlady_v74_journalf("|V76S rc=%d %s", error,
++	    fairlady_v76_basename(buf));
++}
++
+ /*
+  * Check permissions, allocate an open file structure,
+  * and call the device open routine if any./*
+@@ -7842,6 +7960,7 @@
+ 		}
+ 	}
+ out:
++	fairlady_v76_note_stat(vfs_context_proc(ctx), path, segflg, error);
+ 	if (ndp) {
+ 		kfree_type(struct nameidata, ndp);
+ 	}
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -10410,13 +10410,39 @@
+ 		add = sizeof(fairlady_v71_journal) - 1;
+ 	}
+ 	while (fairlady_v71_journal_len + add + 1 > sizeof(fairlady_v71_journal)) {
+-		size_t k;
+-		size_t drop = fairlady_v71_journal_len;
+-		for (k = 1; k < fairlady_v71_journal_len; k++) {
+-			if (fairlady_v71_journal[k] == '|') {
+-				drop = k;
++		size_t pos = 0;
++		size_t drop = 0;
++		int found = 0;
++
++		/* Fairlady v76: evict the first non-protected line so the
++		 * compact |V76 SILManager access-window trace survives the
++		 * later |BT/|SG/|EX line flood. */
++		while (pos < fairlady_v71_journal_len) {
++			size_t next = pos + 1;
++			int prot;
++
++			while (next < fairlady_v71_journal_len &&
++			    fairlady_v71_journal[next] != '|') {
++				next++;
++			}
++			prot = (next - pos >= 4 &&
++			    memcmp(fairlady_v71_journal + pos, "|V76", 4) == 0);
++			if (!prot) {
++				drop = pos;
++				found = 1;
+ 				break;
+ 			}
++			pos = next;
++		}
++		if (!found) {
++			drop = 0;
++		}
++		if (drop == 0) {
++			drop = 1;
++			while (drop < fairlady_v71_journal_len &&
++			    fairlady_v71_journal[drop] != '|') {
++				drop++;
++			}
+ 		}
+ 		if (drop == 0 || drop > fairlady_v71_journal_len) {
+ 			fairlady_v71_journal_len = 0;

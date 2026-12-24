@@ -1,0 +1,391 @@
+--- a/bsd/vfs/vfs_syscalls.c
++++ b/bsd/vfs/vfs_syscalls.c
+@@ -5027,6 +5027,9 @@
+ 		return;
+ 	}
+ 	fairlady_v76_note_open(p, path, error, flags, fd);
++	if (fairlady_v76_detail_pid != 0) {
++		return;
++	}
+ 	seq = ++fairlady_v75_open_trace_count;
+ 	if (seq > 160) {
+ 		return;
+@@ -5047,6 +5050,10 @@
+ 	if (p == PROC_NULL || vp == NULLVP || !fairlady_v75_proc_want(p)) {
+ 		return;
+ 	}
++	if (fairlady_v76_detail_pid != 0 &&
++	    proc_getpid(p) == fairlady_v76_detail_pid) {
++		return;
++	}
+ 	if (vn_getpath(vp, path, &len) != 0 || !fairlady_v75_want_path(path)) {
+ 		return;
+ 	}
+@@ -5064,7 +5071,7 @@
+  * persistent journal eviction policy in kern_exec.c, so the open/stat rc for
+  * the four plists survives later |BT/|SG/|EX line pressure. */
+ static int fairlady_v76_detail_pid;
+-static unsigned int fairlady_v77_fd_mask;
++static int fairlady_v79_kind(const char *path);
+ static unsigned int fairlady_v76_pre_n;
+ static unsigned int fairlady_v76_open_n;
+ static unsigned int fairlady_v76_stat_n;
+@@ -5127,25 +5134,17 @@
+ 	if (proc_getpid(p) != fairlady_v76_detail_pid) {
+ 		return;
+ 	}
+-	{
+-		size_t plen = strlen(path);
+-
+-		/* Fairlady v78: only track the SILManager plist file descriptors.
+-		 * Opening anything else (VoiceOver, Accessibility, etc.) must not
+-		 * consume the trace quota or pollute the protected journal. */
+-		if (strnstr(path, "SILManager", plen) == NULL) {
+-			return;
+-		}
+-		if (error == 0 && fd >= 0 && fd < 16) {
+-			fairlady_v77_fd_mask |= (1U << fd);
+-		}
+-	}
++	/* Fairlady v79: the detail-pid open trace is emitted from open1()
++	 * (|V79O) and from the wrapper failure paths (|V79E).  Keeping the
++	 * v76 open/stat lines out of the journal frees the 1024-byte budget
++	 * for the compact V79 evidence. */
+ 	if (fairlady_v76_open_n >= 8) {
+ 		return;
+ 	}
+-	fairlady_v76_open_n++;
+-	fairlady_v74_journalf("|V76O rc=%d fl=%x f=%d %s", error,
+-	    flags & 0xffff, fd, fairlady_v76_basename(path));
++	(void)path;
++	(void)error;
++	(void)flags;
++	(void)fd;
+ }
+ 
+ static void
+@@ -5160,6 +5159,9 @@
+ 	    fairlady_v76_stat_n >= 4) {
+ 		return;
+ 	}
++	if (fairlady_v76_detail_pid != 0) {
++		return;
++	}
+ 	buf[0] = '\0';
+ 	if (path != USER_ADDR_NULL) {
+ 		if (segflg == UIO_USERSPACE) {
+@@ -5178,22 +5180,129 @@
+ 	    fairlady_v76_basename(buf));
+ }
+ 
+-/* Fairlady v77: syscall-level trace for the sticky backboardd SILManager
+- * detail pid: fstat st_size, lseek request/result, and the first 8 bytes
+- * returned by read/pread for the four plists already opened via fd 3..6. */
++/* Fairlady v79: complete SILManager manifest file access tracer.
++ *
++ * v78's raw "SILManager" substring filter plus the openat_internal-only hook
++ * missed opens that go through open_extended / open_dprotected_np /
++ * openbyid_np and relative openat() paths; readv and mmap were not traced
++ * at all.  v79 classifies the six manifest files by basename, tracks every
++ * successful open1() (the single choke point all open wrappers reach),
++ * logs failed wrapper opens, and adds readv/mmap hooks.  Every |V79 line
++ * is protected in the persistent journal. */
++static unsigned int fairlady_v79_fd_mask;
++static unsigned int fairlady_v79_open_ok_n;
++static unsigned int fairlady_v79_open_err_n;
++static unsigned int fairlady_v79_readv_n;
++static unsigned int fairlady_v79_mmap_n;
+ static unsigned int fairlady_v77_f_n;
+ static unsigned int fairlady_v77_l_n;
+ static unsigned int fairlady_v77_d_n;
+ 
+ static int
++fairlady_v79_kind(const char *path)
++{
++	const char *base;
++
++	if (path == NULL) {
++		return 0;
++	}
++	base = strrchr(path, '/');
++	base = (base != NULL) ? base + 1 : path;
++	if (strcmp(base, "cam_mic.plist") == 0) {
++		return 1;
++	}
++	if (strcmp(base, "cam_mic.bin") == 0) {
++		return 2;
++	}
++	if (strcmp(base, "cursor.plist") == 0) {
++		return 3;
++	}
++	if (strcmp(base, "cursor.bin") == 0) {
++		return 4;
++	}
++	if (strcmp(base, "cam_mic_constraints.plist") == 0) {
++		return 5;
++	}
++	if (strcmp(base, "Info.plist") == 0) {
++		return 6;
++	}
++	return 0;
++}
++
++static int
+ fairlady_v77_match(proc_t p, int fd)
+ {
+ 	if (p == PROC_NULL || fairlady_v76_detail_pid == 0 ||
+ 	    proc_getpid(p) != fairlady_v76_detail_pid) {
+ 		return 0;
+ 	}
+-	return fd >= 0 && fd < 16 &&
+-	    (fairlady_v77_fd_mask & (1U << fd)) != 0;
++	return fd >= 0 && fd < 32 &&
++	    (fairlady_v79_fd_mask & (1U << fd)) != 0;
++}
++
++static void
++fairlady_v79_note_open_ok(proc_t p, vnode_t vp, int flags, int fd)
++{
++	char path[MAXPATHLEN];
++	int len = sizeof(path);
++	int kind;
++
++	if (p == PROC_NULL || vp == NULLVP ||
++	    fairlady_v76_detail_pid == 0 ||
++	    proc_getpid(p) != fairlady_v76_detail_pid) {
++		return;
++	}
++	if (vn_getpath(vp, path, &len) != 0) {
++		return;
++	}
++	kind = fairlady_v79_kind(path);
++	if (kind == 0) {
++		return;
++	}
++	if (fd >= 0 && fd < 32) {
++		fairlady_v79_fd_mask |= (1U << fd);
++	}
++	if (fairlady_v79_open_ok_n >= 8) {
++		return;
++	}
++	fairlady_v79_open_ok_n++;
++	fairlady_v74_journalf("|V79O k=%d f=%d fl=%x", kind, fd, flags & 0xffff);
++}
++
++static void
++fairlady_v79_note_open_fail(proc_t p, const char *path, int error, int flags)
++{
++	int kind;
++
++	if (p == PROC_NULL || path == NULL || error == 0 ||
++	    fairlady_v76_detail_pid == 0 ||
++	    proc_getpid(p) != fairlady_v76_detail_pid) {
++		return;
++	}
++	kind = fairlady_v79_kind(path);
++	if (kind == 0 || fairlady_v79_open_err_n >= 4) {
++		return;
++	}
++	fairlady_v79_open_err_n++;
++	fairlady_v74_journalf("|V79E k=%d rc=%d fl=%x", kind, error,
++	    flags & 0xffff);
++}
++
++static void
++fairlady_v79_wrapper_fail(proc_t p, user_addr_t upath, int error, int flags)
++{
++	char buf[192];
++	size_t copied = 0;
++
++	if (p == PROC_NULL || error == 0 || upath == 0 ||
++	    fairlady_v76_detail_pid == 0 ||
++	    proc_getpid(p) != fairlady_v76_detail_pid) {
++		return;
++	}
++	if (copyinstr(upath, buf, sizeof(buf), &copied) != 0) {
++		return;
++	}
++	fairlady_v79_note_open_fail(p, buf, error, flags);
+ }
+ 
+ void
+@@ -5203,18 +5312,18 @@
+ 		return;
+ 	}
+ 	fairlady_v77_f_n++;
+-	fairlady_v74_journalf("|V77F f=%d e=%d s=%lld", fd, error, size);
++	fairlady_v74_journalf("|V79F f=%d e=%d s=%lld", fd, error, size);
+ }
+ 
+ void
+ fairlady_v77_note_lseek(proc_t p, int fd, int whence, long long req,
+     long long ret, int error)
+ {
+-	if (!fairlady_v77_match(p, fd) || fairlady_v77_l_n >= 4) {
++	if (!fairlady_v77_match(p, fd) || fairlady_v77_l_n >= 2) {
+ 		return;
+ 	}
+ 	fairlady_v77_l_n++;
+-	fairlady_v74_journalf("|V77L f=%d w=%d q=%lld r=%lld e=%d",
++	fairlady_v74_journalf("|V79L f=%d w=%d q=%lld r=%lld e=%d",
+ 	    fd, whence, req, ret, error);
+ }
+ 
+@@ -5233,10 +5342,33 @@
+ 	if (want > 0 && copyin(buf, &first, want) != 0) {
+ 		first = 0xffffffffffffffffULL;
+ 	}
+-	fairlady_v74_journalf("|V77D f=%d n=%lld o=%lld fl=%x e=%d r=%lld b=%016llx",
++	fairlady_v74_journalf("|V79D f=%d n=%lld o=%lld fl=%x e=%d r=%lld b=%016llx",
+ 	    fd, nbyte, offset, flags & 0xffff, error, ret, first);
+ }
+ 
++void
++fairlady_v79_note_readv(proc_t p, int fd, int iovcnt, long long offset,
++    int flags, int error, long long ret)
++{
++	if (!fairlady_v77_match(p, fd) || fairlady_v79_readv_n >= 2) {
++		return;
++	}
++	fairlady_v79_readv_n++;
++	fairlady_v74_journalf("|V79V f=%d c=%d o=%lld fl=%x e=%d r=%lld",
++	    fd, iovcnt, offset, flags & 0xffff, error, ret);
++}
++
++void
++fairlady_v79_note_mmap(proc_t p, int fd, long long len, int prot, int error)
++{
++	if (!fairlady_v77_match(p, fd) || fairlady_v79_mmap_n >= 2) {
++		return;
++	}
++	fairlady_v79_mmap_n++;
++	fairlady_v74_journalf("|V79M f=%d l=%lld pr=%x e=%d",
++	    fd, len, prot & 0xffff, error);
++}
++
+ /*
+  * Check permissions, allocate an open file structure,
+  * and call the device open routine if any./*
+@@ -5353,6 +5485,7 @@
+ 		fairlady_v74_open_trace(p, v74path, 0, flags);
+ 	}
+ 	fairlady_v75_canon_trace(p, ndp->ni_vp, 0, flags);
++	fairlady_v79_note_open_ok(p, ndp->ni_vp, flags, indx);
+ 	if (authvp != NULLVP) {
+ 		vnode_put(authvp);
+ 	}
+@@ -5662,6 +5795,7 @@
+ 
+ 	ciferror = open1(vfs_context_current(), &nd, uap->flags, &va,
+ 	    NULL, NULL, retval, AUTH_OPEN_NOAUTHFD);
++	fairlady_v79_wrapper_fail(p, uap->path, ciferror, uap->flags);
+ 	if (xsecdst != NULL) {
+ 		kauth_filesec_free(xsecdst);
+ 	}
+@@ -5733,6 +5867,7 @@
+ 
+ 	error = open1at(vfs_context_current(), &nd, flags, &va,
+ 	    NULL, NULL, retval, fd, authfd);
++	fairlady_v79_wrapper_fail(vfs_context_proc(ctx), path, error, flags);
+ 
+ 	return error;
+ }
+@@ -5903,6 +6038,7 @@
+ 	if (fairlady_v75trace) {
+ 		fairlady_v75_open_trace(fairlady_p, fairlady_v75path, error, flags,
+ 		    (error == 0 && retval != NULL) ? *retval : -1, (int)segflg);
++		fairlady_v79_note_open_fail(fairlady_p, fairlady_v75path, error, flags);
+ 	}
+ 	if (fairlady_tag != 0) {
+ 		fairlady_v52_log_open(fairlady_tag, error, (error == 0 && retval != NULL) ? *retval : -1);
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -10412,40 +10412,29 @@
+ 	while (fairlady_v71_journal_len + add + 1 > sizeof(fairlady_v71_journal)) {
+ 		size_t pos = 0;
+ 		size_t drop = 0;
+-		size_t drop76 = 0;
+ 		int found = 0;
+ 
+-		/* Fairlady v77: protect |V77 (syscall trace) first and |V76
+-		 * (open/stat window) second, evicting the first unprotected line
+-		 * so the compact SILManager evidence survives the later
+-		 * |BT/|SG/|EX line flood. */
++		/* Fairlady v79: protect the compact |V79 SILManager trace lines
++		 * (V79O/E/F/L/D/V/M) and evict the first unprotected line so the
++		 * evidence survives the later |BT/|SG/|EX line flood.  The v76
++		 * and v77 lines are retired and no longer protected. */
+ 		while (pos < fairlady_v71_journal_len) {
+ 			size_t next = pos + 1;
+-			int prot77;
+-			int prot76;
++			int prot79;
+ 
+ 			while (next < fairlady_v71_journal_len &&
+ 			    fairlady_v71_journal[next] != '|') {
+ 				next++;
+ 			}
+-			prot77 = (next - pos >= 4 &&
+-			    memcmp(fairlady_v71_journal + pos, "|V77", 4) == 0);
+-			prot76 = (next - pos >= 4 &&
+-			    memcmp(fairlady_v71_journal + pos, "|V76", 4) == 0);
+-			if (!prot77 && !prot76) {
++			prot79 = (next - pos >= 4 &&
++			    memcmp(fairlady_v71_journal + pos, "|V79", 4) == 0);
++			if (!prot79) {
+ 				drop = pos;
+ 				found = 1;
+ 				break;
+ 			}
+-			if (!prot77 && prot76 && drop76 == 0) {
+-				drop76 = pos;
+-			}
+ 			pos = next;
+ 		}
+-		if (!found && drop76 != 0) {
+-			drop = drop76;
+-			found = 1;
+-		}
+ 		if (!found) {
+ 			drop = 0;
+ 		}
+--- a/bsd/kern/sys_generic.c
++++ b/bsd/kern/sys_generic.c
+@@ -100,6 +100,8 @@
+ extern void fairlady_v59_trace_write(struct proc *p, int fd, user_addr_t buf, user_size_t nbyte);
+ extern void fairlady_v77_note_read(proc_t p, int fd, user_addr_t buf,
+     long long nbyte, long long offset, int flags, int error, long long ret);
++extern void fairlady_v79_note_readv(proc_t p, int fd, int iovcnt,
++    long long offset, int flags, int error, long long ret);
+ #include <sys/kauth.h>
+ 
+ #include <machine/smp.h>
+@@ -489,6 +491,8 @@
+ 	}
+ 
+ 	error = readv_internal(p, fd, uio, flags, retval);
++	fairlady_v79_note_readv(p, fd, iovcnt, (long long)offset, flags, error,
++	    (error == 0 && retval != NULL) ? (long long)*retval : -1LL);
+ 
+ out:
+ 	if (uio != NULL) {
+--- a/bsd/kern/kern_mman.c
++++ b/bsd/kern/kern_mman.c
+@@ -270,6 +270,9 @@
+ 	return KERN_SUCCESS;
+ }
+ 
++extern void fairlady_v79_note_mmap(proc_t p, int fd, long long len, int prot,
++    int error);
++
+ /*
+  * XXX Internally, we use VM_PROT_* somewhat interchangeably, but the correct
+  * XXX usage is PROT_* from an interface perspective.  Thus the values of
+@@ -946,6 +949,7 @@
+ 		memory_object_deallocate(pager);
+ 	}
+ 	if (fpref) {
++		fairlady_v79_note_mmap(p, fd, (long long)user_size, prot, error);
+ 		fp_drop(p, fd, fp, 0);
+ 	}
+ 

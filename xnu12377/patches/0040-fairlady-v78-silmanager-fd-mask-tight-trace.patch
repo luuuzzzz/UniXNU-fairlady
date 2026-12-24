@@ -1,0 +1,58 @@
+--- a/bsd/vfs/vfs_syscalls.c
++++ b/bsd/vfs/vfs_syscalls.c
+@@ -5064,6 +5064,7 @@
+  * persistent journal eviction policy in kern_exec.c, so the open/stat rc for
+  * the four plists survives later |BT/|SG/|EX line pressure. */
+ static int fairlady_v76_detail_pid;
++static unsigned int fairlady_v77_fd_mask;
+ static unsigned int fairlady_v76_pre_n;
+ static unsigned int fairlady_v76_open_n;
+ static unsigned int fairlady_v76_stat_n;
+@@ -5126,6 +5127,19 @@
+ 	if (proc_getpid(p) != fairlady_v76_detail_pid) {
+ 		return;
+ 	}
++	{
++		size_t plen = strlen(path);
++
++		/* Fairlady v78: only track the SILManager plist file descriptors.
++		 * Opening anything else (VoiceOver, Accessibility, etc.) must not
++		 * consume the trace quota or pollute the protected journal. */
++		if (strnstr(path, "SILManager", plen) == NULL) {
++			return;
++		}
++		if (error == 0 && fd >= 0 && fd < 16) {
++			fairlady_v77_fd_mask |= (1U << fd);
++		}
++	}
+ 	if (fairlady_v76_open_n >= 8) {
+ 		return;
+ 	}
+@@ -5178,7 +5192,8 @@
+ 	    proc_getpid(p) != fairlady_v76_detail_pid) {
+ 		return 0;
+ 	}
+-	return fd >= 0 && fd <= 8;
++	return fd >= 0 && fd < 16 &&
++	    (fairlady_v77_fd_mask & (1U << fd)) != 0;
+ }
+ 
+ void
+@@ -5195,7 +5210,7 @@
+ fairlady_v77_note_lseek(proc_t p, int fd, int whence, long long req,
+     long long ret, int error)
+ {
+-	if (!fairlady_v77_match(p, fd) || fairlady_v77_l_n >= 6) {
++	if (!fairlady_v77_match(p, fd) || fairlady_v77_l_n >= 4) {
+ 		return;
+ 	}
+ 	fairlady_v77_l_n++;
+@@ -5210,7 +5225,7 @@
+ 	unsigned long long first = 0;
+ 	size_t want;
+ 
+-	if (!fairlady_v77_match(p, fd) || fairlady_v77_d_n >= 6) {
++	if (!fairlady_v77_match(p, fd) || fairlady_v77_d_n >= 4) {
+ 		return;
+ 	}
+ 	fairlady_v77_d_n++;
